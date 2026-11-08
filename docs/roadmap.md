@@ -34,7 +34,7 @@ Possible shortcut: in the MVP, swap SQS for a direct HTTP call to the analytics 
 - [x] JDK 25 (Temurin 25.0.5)
 - [x] Docker (29.8.1)
 - [x] Python 3.12 (3.12.13) and uv
-- [ ] Choose a licence (MIT is typical)
+- [x] Licence: MIT
 - [ ] **Needed by end of Phase 2:** a real ESB Networks HDF download (yours or a volunteer's) to de-identify
       and use as a test fixture ([ADR-0009](adr/0009-idempotent-daily-batch-ingestion.md))
 

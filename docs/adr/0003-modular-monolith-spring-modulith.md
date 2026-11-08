@@ -9,7 +9,7 @@ scaling. Microservices would add network calls and distributed consistency probl
 an unenforced monolith tends to decay.
 
 ## Decision
-- One deployable `core-api`, one top-level package per module (`io.github.exampleuser.energyops.cases`, …).
+- One deployable `core-api`, one top-level package per module (`io.github.cgsaxto.energyops.cases`, …).
 - **Spring Modulith**:
   - `ApplicationModules.of(...).verify()` in CI enforces boundaries;
   - modules interact through **domain events** (e.g. `cases` never calls `verification` directly; it

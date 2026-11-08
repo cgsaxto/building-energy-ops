@@ -138,7 +138,7 @@ S3 · SQS · SES · CloudWatch. Terraform-managed; `apply` is run by the reposit
 ```
 building-energy-ops/
 ├── services/
-│   ├── core-api/        # Maven io.github.exampleuser.energyops:core-api, Spring Boot
+│   ├── core-api/        # Maven io.github.cgsaxto.energyops:core-api, Spring Boot
 │   └── analytics/       # uv, FastAPI
 ├── tools/simulator/     # synthetic HDF generator + replay
 ├── contracts/           # JSON Schemas for SQS messages and extracts
