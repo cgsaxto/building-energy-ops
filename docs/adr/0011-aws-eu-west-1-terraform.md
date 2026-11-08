@@ -1,9 +1,9 @@
 # ADR-0011: AWS eu-west-1, ECS Fargate and Terraform
 
-**Status:** Proposed · **Date:** 2026-11-08
+**Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
-A live demo is valuable for the portfolio. AWS appears most often in Irish job ads, and its Ireland region
+A live demo is valuable for the portfolio. AWS is frequently requested in Irish job ads (an informal observation), and its Ireland region
 (`eu-west-1`) keeps data in the EU. Cost must be small and predictable on a personal account.
 
 ## Decision
@@ -26,4 +26,4 @@ A live demo is valuable for the portfolio. AWS appears most often in Irish job a
 - **EKS:** too much for three containers.
 - **Lambda for analytics:** feasible (short jobs), but container parity with local dev is simpler on Fargate.
   It's a possible later optimisation.
-- **Azure/GCP:** present in Ireland, but fewer job ads ask for them.
+- **Azure/GCP:** present in Ireland, but AWS chosen for the reason above.

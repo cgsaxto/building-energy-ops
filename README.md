@@ -10,9 +10,9 @@ flowchart LR
     B --> C[Anomaly case<br/>created & assigned]
     C --> D[Facility manager<br/>investigates & fixes]
     D --> E[Monitoring period]
-    E --> F{Weather-normalised<br/>before/after verification}
-    F -- improved --> G[Case closed<br/>kWh · € · kgCO₂ avoided]
-    F -- no change --> C
+    E --> F{Recovered vs<br/>normal baseline?}
+    F -- yes --> G[Case closed<br/>+ savings estimate<br/>estimated or indicative]
+    F -- no --> C
 ```
 
 > **Status:** Phase 0 — design. No application code yet. See [`docs/roadmap.md`](docs/roadmap.md).
@@ -24,8 +24,9 @@ platform imports the previous day's half-hourly smart-meter readings. On Monday 
 that the **Cork office used three to four times its expected energy all weekend**. It opens a case and
 assigns it to the Cork facility manager. She finds the HVAC weekend schedule was overwritten during a
 building-management-system update, restores it, and records the root cause. Two weekends later the
-platform compares consumption before and after the fix, adjusted for weather. It confirms the fault is
-gone and reports the energy, cost and carbon avoided.
+platform compares consumption with the building's normal, weather-adjusted baseline and **confirms it has
+recovered**. It also estimates the energy, cost and carbon avoided, and **labels that estimate as
+indicative**, because the fault was only observed for one weekend.
 
 Full walkthrough: [`docs/demo-scenario.md`](docs/demo-scenario.md).
 
@@ -35,7 +36,7 @@ Full walkthrough: [`docs/demo-scenario.md`](docs/demo-scenario.md).
 |---|---|
 | Real-time readings, fixed thresholds ("> 50 kW") | **Daily batch files**, judged against a **weather- and calendar-aware baseline** ("3.5× what this building normally uses on a Saturday at 12 °C") |
 | Alert fires, then nothing | **Case workflow** with assignment, working-day SLAs, root-cause taxonomy |
-| No feedback | **Measurement & verification:** did the fix actually reduce consumption, by how much, with what confidence? |
+| No feedback | **Verification**, reported as two separate answers: *is it back to normal?* and *how much did it save?*, the second labelled by how much data supports it |
 
 ## Irish context
 

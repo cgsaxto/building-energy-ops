@@ -59,15 +59,19 @@ erDiagram
     }
     IMPORT_BATCH {
         uuid id PK
+        bigint batch_seq "sequence, unique"
         text source "SCHEDULED|UPLOAD"
         text format "HDF|GENERIC"
-        text file_sha256 "unique"
+        text file_sha256 "unique among successful"
+        timestamptz source_as_of
         text s3_key
-        text status "RECEIVED|COMPLETED|FAILED"
+        text status "RECEIVED|COMPLETED|COMPLETED_WITH_REJECTIONS|FAILED"
         int rows_accepted
         int rows_rejected
         int rows_revised
-        jsonb rejections "first 100: line, reason"
+        int rows_unchanged
+        int rows_superseded_on_arrival
+        jsonb rejections "line, reason"
     }
     METER_READING {
         uuid meter_id PK
@@ -75,6 +79,9 @@ erDiagram
         int revision PK
         numeric kwh
         text quality "ACTUAL|ESTIMATED"
+        smallint quality_rank "2|1"
+        timestamptz source_as_of "copied from batch"
+        bigint batch_seq "copied from batch"
         uuid batch_id FK
     }
     WEATHER_STATION {
@@ -98,12 +105,18 @@ erDiagram
         text extract_s3_key
         text result_s3_key
         text model_version
+        text image_digest
         jsonb params
+        bigint seed
+        text extract_sha256
+        date extract_expires_on
+        int attempts
     }
     ANOMALY_CANDIDATE {
         uuid id PK
         uuid job_id FK
         uuid building_id FK
+        uuid meter_id "DATA_QUALITY only"
         text type
         timestamptz period_start
         timestamptz period_end
@@ -116,6 +129,7 @@ erDiagram
         uuid id PK
         text reference "EN-2026-0001"
         uuid building_id FK
+        uuid meter_id "required iff DATA_QUALITY"
         text type
         text state
         text severity
@@ -156,13 +170,19 @@ erDiagram
         date reporting_from
         date reporting_to
         text status "SCHEDULED|RUNNING|COMPLETED|STALE"
-        text outcome
+        text recovery_outcome "RECOVERED|PARTIALLY_RECOVERED|NOT_RECOVERED|WORSENED|INSUFFICIENT_DATA"
+        numeric fault_excess_kwh_per_day
+        numeric reporting_excess_kwh_per_day
+        numeric band_share
+        text savings_status "ESTIMATED|INDICATIVE|NOT_ESTIMABLE"
+        int fault_days_used
         numeric avoided_kwh
-        numeric ci_low_kwh
-        numeric ci_high_kwh
+        numeric ci_low_kwh "ESTIMATED only"
+        numeric ci_high_kwh "ESTIMATED only"
         numeric annual_kwh
         numeric annual_eur
         numeric annual_kg_co2
+        numeric estimated_read_share
         numeric cv_rmse
         numeric nmbe
         boolean low_confidence
@@ -172,16 +192,20 @@ erDiagram
 
 ## Notes
 
-- **Current readings** are exposed by a view `meter_reading_current` (highest revision per meter and
-  interval). Analysis always reads the view; history is kept for traceability and staleness detection.
+- **Effective readings** are exposed by the view `meter_reading_current`: per meter and interval, the row
+  with the highest `(quality_rank, source_as_of, batch_seq)`, *not* the highest revision
+  ([ADR-0006](adr/0006-revisioned-interval-data-in-postgresql.md)). Analysis always reads the view.
 - **Volume:** 3 buildings × ~2 meters × 48 intervals × 365 days ≈ 105 k rows/year, which is trivial for
   PostgreSQL. No partitioning or time-series extension needed ([ADR-0006](adr/0006-revisioned-interval-data-in-postgresql.md)).
-- `ANOMALY_CASE` has a **partial unique index** on `(building_id, type) WHERE state NOT IN ('CLOSED','DISMISSED')`.
-  This enforces "one open case per building and type" (CASE-01) at the database level and closes the race
-  between two concurrent analysis results.
+- `ANOMALY_CASE` has a **partial unique index** on `(building_id, type, meter_id) NULLS NOT DISTINCT WHERE
+  state NOT IN ('CLOSED','DISMISSED')` plus `CHECK ((type = 'DATA_QUALITY') = (meter_id IS NOT NULL))`.
+  This gives one open case per building for consumption anomalies, and one per **meter** for data quality
+  (CASE-01, [ADR-0008](adr/0008-postgresql-flyway-jpa.md)).
+- `IMPORT_BATCH.file_sha256` is unique only where `status IN ('COMPLETED','COMPLETED_WITH_REJECTIONS')`, so
+  a failed file can be retried ([ADR-0009](adr/0009-idempotent-daily-batch-ingestion.md)).
 - Also present but not shown: `organisation_non_working_day`, `audit_entry` (append-only, enforced by a
-  trigger), `event_publication` (Spring Modulith outbox), `processed_message` (consumer idempotency),
-  `shedlock`.
+  trigger), `event_publication` (Spring Modulith outbox), `applied_job_result` (one row per applied
+  `job_id`, [ADR-0005](adr/0005-transactional-outbox-and-sqs.md)), `shedlock`.
 - **Personal data** is limited to staff identifiers (Keycloak subject; names resolved from Keycloak) and
   free-text comments. Interval data for a single-occupant room could reveal individual behaviour, which is
   one reason building-level access is restricted ([threat model T5](threat-model.md)).

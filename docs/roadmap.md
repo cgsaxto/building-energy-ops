@@ -8,20 +8,20 @@ Claude Code.
 |---|---|---|---|---|
 | **0 · Design** | These documents and ADRs | — | Problem framing, traceability | 3–5 h |
 | **1 · Skeleton** | Monorepo, Maven wrapper, Spring Boot app, FastAPI app, Docker Compose (Postgres, Keycloak, LocalStack, Mailpit), Flyway baseline, CI; verify HDF format and weather feed ([requirements §5](requirements.md#5-technical-items-to-verify-in-phase-1)) | `docker compose up` → both services healthy, CI green | Reproducible environments | 6–10 h |
-| **2 · Ingestion** | Buildings/meters/tariffs config, HDF + generic parsers, DST-safe conversion, idempotent revisioned import, S3 drop + daily scheduler, weather import, data-quality checks, **simulator** (three offices + fault injection) | Simulator drops a week of files → batches, readings, rejection report | Idempotency, DST edge cases, data lineage | 12–18 h |
-| **3 · Analysis** | analytics service: TOWT baseline, `NON_WORKING_DAY_HIGH_USAGE` + DQ detectors; outbox → SQS → results flow; extracts in S3; consumption API (actual vs expected) | Cork's bad weekend shows up as a candidate with an expected-vs-actual curve | Polyglot async jobs, outbox, reproducibility | 12–18 h |
+| **2 · Ingestion** | Buildings/meters/tariffs config, HDF + generic parsers **validated on a real de-identified sample**, DST rule, import worker with all-or-nothing commits, effective-reading precedence + advisory locks, S3 drop + daily scheduler, weather import, **per-meter data-quality checks**, **simulator** | Simulator drops a week of files → batches, readings, rejection report; arrival-order property test green | Idempotency, reading precedence, DST, data lineage | 14–20 h |
+| **3 · Analysis** | analytics service: TOWT baseline, `NON_WORKING_DAY_HIGH_USAGE`; extracts with quality columns; outbox → SQS → results with reuse-and-always-complete, apply-once and watchdog; **crash-recovery integration tests**; consumption API | Cork's bad weekend shows up as a candidate; killing the worker mid-job still opens exactly one case | Polyglot async jobs, failure-mode testing, reproducibility | 12–18 h |
 | **4 · Cases** | State machine, dedup into open cases, auto-assignment, building-scoped RBAC, Irish working-day SLAs + reminder job, root-cause taxonomy, dismissals, planned activities, notifications, audit | A case appears for Aoife; she acknowledges and resolves it; SLA emails in Mailpit | State machines, authorisation design, calendar logic | 12–18 h |
-| **5 · Verification** | Reporting-period scheduling, IPMVP-style verification with bootstrap CI, outcome → case transitions, staleness on revisions, **`DemoScenarioIT`** end-to-end test | The full [demo scenario](demo-scenario.md) runs green, end to end | M&V methodology, counterfactuals, uncertainty | 10–16 h |
-| **6 · Evaluation & ML** | Multi-building synthetic benchmark; detector tuning; LightGBM vs TOWT; baseload-creep detector; published evaluation report | Evaluation tables with P/R/F1, detection delay, savings error, CI coverage | Evaluation discipline, when not to ship ML | 12–20 h |
+| **5 · Verification** | Reporting-period scheduling; **recovery check and savings estimate reported separately** (ESTIMATED / INDICATIVE / NOT_ESTIMABLE); recovery-driven case transitions; staleness on revisions; **`DemoScenarioIT`** + the long-fault variant | The full [demo scenario](demo-scenario.md) runs green: Cork `RECOVERED` + `INDICATIVE`, Galway variant `ESTIMATED` | Counterfactuals, data sufficiency, honest uncertainty | 10–16 h |
+| **6 · Evaluation & ML** | Multi-building synthetic benchmark with time-based splits; detector tuning on the dev split only; LightGBM vs TOWT on held-out weeks; baseload-creep detector; report with misses, false alarms, savings error and a failure-case gallery | Published evaluation report, including where TOWT wins | Evaluation discipline, when not to ship ML | 12–20 h |
 | **7 · Ship** | React console (overview, building chart, case before/after), PDF verification report, Terraform for AWS `eu-west-1`, dashboards, README + demo GIF | Live demo (you deploy) | IaC, cost control | 15–25 h |
-| | | | **Total** | **82–130 h** |
+| | | | **Total** | **84–132 h** |
 
 ## Suggested tracks
 
 | Track | Phases | Your effort | At 10 h/week | At 20 h/week |
 |---|---|---|---|---|
-| **MVP: the full loop** | 0–5 | ~55–85 h | 6–9 weeks | 3–5 weeks |
-| **Full** | 0–7 | ~82–130 h | 8–13 weeks | 4–7 weeks |
+| **MVP: the full loop** | 0–5 | ~57–87 h | 6–9 weeks | 3–5 weeks |
+| **Full** | 0–7 | ~84–132 h | 8–13 weeks | 4–7 weeks |
 
 The MVP already delivers the whole story, *import → detect → case → fix → verify*, as an automated test.
 Phase 6 adds data-science depth, and Phase 7 adds polish and a live URL.
@@ -31,11 +31,12 @@ Possible shortcut: in the MVP, swap SQS for a direct HTTP call to the analytics 
 
 ## Prerequisites before Phase 1
 
-- [ ] **Install a JDK 25** (none installed yet): `brew install --cask temurin@25`. No global Maven needed (`./mvnw`).
-- [x] Docker (29.x found)
-- [ ] Python 3.12 for `analytics` / `simulator` (3.11 found; `uv` installs 3.12 per project)
+- [x] JDK 25 (Temurin 25.0.5)
+- [x] Docker (29.8.1)
+- [x] Python 3.12 (3.12.13) and uv
 - [ ] Choose a licence (MIT is typical)
-- [ ] *Optional but valuable:* your own (or a friend's) ESB Networks HDF download, to confirm the real format
+- [ ] **Needed by end of Phase 2:** a real ESB Networks HDF download (yours or a volunteer's) to de-identify
+      and use as a test fixture ([ADR-0009](adr/0009-idempotent-daily-batch-ingestion.md))
 
 ## Hand-off points (you perform these)
 

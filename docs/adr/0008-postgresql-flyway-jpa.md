@@ -1,33 +1,62 @@
 # ADR-0008: PostgreSQL, Flyway and JPA
 
-**Status:** Proposed · **Date:** 2026-11-08
+**Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
-The author's other project uses raw SQL via asyncpg. This one deliberately shows the other mainstream
-approach used in Java shops: an ORM for aggregates plus versioned migrations, while still dropping to SQL
-where it's clearer.
+The author's other project uses raw SQL via asyncpg. This one shows the other mainstream approach in Java
+codebases: an ORM for aggregates plus versioned migrations, with SQL where it's clearer. Some invariants are
+too important to leave to application code alone, notably "don't open duplicate cases".
 
 ## Decision
-- **PostgreSQL 17**; schema managed by **Flyway** (`V001__…sql`, plain SQL); the app runs with a
-  least-privilege role and Flyway with the owner role.
-- **Spring Data JPA / Hibernate** for aggregates with behaviour (`AnomalyCase`, `Building`, `ImportBatch`).
-- **`JdbcClient` + SQL** for bulk paths and read models: batch inserts of readings, the
-  `meter_reading_current` view, consumption aggregation for charts and extracts.
-- Database-level guarantees where they matter:
-  - partial unique index for "one open case per building and type" (CASE-01);
-  - triggers that make `case_event` and `audit_entry` append-only;
-  - `CHECK` constraints on enums and non-negative kWh.
-- UUIDv7 keys; `version` column for optimistic locking.
-- **Testcontainers** with the real PostgreSQL 17 image for every repository and migration test.
+
+### Tooling
+- **PostgreSQL 17**; **Flyway** migrations in plain SQL; the app uses a least-privilege role, and Flyway
+  uses the owner role.
+- **Spring Data JPA / Hibernate** for behaviour-rich aggregates (`AnomalyCase`, `Building`, `ImportBatch`).
+- **`JdbcClient` + SQL** for bulk inserts of readings, the effective-reading view, chart aggregations and
+  extracts.
+- UUIDv7 keys; `version` column for optimistic locking; Testcontainers with the real PostgreSQL 17 image.
+
+### Case subject and the uniqueness rule
+Cases have different *subjects*:
+
+| Case type | Subject | Verified per |
+|---|---|---|
+| `NON_WORKING_DAY_HIGH_USAGE`, `AFTER_HOURS_BASELOAD_CREEP` | Building | Building |
+| `DATA_QUALITY` | **Meter** | Meter |
+
+- **Decision: one `DATA_QUALITY` case per meter.** If two meters in a building fail at once, there are
+  **two cases**. Each has its own verification (7 clean days for *that* meter), and they can be closed
+  independently.
+- `anomaly_case.meter_id` is `NULL` for building-level types and required for `DATA_QUALITY`:
+  `CHECK ((type = 'DATA_QUALITY') = (meter_id IS NOT NULL))`.
+- One open case per subject and type, enforced by the database:
+
+  ```sql
+  CREATE UNIQUE INDEX one_open_case_per_subject
+    ON anomaly_case (building_id, type, meter_id) NULLS NOT DISTINCT
+    WHERE state NOT IN ('CLOSED', 'DISMISSED');
+  ```
+
+  `NULLS NOT DISTINCT` (PostgreSQL 15+) makes building-level cases, where `meter_id` is NULL, collide as
+  intended. Concurrent analysis results can't create duplicates; the loser adds an occurrence instead.
+- To limit noise, notifications are **grouped per building per import**: one email can list both meters'
+  cases, and the case list groups by building.
+
+### Other database-level guarantees
+- Triggers make `case_event` and `audit_entry` append-only.
+- `CHECK` constraints on enums and `kwh >= 0`.
+- A partial unique index on successful import SHA-256 values (ADR-0009).
 
 ## Consequences
-- The project shows both ORM and SQL fluency, and when to use which.
-- Hibernate pitfalls (N+1, lazy loading) need care. Read models avoid them by using SQL.
+- The ORM and SQL are each used where they fit.
+- One subject per case keeps one state machine with no per-meter sub-states.
+- More cases during a building-wide outage, mitigated by grouped notifications.
 
 ## Alternatives considered
-- **Row-level security for building scoping:** considered. With a single organisation and a few
-  buildings, RLS adds per-transaction session setup and policy maintenance for little gain over a
-  required `BuildingScope` parameter. It would be the right choice for multi-organisation SaaS
-  (noted as a future extension).
-- **jOOQ:** excellent, but JPA appears in far more job ads.
-- **Liquibase:** equivalent; Flyway's plain-SQL migrations are easier to review.
+- **One `DATA_QUALITY` case listing several meters:** needs per-meter progress *inside* a case (a second
+  state machine) and makes "verified" ambiguous when one meter recovers and the other doesn't.
+- **Row-level security for building scoping:** with one organisation and three buildings, a required
+  `BuildingScope` parameter (ADR-0007) is simpler. RLS would be the choice for multi-organisation SaaS.
+- **jOOQ:** excellent type-safe SQL. JPA chosen to show the more common ORM approach.
+- **Liquibase:** equivalent; plain-SQL Flyway migrations are easier to review.

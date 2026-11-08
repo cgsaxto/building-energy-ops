@@ -1,6 +1,6 @@
 # ADR-0003: Modular monolith with Spring Modulith
 
-**Status:** Proposed · **Date:** 2026-11-08
+**Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
 The domain splits naturally into `buildings`, `ingestion`, `analysis`, `cases`, `verification`,
@@ -9,7 +9,7 @@ scaling. Microservices would add network calls and distributed consistency probl
 an unenforced monolith tends to decay.
 
 ## Decision
-- One deployable `core-api`, one top-level package per module (`ie.energyops.cases`, …).
+- One deployable `core-api`, one top-level package per module (`io.github.exampleuser.energyops.cases`, …).
 - **Spring Modulith**:
   - `ApplicationModules.of(...).verify()` in CI enforces boundaries;
   - modules interact through **domain events** (e.g. `cases` never calls `verification` directly; it

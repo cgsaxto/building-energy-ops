@@ -7,7 +7,7 @@ complete loop from import to verified fix.
 
 | Actor | Auth | Can |
 |---|---|---|
-| Energy Manager | Keycloak user | Configure buildings, meters, tariffs, thresholds; see all buildings; dismiss/close cases; accept verifications |
+| Energy Manager | Keycloak user | Configure buildings, meters, tariffs, thresholds; see all buildings; dismiss/close cases; owns `DATA_QUALITY` cases |
 | Facility Manager | Keycloak user | See **only assigned buildings**; acknowledge, investigate, resolve, dismiss cases; register planned activities |
 | Viewer | Keycloak user | Read-only dashboards and reports (e.g. finance) |
 | Admin | Keycloak user | Users and role assignment |
@@ -19,111 +19,124 @@ complete loop from import to verified fix.
 
 | ID | Requirement | MVP |
 |---|---|---|
-| BLD-01 | CRUD for buildings: code, name, address/Eircode, floor area, timezone (`Europe/Dublin`), weather station, operating hours. | ✅ |
-| BLD-02 | CRUD for meters: MPRN (11 digits, validated format), meter serial, building, interval length (30 min). | ✅ |
-| BLD-03 | Tariff per building with effective dates: day / night / peak rate in €/kWh, plus an emission factor in kgCO₂/kWh (default from SEAI's published factor, editable). | ✅ |
+| BLD-01 | CRUD for buildings: code, name, Eircode, floor area, lat/lon, weather station, operating hours. | ✅ |
+| BLD-02 | CRUD for meters: MPRN (11 digits, format-validated), serial, building, interval length (30 min). | ✅ |
+| BLD-03 | Tariff per building with effective dates: day/night rates in €/kWh, emission factor in kgCO₂/kWh (configurable default). | ✅ |
 | BLD-04 | Assign facility managers to buildings. | ✅ |
-| BLD-05 | Organisation-specific non-working days (e.g. Christmas shutdown) in addition to Irish public holidays. | ✅ |
-| BLD-06 | Planned activities (building, time range, note), which are excluded from detection and baseline training. | Phase 4 |
+| BLD-05 | Organisation non-working days (e.g. Christmas shutdown). They apply to SLAs **and** to every building's expected consumption ([ADR-0010](adr/0010-irish-working-day-calendar.md)). | ✅ |
+| BLD-06 | Building planned activities (time range, note). They raise the expected consumption for those hours (occupied profile) and are excluded from training, but **don't change SLA working days**. | Phase 4 |
 
 ### 2.2 Ingestion — `ING`
 
 | ID | Requirement | MVP |
 |---|---|---|
-| ING-01 | A daily scheduled job (06:00 Europe/Dublin) imports new files from the S3 drop bucket. | ✅ |
-| ING-02 | Manual upload endpoint `POST /api/v1/imports` (multipart CSV) for Energy Manager and ingestion client. | ✅ |
-| ING-03 | Supported formats: **ESB Networks HDF** (30-min interval) and a generic CSV (`mprn,interval_start,kwh,quality`). | ✅ |
-| ING-04 | Imports are **idempotent**: a file with an already-imported SHA-256 is acknowledged, not re-applied. | ✅ |
-| ING-05 | Readings are **revisioned**: a changed value for the same meter and interval creates a new revision (e.g. estimated → actual) instead of overwriting. | ✅ |
-| ING-06 | Each import batch reports rows accepted, rejected (with line number and reason), revised and unchanged. The raw file is archived in S3. | ✅ |
-| ING-07 | Local times are converted to UTC correctly across DST changes, including the ambiguous hour in October. | ✅ |
-| ING-08 | Daily import of hourly air temperature for each configured Met Éireann station. | ✅ |
+| ING-01 | Daily scheduled scan (06:00 Europe/Dublin) of the S3 drop bucket; found files are enqueued as batches. | ✅ |
+| ING-02 | Upload endpoint `POST /api/v1/imports` for Energy Manager and ingestion client; enqueues a batch. | ✅ |
+| ING-03 | Formats: **ESB Networks HDF** (validated against a real de-identified sample before Phase 2 ends) and generic CSV (`mprn,interval_start,kwh,quality`). | ✅ |
+| ING-04 | **Idempotent:** a file whose SHA-256 matches a *successful* batch is not re-applied. A `FAILED` file may be retried. | ✅ |
+| ING-05 | **Revisioned readings** with a deterministic effective-reading rule: `ACTUAL` beats `ESTIMATED`, then newer `source_as_of`, then higher `batch_seq`. An older estimate arriving after an actual never replaces it ([ADR-0006](adr/0006-revisioned-interval-data-in-postgresql.md)). | ✅ |
+| ING-06 | All valid rows of a file commit in one transaction. ≤ 5 % rejected → `COMPLETED_WITH_REJECTIONS`; > 5 % → `FAILED`, nothing committed, file moved to `failed/`, alert. | ✅ |
+| ING-07 | Each batch reports rows accepted, rejected (line + reason), revised, unchanged and `superseded_on_arrival`; the raw file is archived in S3. | ✅ |
+| ING-08 | DST: local times are converted using an offset if present, else the guaranteed row order; otherwise the ambiguous October rows are rejected as `AMBIGUOUS_LOCAL_TIME`. | ✅ |
+| ING-09 | Imports are processed one at a time per meter (single worker + per-meter advisory lock); the result is identical for any arrival order. | ✅ |
+| ING-10 | A crashed import (`RECEIVED` > 10 min) is re-processed automatically. | ✅ |
+| ING-11 | Daily import of hourly air temperature for each configured weather station. | ✅ |
 
 ### 2.3 Data quality — `DQ`
+
+Data-quality checks run **in core-api's ingestion module**, per meter at 30-minute resolution, right after
+each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 
 | ID | Requirement | MVP |
 |---|---|---|
 | DQ-01 | Per meter and day, flag: missing intervals (> 2 h total), flatline (same non-zero value ≥ 6 h), negative values, ≥ 3 consecutive days of estimated reads. | ✅ |
-| DQ-02 | Data-quality findings open a `DATA_QUALITY` case assigned to the Energy Manager. | ✅ |
+| DQ-02 | Findings open **one `DATA_QUALITY` case per meter**, assigned to the Energy Manager. Several meters failing together give several cases, notified in one grouped email per building. | ✅ |
+| DQ-03 | Per-hour quality columns (`intervals_expected`, `intervals_present`, `intervals_estimated`, `dq_flagged`) are included in every analytics extract. | ✅ |
 
 ### 2.4 Analysis & detection — `ANA`
 
 | ID | Requirement | MVP |
 |---|---|---|
 | ANA-01 | After each completed import, core-api requests analysis for the affected buildings and dates. | ✅ |
-| ANA-02 | The analytics service fits a **time-of-week-and-temperature (TOWT)** baseline per building on recent normal data and returns expected values with a 95 % prediction interval. See [analytics §2](analytics.md#2-baseline-model). | ✅ |
-| ANA-03 | Detector **`NON_WORKING_DAY_HIGH_USAGE`**: flags sustained excess consumption on weekends, public holidays and configured non-working days. See [analytics §3](analytics.md#3-detectors). | ✅ |
-| ANA-04 | Detector **`AFTER_HOURS_BASELOAD_CREEP`**: flags night-time baseload rising over ≥ 3 weeks. | Phase 6 |
-| ANA-05 | Periods covered by confirmed anomaly cases or planned activities are excluded from baseline training. | ✅ |
-| ANA-06 | Each result records the model version and parameters used, so it can be reproduced. | ✅ |
+| ANA-02 | TOWT baseline per building on complete, non-excluded hours, with a 95 % prediction interval ([analytics §2](analytics.md#2-baseline-model)). | ✅ |
+| ANA-03 | Detector **`NON_WORKING_DAY_HIGH_USAGE`** ([analytics §3](analytics.md#3-detectors)). | ✅ |
+| ANA-04 | Detector **`AFTER_HOURS_BASELOAD_CREEP`**. | Phase 6 |
+| ANA-05 | Confirmed anomaly periods and planned activities are excluded from baseline training. | ✅ |
+| ANA-06 | Results record model version, image digest, parameters, seed and extract SHA-256. | ✅ |
+| ANA-07 | A lost or crashed job never leaves a case waiting: results are reused, completion is always sent, results are applied once per `job_id`, and a watchdog re-requests stuck jobs ([ADR-0005](adr/0005-transactional-outbox-and-sqs.md)). | ✅ |
+| ANA-08 | Extract retention: detection 90 days; verification until case closure + 2 years. Within retention, recomputation is exact. | ✅ |
 
 ### 2.5 Cases — `CASE`
 
 | ID | Requirement | MVP |
 |---|---|---|
-| CASE-01 | An anomaly candidate opens a case, **unless an open case already exists for the same building and anomaly type**; in that case it's added to that case as a new occurrence. | ✅ |
-| CASE-02 | New cases are auto-assigned to the building's facility manager (`DATA_QUALITY` → Energy Manager). | ✅ |
+| CASE-01 | One open case per **subject and type**: the subject is the building for consumption anomalies and the **meter** for `DATA_QUALITY`. A new candidate for an existing open case is added as an occurrence. Enforced by a unique index ([ADR-0008](adr/0008-postgresql-flyway-jpa.md)). | ✅ |
+| CASE-02 | Auto-assignment: consumption anomalies → the building's facility manager; `DATA_QUALITY` → Energy Manager. | ✅ |
 | CASE-03 | Lifecycle per [case-lifecycle.md](case-lifecycle.md); illegal transitions return `409 Conflict`. | ✅ |
-| CASE-04 | Severity is derived from estimated excess cost per week (Low < €20, Medium < €75, High ≥ €75; configurable). | ✅ |
-| CASE-05 | Working-day SLAs: acknowledge and resolve due dates by severity, using the Irish working-day calendar. | ✅ |
+| CASE-04 | Severity from estimated excess cost per week (Low < €20, Medium < €75, High ≥ €75; configurable). | ✅ |
+| CASE-05 | Working-day SLAs from the **organisation** working calendar. | ✅ |
 | CASE-06 | Resolution requires a root-cause category, an action-taken description and a resolution time. | ✅ |
-| CASE-07 | Dismissal requires a reason: `FALSE_POSITIVE`, `EXPECTED_ACTIVITY`, `DATA_ISSUE`. Dismissed periods are kept as labels for evaluation. | ✅ |
-| CASE-08 | Case detail shows an actual-vs-expected chart, occurrences, history, comments and verification results. | ✅ (API) |
+| CASE-07 | Dismissal requires a reason (`FALSE_POSITIVE`, `EXPECTED_ACTIVITY`, `DATA_ISSUE`). Dismissals are kept as evaluation labels. | ✅ |
+| CASE-08 | Case detail API: actual vs expected series, occurrences, history, comments, verification results. | ✅ |
 
 ### 2.6 Verification — `VER`
 
 | ID | Requirement | MVP |
 |---|---|---|
-| VER-01 | When a case is resolved, a reporting period is scheduled: default 14 days, containing at least 4 non-working days. | ✅ |
-| VER-02 | When all reporting-period data has arrived, verification runs automatically. It estimates avoided energy using an adjusted baseline, with a 90 % confidence interval. See [analytics §4](analytics.md#4-verification-measurement--verification). | ✅ |
-| VER-03 | Outcomes: `IMPROVED`, `PARTIALLY_IMPROVED`, `NO_CHANGE`, `WORSENED`, `INSUFFICIENT_DATA`. These drive the case transitions in [case-lifecycle.md](case-lifecycle.md). | ✅ |
-| VER-04 | Results report avoided kWh, annualised kWh, € and kgCO₂, plus baseline model quality (CV(RMSE), NMBE). Below ASHRAE Guideline 14 thresholds, the result is flagged `LOW_CONFIDENCE`. | ✅ |
-| VER-05 | If readings inside a completed verification are later revised, the verification becomes `STALE` and is re-run. | ✅ |
-| VER-06 | A verification report (PDF) per case, stored in S3 and downloadable. | Phase 7 |
+| VER-01 | On resolution, schedule a reporting period: 14 days with ≥ 4 affected days. It runs when all its data has arrived. | ✅ |
+| VER-02 | **Recovery check** against the normal-operation baseline → `RECOVERED`, `PARTIALLY_RECOVERED`, `NOT_RECOVERED`, `WORSENED` or `INSUFFICIENT_DATA` ([analytics §4.2](analytics.md#42-recovery-check)). | ✅ |
+| VER-03 | **Savings estimate**, reported **separately** → `ESTIMATED` (with 90 % CI), `INDICATIVE` (point estimate, labelled with the number of fault days) or `NOT_ESTIMABLE` ([analytics §4.3](analytics.md#43-savings-estimate)). | ✅ |
+| VER-04 | Case transitions depend on the recovery outcome only. | ✅ |
+| VER-05 | Results include baseline quality (CV(RMSE), NMBE), `LOW_CONFIDENCE` if it fails ASHRAE G14, the estimated-read share, and a naive before/after comparison. | ✅ |
+| VER-06 | If effective readings inside a completed verification change, it becomes `STALE` and is re-run. | ✅ |
+| VER-07 | Verification report (PDF) per case. | Phase 7 |
 
 ### 2.7 Notifications & audit — `NOT`, `AUD`
 
 | ID | Requirement | MVP |
 |---|---|---|
-| NOT-01 | Email on case assignment, SLA approaching (1 working day before) or breached, verification result, and import failure. | ✅ |
-| AUD-01 | Case history (`case_event`) and configuration changes (`audit_entry`) are append-only and record the actor and timestamp. | ✅ |
+| NOT-01 | Email on case assignment (grouped per building per import), SLA approaching or breached, verification result, import failure, job failure. | ✅ |
+| AUD-01 | `case_event` and `audit_entry` are append-only (trigger), with the actor and timestamp. | ✅ |
 
 ### 2.8 Console — `UI` (Phase 7)
 
 | ID | Requirement |
 |---|---|
-| UI-01 | Portfolio overview: per-building consumption, open cases, verified savings to date. |
-| UI-02 | Building view: actual vs expected band, non-working days shaded. |
-| UI-03 | Case view: before/after comparison chart and verification summary. |
+| UI-01 | Portfolio overview: per-building consumption, open cases, recovered cases, savings (estimated vs indicative shown separately). |
+| UI-02 | Building view: actual vs expected band, non-working days and planned activities shaded. |
+| UI-03 | Case view: before/after chart, recovery result, savings with its status label. |
 
 ## 3. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NFR-01 Security | OIDC for all staff endpoints; role checks plus building scoping on every query; ingestion client limited to the upload scope. |
-| NFR-02 Reliability | No lost jobs between DB commit and queue publish (outbox); idempotent consumers; DLQs. |
-| NFR-03 Correctness | Time handling and working-day logic covered by table-driven and property-based tests. |
-| NFR-04 Reproducibility | Every analysis and verification is reproducible from stored inputs (S3 extract), model version and parameters. |
-| NFR-05 Observability | JSON logs, Micrometer/Prometheus metrics (import lag, job duration, open cases by SLA status), OpenTelemetry traces across both services. |
-| NFR-06 Quality | ≥ 80 % line coverage on domain code; Modulith boundary verification in CI; Testcontainers integration tests. |
-| NFR-07 API | REST, OpenAPI 3.1, RFC 9457 Problem Details, cursor pagination, optimistic locking with ETags on cases. |
+| NFR-01 Security | OIDC for staff; role checks + building scoping on every query; ingestion client limited to upload. |
+| NFR-02 Reliability | Outbox, idempotent consumers, DLQs, watchdog; the failure scenarios in ADR-0005 are covered by integration tests. |
+| NFR-03 Correctness | Time, calendar and reading-precedence logic covered by table-driven and property-based tests. |
+| NFR-04 Reproducibility | Exact recomputation within extract retention (ANA-08); best-effort afterwards, verified by extract hash. |
+| NFR-05 Observability | JSON logs; metrics (import lag, job duration, stuck jobs, DLQ depth, open cases by SLA status); OpenTelemetry traces across both services. |
+| NFR-06 Quality | ≥ 80 % line coverage on domain code; Modulith verification in CI; Testcontainers integration tests. |
+| NFR-07 API | REST, OpenAPI 3.1, RFC 9457 Problem Details, cursor pagination, optimistic locking with ETags. |
 | NFR-08 Data residency | Production in AWS `eu-west-1`. |
 
 ## 4. Out of scope
 
 - Real-time telemetry or streaming (deliberately batch, daily).
 - Controlling building systems or automatic remediation.
-- Gas, water and sub-meter analysis (the data model allows adding meter types later).
-- Bill reconciliation with suppliers.
-- Multiple organisations (single organisation; multi-tenancy noted as a future extension).
+- Gas, water and sub-meter analysis.
+- Bill reconciliation; manual reading corrections in the UI.
+- Multiple organisations.
 
 ## 5. Technical items to verify in Phase 1
 
-These are not open design questions. Each has a default and a fallback.
+Each has a default and a fallback, and none blocks the design.
 
-1. **HDF format details:** exact columns, units (kW vs kWh per interval) and how the duplicated October
-   hour is represented. *Default:* treat `Active Import Interval (kW)` as average demand, so kWh = kW × 0.5.
-   Validate against a real sample file.
-2. **Weather feed:** Met Éireann's historical hourly files and their update cadence. *Fallback:*
-   Open-Meteo historical API, behind a `WeatherSource` port.
-3. **Illustrative tariffs and emission factor:** use realistic 2026 Irish SME values, labelled as configuration.
+1. **HDF format.** Columns, read-type codes, units, and how the repeated October hour appears, confirmed
+   with a **real de-identified sample** (ADR-0009). *Default until then:* `Active Import Interval (kW)` is
+   average demand, so kWh = kW × 0.5. Rows in the ambiguous hour are rejected unless order or offset is
+   guaranteed.
+2. **Weather feed.** Met Éireann's historical hourly data and its update cadence. *Fallback:* Open-Meteo,
+   behind the `WeatherSource` port.
+3. **Version set.** Spring Boot 4 / Spring Modulith / SQS integration / Testcontainers / Keycloak,
+   confirmed by integration tests (ADR-0002).
+4. **Illustrative tariffs and emission factor** for 2026, labelled as configuration.

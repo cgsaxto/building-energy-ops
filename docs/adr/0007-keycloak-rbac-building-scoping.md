@@ -1,6 +1,6 @@
 # ADR-0007: Keycloak, roles and building-scoped access
 
-**Status:** Proposed · **Date:** 2026-11-08
+**Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
 Three kinds of humans (energy manager, facility managers, viewers) and one machine client (the meter-file

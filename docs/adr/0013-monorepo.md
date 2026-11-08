@@ -1,6 +1,6 @@
 # ADR-0013: Single monorepo
 
-**Status:** Proposed · **Date:** 2026-11-08
+**Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
 Two services, a simulator, contracts, evaluation code, a web app, infrastructure and docs. A reviewer

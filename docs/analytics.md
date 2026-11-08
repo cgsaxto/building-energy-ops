@@ -1,40 +1,63 @@
 # Analytics Methods
 
-All analytics run in the Python `analytics` service. core-api decides *what* to analyse and *what to
-do* with results; the analytics service only computes ([ADR-0004](adr/0004-python-analytics-service.md)).
+Analytics run in the Python `analytics` service. core-api decides *what* to analyse and *what to do* with
+results; the analytics service only computes ([ADR-0004](adr/0004-python-analytics-service.md)).
+**Data-quality checks are not done here.** They run in core-api's ingestion module at native meter ×
+30-minute resolution, before aggregation ([§1](#1-input-and-data-preparation)).
 
-## 1. Data preparation
+## 1. Input and data preparation
 
-- Input: half-hourly kWh per meter (current revision), summed per building and aggregated to
-  **hourly** for modelling. Hourly temperature per building's weather station.
-- Local time features are computed in `Europe/Dublin`. DST days keep their true 23 or 25 hours.
-- **Day type:** `WORKING` or `NON_WORKING`. Non-working = Saturday, Sunday, Irish public holiday, or an
-  organisation non-working day. Public holidays are therefore modelled like Sundays.
-- **Training exclusions:** intervals inside confirmed anomaly cases (any state except `DISMISSED` with
-  `FALSE_POSITIVE`), planned activities and data-quality gaps.
+core-api sends an **extract** per job: one row per building-hour.
+
+| Column | Meaning |
+|---|---|
+| `hour_start_utc`, `local_hour_of_week` | Time keys (local = `Europe/Dublin`; DST days keep 23/25 hours) |
+| `kwh` | Sum of current-revision readings of all meters in the building for that hour |
+| `intervals_expected`, `intervals_present` | Meter-intervals expected and received (e.g. 2 meters × 2 = 4) |
+| `intervals_estimated` | Of those present, how many are estimated reads |
+| `dq_flagged` | `true` if ingestion flagged any meter in this hour (flatline, negative, etc.) |
+| `day_type` | `WORKING` / `NON_WORKING` from the building occupancy calendar ([ADR-0010](adr/0010-irish-working-day-calendar.md)) |
+| `occupied` | `true` during operating hours on working days, or during a planned activity |
+| `air_temp_c` | Hourly temperature from the building's weather station |
+| `excluded` | `true` inside confirmed anomaly periods or planned activities (training only) |
+
+**Usage rules**
+- An hour is **complete** if `intervals_present = intervals_expected` and `dq_flagged = false`. Incomplete
+  hours are never used for training, and don't count towards detection or verification coverage.
+- Estimated intervals are usable, but their share is reported. Savings can be `ESTIMATED` only if ≤ 25 %
+  of reporting-period intervals are estimated.
+- The day type and occupancy come from Java. Python never recomputes holidays.
 
 ## 2. Baseline model
 
-**Time-of-week-and-temperature (TOWT)** regression, a standard M&V baseline (Mathieu et al., LBNL):
+### Feature set (single source of truth)
 
-- 168 hour-of-week indicators, with non-working days mapped to the Sunday profile.
-- Temperature enters as a **piecewise-linear** term with fixed knots (e.g. 5, 10, 15, 20, 25 °C),
-  fitted separately for occupied and unoccupied hours.
-- Fit by ordinary least squares (statsmodels) on a rolling **8-week** training window (minimum 4 weeks
-  of usable data).
+Both models use features built by one module (`analytics.features`), so they can't drift apart.
+[ADR-0012](adr/0012-statistical-baseline-before-ml.md) refers to this table.
+
+| Feature | TOWT (MVP) | LightGBM challenger (Phase 6) |
+|---|---|---|
+| Hour-of-week (168 bins; non-working days mapped to the Sunday profile; planned-activity hours mapped to the Mon–Fri mean for that hour) | ✅ indicators | ✅ categorical |
+| `occupied` flag | ✅ splits the temperature terms | ✅ |
+| Hourly air temperature | ✅ piecewise-linear, knots at 5/10/15/20/25 °C | ✅ |
+| 24-hour rolling mean temperature | — | ✅ |
+| Daylight flag (sun above horizon, computed from building lat/lon and time) | — | ✅ |
+| Lagged consumption | ❌ never | ❌ never (leaks post-fix behaviour into counterfactuals) |
+
+### TOWT
+
+**Time-of-week-and-temperature** regression (Mathieu et al., LBNL), a standard M&V baseline:
+- Fit by OLS (statsmodels) per building on a rolling **8-week** window of complete, non-excluded hours
+  (minimum 4 weeks).
 - Output per hour: expected kWh and a 95 % prediction interval.
-- Quality metrics on the training period: **CV(RMSE)** and **NMBE**. ASHRAE Guideline 14 hourly criteria
-  (CV(RMSE) ≤ 30 %, |NMBE| ≤ 10 %) are used as the confidence gate.
-
-Phase 6 compares LightGBM on the same features. Lagged consumption features are **deliberately excluded**:
-in verification they would leak post-fix behaviour into the counterfactual
-([ADR-0012](adr/0012-statistical-baseline-before-ml.md)).
+- Quality gate: **CV(RMSE)** and **NMBE** against ASHRAE Guideline 14 hourly criteria (CV(RMSE) ≤ 30 %,
+  |NMBE| ≤ 10 %). If it fails, results are flagged `LOW_CONFIDENCE`.
 
 ## 3. Detectors
 
 ### `NON_WORKING_DAY_HIGH_USAGE` (MVP)
 
-For each non-working day *d* in the analysed range:
+For each non-working day *d* with ≥ 90 % complete hours:
 
 ```
 excess(d) = actual_kWh(d) − expected_kWh(d)
@@ -42,76 +65,98 @@ flag(d)   = excess(d) ≥ max(rel_threshold × expected(d), abs_threshold)
             AND hours above the 95 % upper bound ≥ min_hours
 ```
 
-A **candidate** is emitted when flagged days form a run of ≥ `min_consecutive` non-working days
-(Sat + Sun, or a holiday weekend).
+A **candidate** is emitted when flagged days form a run of ≥ `min_consecutive` non-working days. Planned
+activity hours raise `expected` (occupied profile); the day still counts as non-working, so waste *after* an
+event is still caught.
 
 | Parameter | Default | Tuned in |
 |---|---|---|
-| `rel_threshold` | 0.5 (50 % above expected) | Phase 6 evaluation |
+| `rel_threshold` | 0.5 | Phase 6 (tuning split only) |
 | `abs_threshold` | 15 kWh | Phase 6 |
 | `min_hours` | 4 | Phase 6 |
 | `min_consecutive` | 2 | — |
 
-Candidate payload: building, type, period, excess kWh, estimated € (tariff), score, model version.
-
-### Data-quality detectors (MVP)
-
-Rule-based, per meter-day: missing > 2 h, flatline ≥ 6 h at the same non-zero value, negative values,
-≥ 3 consecutive days of estimated reads.
-
 ### `AFTER_HOURS_BASELOAD_CREEP` (Phase 6)
 
-Weekly 10th percentile of night-time (00:00–05:00) demand, with a Theil–Sen slope over ≥ 3 weeks. Flag
-when the slope is positive and the cumulative rise is > 20 %.
+Weekly 10th percentile of night-time (00:00–05:00) demand on complete hours, with a Theil–Sen slope over
+≥ 3 weeks. Flag when the slope is positive and the cumulative rise is > 20 %.
 
-## 4. Verification (measurement & verification)
+### Data quality (in core-api, not here)
 
-The approach follows the whole-facility method of **IPMVP Option C**:
+Per meter, at 30-minute resolution: missing > 2 h/day, flatline ≥ 6 h at the same non-zero value, negative
+values, ≥ 3 consecutive days of estimated reads ([requirements DQ](requirements.md#23-data-quality--dq)).
 
-- **Baseline period:** from the anomaly's first occurrence to `resolved_at`, i.e. the building *with*
-  the fault. If shorter than 14 days, it's padded with the days just before the anomaly started, at most
-  8 weeks in total. For a fault that only affects non-working days, the metric is restricted to those days.
-- **Reporting period:** 14 days from `resolved_at`, containing ≥ 4 non-working days ([VER-01](requirements.md#26-verification--ver)).
+## 4. Verification
 
-**Steps**
+[ADR-0014](adr/0014-verification-recovery-and-savings.md) explains why recovery and savings are separate.
 
-1. Fit TOWT on the baseline period, then predict the reporting period using the *actual* reporting-period
-   weather. This gives the **adjusted baseline**: what the building would have used if nobody had fixed it.
-2. **Avoided energy** = Σ (adjusted baseline − actual) over the affected hours of the reporting period.
-3. **Uncertainty:** a moving-block bootstrap with 1-day blocks over residuals gives a 90 % CI.
-4. **Return-to-normal check:** compare reporting-period actuals with the *normal-operation* baseline
-   (model trained on the 8 weeks before the anomaly). Normal if ≥ 80 % of affected hours fall within its
-   95 % band.
-5. **Annualise:** avoided kWh per affected day × affected days per year (from the working-day calendar) →
-   kWh/yr, €/yr (tariff), kgCO₂/yr (emission factor).
+### 4.1 Periods and the single model
 
-**Outcome rules**
+- **Normal baseline:** TOWT fitted on up to 8 weeks of complete, non-excluded hours **before the anomaly
+  started** (min 4 weeks). This is the only model fitted.
+- **Fault period:** first occurrence → `resolved_at`. The **fault-state affected days** are the days in it
+  that the anomaly type affects (non-working days for `NON_WORKING_DAY_HIGH_USAGE`) with ≥ 90 % complete
+  hours.
+- **Reporting period:** 14 days from `resolved_at`, with ≥ 4 affected days.
+- Per affected day *d*: `excess(d) = actual(d) − normal_expected(d)`.
 
-| Outcome | Rule |
+### 4.2 Recovery check
+
+- `E_f` = mean excess per fault-state affected day.
+- `E_r` = mean excess per reporting affected day, with a 90 % CI from a day-block bootstrap.
+- `band_share` = share of reporting affected hours inside the normal 95 % band.
+
+| `recovery_outcome` | Rule (evaluated top to bottom) |
 |---|---|
-| `INSUFFICIENT_DATA` | > 10 % of reporting-period intervals missing, or < 4 non-working days |
-| `IMPROVED` | CI lower bound > 0 **and** return-to-normal check passes |
-| `PARTIALLY_IMPROVED` | CI lower bound > 0, return-to-normal fails |
-| `WORSENED` | CI upper bound < 0 |
-| `NO_CHANGE` | otherwise (CI contains 0) |
+| `INSUFFICIENT_DATA` | Reporting period < 90 % complete hours, or < 4 complete affected days |
+| `RECOVERED` | `band_share ≥ 0.8` **and** upper CI of `E_r` ≤ max(0.1 × `E_f`, `abs_threshold`) |
+| `WORSENED` | lower CI of `E_r` > `E_f` |
+| `PARTIALLY_RECOVERED` | `E_r` ≤ 0.5 × `E_f` |
+| `NOT_RECOVERED` | otherwise |
 
-Any outcome gets `LOW_CONFIDENCE = true` if the baseline model fails the ASHRAE G14 gate.
+### 4.3 Savings estimate
 
-Also reported, for explainability: a **naive comparison** of mean non-working-day kWh in the 2 weeks
-before vs after, not weather-adjusted. It's shown next to the main result so non-experts can sanity-check it.
+- **Fault excess profile** `x(h)`: mean excess per hour of day across fault-state affected days. With ≥ 8
+  fault days, a linear temperature term is added (HVAC excess depends on weather).
+- **Adjusted baseline** (fault persisted) = `normal_expected(h) + x(h)` over reporting affected hours.
+- **Avoided energy** = Σ (adjusted baseline − actual).
+- **Uncertainty:** joint bootstrap, resampling fault days (for `x`) and reporting days (for residuals).
+  Seeded, so results are reproducible.
+
+| `savings_status` | Rule | What's reported |
+|---|---|---|
+| `NOT_ESTIMABLE` | Normal baseline fails the ASHRAE gate, or 0 complete fault days, or recovery is `INSUFFICIENT_DATA` | Nothing |
+| `ESTIMATED` | ≥ 4 fault-state affected days spanning ≥ 2 distinct weeks, and ≤ 25 % estimated reads | Avoided kWh + 90 % CI; annualised kWh, €, kgCO₂ |
+| `INDICATIVE` | otherwise | Point estimate and annualised figures labelled "indicative, based on *N* fault days"; no CI claimed |
+
+**Annualising:** avoided kWh per affected day × affected days per year (from the occupancy calendar) →
+kWh/yr, then × tariff → €/yr and × emission factor → kgCO₂/yr.
+
+**Naive comparison**, always shown: mean affected-day kWh in the 2 weeks before vs after the fix, without
+weather adjustment.
 
 ## 5. Evaluation (Phase 6)
 
-The simulator generates ~50 synthetic buildings × 1 year with random, labelled faults (type, start, end,
-magnitude). Because the truth is known:
+### Data and splits
+- The simulator ([ADR-0015](adr/0015-synthetic-data-simulator.md)) generates ~50 buildings for calendar
+  year 2025 with random labelled faults (type, start, end, true excess).
+- **Time-based splits only, never random:**
+  - Jan–Sep: development (thresholds and hyperparameters tuned here only);
+  - **Oct–Dec: held-out test weeks**, evaluated once at the end. Each model is still trained on the 8 weeks
+    before each evaluation point, just as in production.
 
-| Question | Metric |
+### What gets published
+
+| Area | Metrics |
 |---|---|
-| Does the baseline predict well? | CV(RMSE), NMBE on out-of-time weeks |
-| Does detection find faults? | Event-level precision, recall, F1; **detection delay** in days |
-| Are savings estimates right? | Error of estimated avoided kWh vs injected truth; CI coverage (should be ≈ 90 %) |
+| Baseline error | CV(RMSE), NMBE per building on held-out weeks; share passing the ASHRAE gate |
+| Detection | **Misses** (false negatives) and **false alarms** per building-year; event-level precision/recall/F1; detection delay in days |
+| Recovery | Confusion matrix: predicted `recovery_outcome` vs simulator truth |
+| Savings | Error of avoided kWh vs truth, separately for `ESTIMATED` and `INDICATIVE`; CI coverage for `ESTIMATED` (target ≈ 90 %) |
+| Failure cases | A gallery of the worst misses, false alarms and savings errors, with charts and a short explanation each |
 
-Results are published in `analytics/README.md` with failure examples. Synthetic results overstate
-real-world performance; this is stated explicitly. If access is granted, real-data validation can use the
-public **Building Data Genome Project 2** or the **CER Smart Metering Trial** data via ISSDA (SME
-participants; the data can't be redistributed).
+- **TOWT vs LightGBM is reported per metric, including where the simpler model wins.** The ship rule is in
+  ADR-0012.
+- Synthetic results overstate real-world performance; the report says so. If access is granted, real-data
+  checks can use Building Data Genome Project 2 or the CER Smart Metering Trial via ISSDA (SME participants;
+  not redistributable).

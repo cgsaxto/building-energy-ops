@@ -31,8 +31,8 @@ flowchart TB
 flowchart LR
     ingestion -. ReadingsImported .-> analysis
     ingestion -. ReadingsRevised .-> verification
+    ingestion -. DataQualityIssueFound .-> cases
     analysis -. AnomalyDetected .-> cases
-    analysis -. DataQualityIssueFound .-> cases
     cases -. CaseResolved .-> verification
     verification -. VerificationCompleted .-> cases
     cases --> notification
@@ -46,13 +46,13 @@ flowchart LR
 | Module | Owns | Publishes |
 |---|---|---|
 | `buildings` | Buildings, meters (MPRN), tariffs, assignments, non-working days, planned activities | `BuildingConfigChanged` |
-| `ingestion` | Import batches, revisioned readings, weather observations, file parsing (HDF / generic) | `ReadingsImported`, `ReadingsRevised`, `ImportFailed` |
-| `analysis` | Analysis jobs, S3 extracts, result handling, anomaly candidates | `AnomalyDetected`, `DataQualityIssueFound` |
+| `ingestion` | Import batches and worker, revisioned readings and effective-reading rule, weather observations, file parsing (HDF / generic), **data-quality checks per meter × 30 min** | `ReadingsImported`, `ReadingsRevised`, `DataQualityIssueFound`, `ImportFailed` |
+| `analysis` | Analysis jobs, S3 extracts (hourly + quality columns), result application (once per `job_id`), stuck-job watchdog, anomaly candidates | `AnomalyDetected` |
 | `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseAssigned`, `CaseStateChanged`, `CaseResolved`, `CaseSlaApproaching`, `CaseSlaBreached` |
 | `verification` | Reporting-period scheduling, verification jobs and results, staleness | `VerificationCompleted` |
 | `notification` | Email templates and delivery | — |
 | `audit` | Append-only configuration audit | — |
-| `shared.calendar` | Irish public holidays, working-day arithmetic ([ADR-0010](adr/0010-irish-working-day-calendar.md)) | — |
+| `shared.calendar` | Irish public holidays; organisation working calendar (SLAs); building occupancy calendar (analytics) ([ADR-0010](adr/0010-irish-working-day-calendar.md)) | — |
 | `shared.time` | Local ↔ UTC interval conversion, DST-aware day boundaries | — |
 
 Module internals: `api / application / domain / infrastructure`. `domain` has no Spring dependencies.
@@ -71,18 +71,19 @@ sequenceDiagram
     participant Q as SQS
     participant PY as analytics (Python)
     participant C as cases
-    SCH->>ING: run daily import
-    ING->>S3: list meter-drop/
-    ING->>ING: parse HDF, validate, DST-convert
-    ING->>DB: batch + readings (new revisions) + event_publication(ReadingsImported)
+    SCH->>ING: scan meter-drop/ → enqueue batches
+    ING->>ING: worker: SHA-256 check, parse, validate, DST-convert
+    ING->>DB: one tx: batch + readings (revisions) + DQ findings + event_publication(ReadingsImported, DataQualityIssueFound)
     ING->>S3: move file → raw-archive/
+    DB-->>C: DataQualityIssueFound → DATA_QUALITY case per meter
     DB-->>ANA: ReadingsImported (after commit)
-    ANA->>S3: write extract (readings, weather, calendar, exclusions) as Parquet
+    ANA->>S3: write extract (hourly kWh + quality columns, weather, day_type/occupied, exclusions)
     ANA->>Q: AnalysisRequested (via outbox)
-    Q->>PY: consume
-    PY->>S3: read extract → fit TOWT → run detectors → write results.json
-    PY->>Q: AnalysisCompleted {job_id, s3 key, model_version}
-    Q->>ANA: consume (idempotent on job_id)
+    Q->>PY: consume (visibility heartbeat)
+    PY->>S3: reuse results.json if valid, else fit TOWT → detect → write results.json
+    PY->>Q: AnalysisCompleted {job_id, result_key, result_sha256}
+    PY->>Q: delete request (only after send succeeded)
+    Q->>ANA: consume → one tx: applied_job_result(job_id) + candidates + events
     ANA-->>C: AnomalyDetected
     C->>DB: open case or add occurrence; assign; compute SLA
 ```
@@ -101,16 +102,17 @@ sequenceDiagram
     V->>V: schedule reporting period (14 d, ≥ 4 non-working days)
     Note over V: each ReadingsImported → is the period complete?
     V->>Q: VerificationRequested (extract in S3)
-    Q->>PY: fit baseline-period model, predict reporting period, bootstrap CI
-    PY->>Q: VerificationCompleted {outcome, avoided_kwh, ci, metrics}
-    Q->>V: store result
-    V-->>C: VerificationCompleted → VERIFIED or reopen
+    Q->>PY: fit normal baseline; recovery check; savings estimate (if enough fault days)
+    PY->>Q: VerificationCompleted {recovery_outcome, savings_status, avoided_kwh, ci, metrics}
+    Q->>V: store result (once per job_id)
+    V-->>C: VerificationCompleted → VERIFIED or reopen (by recovery_outcome)
 ```
 
 ### 4.3 Late data revision
 
-`ReadingsRevised` lists affected meters and dates. `verification` marks any completed verification that
-overlaps those dates as `STALE` and re-queues it. If the outcome changes, the case is notified, and a
+`ReadingsRevised` is emitted only when an interval's **effective** reading changes
+([ADR-0006](adr/0006-revisioned-interval-data-in-postgresql.md)). It lists the affected meters and dates.
+`verification` marks any completed verification that overlaps them as `STALE` and re-queues it. If the outcome changes, the case is notified, and a
 case that was `VERIFIED` but not yet `CLOSED` can be reopened.
 
 ## 5. API conventions
@@ -136,7 +138,7 @@ S3 · SQS · SES · CloudWatch. Terraform-managed; `apply` is run by the reposit
 ```
 building-energy-ops/
 ├── services/
-│   ├── core-api/        # Maven, Spring Boot
+│   ├── core-api/        # Maven io.github.exampleuser.energyops:core-api, Spring Boot
 │   └── analytics/       # uv, FastAPI
 ├── tools/simulator/     # synthetic HDF generator + replay
 ├── contracts/           # JSON Schemas for SQS messages and extracts

@@ -1,6 +1,6 @@
 # ADR-0015: Synthetic data simulator with fault injection
 
-**Status:** Proposed · **Date:** 2026-11-08
+**Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
 Real commercial interval data is private. Public sets either lack Irish context or can't be redistributed
