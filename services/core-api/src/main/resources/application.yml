@@ -1,0 +1,60 @@
+# Base configuration. No credentials or endpoints have defaults here: missing environment variables
+# fail fast at startup. Local defaults live in application-local.yml (profile "local").
+spring:
+  application:
+    name: core-api
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # Runtime connections use the least-privilege role (ADR-0008).
+    url: ${DB_URL}
+    username: ${DB_APP_USER}
+    password: ${DB_APP_PASSWORD}
+  flyway:
+    # Migrations run as the schema owner; the app role has no DDL rights.
+    user: ${DB_OWNER_USER}
+    password: ${DB_OWNER_PASSWORD}
+    schemas: energyops
+    default-schema: energyops
+    create-schemas: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  modulith:
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: false   # Flyway owns the schema (V001__event_publication.sql)
+      republish-outstanding-events-on-restart: true
+  cloud:
+    aws:
+      region:
+        static: ${AWS_REGION:eu-west-1}
+
+energyops:
+  security:
+    jwk-set-uri: ${OIDC_JWK_SET_URI}
+    issuer: ${OIDC_ISSUER}
+    audience: energyops-api
+  storage:
+    bucket: ${S3_BUCKET:energyops}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,modulith
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: core-api
+    version: '@project.version@'

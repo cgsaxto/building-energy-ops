@@ -1,0 +1,25 @@
+# Profile "local": run core-api from the IDE or `make run-core` against the infrastructure started by
+# `docker compose up postgres keycloak s3 sqs mailpit`. Development credentials only.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/energyops?currentSchema=energyops
+    username: energyops_app
+    password: energyops_app_dev
+  flyway:
+    user: energyops_owner
+    password: energyops_owner_dev
+  cloud:
+    aws:
+      credentials:
+        access-key: local
+        secret-key: local
+      sqs:
+        endpoint: http://localhost:9324
+      s3:
+        endpoint: http://localhost:9090
+        path-style-access-enabled: true
+
+energyops:
+  security:
+    jwk-set-uri: http://localhost:8180/realms/energyops/protocol/openid-connect/certs
+    issuer: http://localhost:8180/realms/energyops
