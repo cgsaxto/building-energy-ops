@@ -1,0 +1,106 @@
+# Local development stack. All credentials below are DEVELOPMENT ONLY.
+#   make up      build and start everything, wait until healthy
+#   make smoke   end-to-end checks against the running stack
+#
+# Host ports: core-api 8080 · analytics 8001 · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
+name: building-energy-ops
+
+x-aws-local: &aws-local
+  SPRING_CLOUD_AWS_CREDENTIALS_ACCESS_KEY: local
+  SPRING_CLOUD_AWS_CREDENTIALS_SECRET_KEY: local
+  SPRING_CLOUD_AWS_SQS_ENDPOINT: http://sqs:9324
+  SPRING_CLOUD_AWS_S3_ENDPOINT: http://s3:9090
+  SPRING_CLOUD_AWS_S3_PATH_STYLE_ACCESS_ENABLED: "true"
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: energyops
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      ENERGYOPS_OWNER_PASSWORD: energyops_owner_dev
+      ENERGYOPS_APP_PASSWORD: energyops_app_dev
+    ports: ["5433:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/compose/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d energyops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+      # Tokens are issued for the browser-facing URL; containers fetch keys via keycloak:8080.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports: ["8180:8080"]
+    volumes:
+      - ./infra/compose/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  # S3-compatible object store (ADR-0016). Bucket "energyops" with prefixes meter-drop/, raw-archive/, jobs/, reports/.
+  s3:
+    image: adobe/s3mock:5.2.3
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: energyops
+    ports: ["9090:9090"]
+
+  # SQS-compatible queues with DLQs (ADR-0016); 9325 serves queue statistics.
+  sqs:
+    image: softwaremill/elasticmq-native:1.7.1
+    volumes:
+      - ./infra/compose/sqs/elasticmq.conf:/opt/elasticmq.conf:ro
+    ports: ["9324:9324", "9325:9325"]
+
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports: ["8025:8025", "1025:1025"]
+
+  core-api:
+    build:
+      context: ./services/core-api
+    environment:
+      <<: *aws-local
+      DB_URL: jdbc:postgresql://postgres:5432/energyops?currentSchema=energyops
+      DB_APP_USER: energyops_app
+      DB_APP_PASSWORD: energyops_app_dev
+      DB_OWNER_USER: energyops_owner
+      DB_OWNER_PASSWORD: energyops_owner_dev
+      OIDC_JWK_SET_URI: http://keycloak:8080/realms/energyops/protocol/openid-connect/certs
+      OIDC_ISSUER: http://localhost:8180/realms/energyops
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      s3: { condition: service_started }
+      sqs: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  analytics:
+    build:
+      context: ./services/analytics
+    ports: ["8001:8000"]
+    depends_on:
+      s3: { condition: service_started }
+      sqs: { condition: service_started }
+
+volumes:
+  pgdata:

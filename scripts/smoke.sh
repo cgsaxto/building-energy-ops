@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# End-to-end checks against a running `docker compose` stack. Used locally (`make smoke`) and in CI.
+set -uo pipefail
+
+CORE=${CORE_URL:-http://localhost:8080}
+ANALYTICS=${ANALYTICS_URL:-http://localhost:8001}
+KC=${KEYCLOAK_URL:-http://localhost:8180}/realms/energyops/protocol/openid-connect/token
+SQS=${SQS_URL:-http://localhost:9324}
+S3=${S3_URL:-http://localhost:9090}
+MAILPIT=${MAILPIT_URL:-http://localhost:8025}
+
+failures=0
+check() { # check <description> <command...>
+  local description=$1; shift
+  if "$@" >/dev/null 2>&1; then printf '  PASS  %s\n' "$description"
+  else printf '  FAIL  %s\n' "$description"; failures=$((failures + 1)); fi
+}
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {'d': d}))" "$1"; }
+token() { curl -sf "$KC" "$@" | json "d['access_token']"; }
+
+echo "Smoke test"
+check "core-api health is UP"            sh -c "curl -sf $CORE/actuator/health | grep -q '\"UP\"'"
+check "analytics health is UP"           sh -c "curl -sf $ANALYTICS/health | grep -q '\"UP\"'"
+check "API rejects missing token (401)"  sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' $CORE/api/v1/me)\" = 401 ]"
+
+FM=$(token -d grant_type=password -d client_id=energyops-console -d username=fm.cork -d password=demo)
+check "Keycloak issues a token for fm.cork" test -n "$FM"
+check "/api/v1/me returns fm.cork as FACILITY_MANAGER" sh -c \
+  "curl -sf -H 'Authorization: Bearer $FM' $CORE/api/v1/me | grep -q '\"roles\":\[\"FACILITY_MANAGER\"\]'"
+
+ING=$(token -d grant_type=client_credentials -d client_id=meter-ingestion \
+            -d client_secret=meter-ingestion-dev-secret -d scope=readings:write)
+check "ingestion client gets readings:write scope" sh -c \
+  "curl -sf -H 'Authorization: Bearer $ING' $CORE/api/v1/me | grep -q 'readings:write'"
+
+check "SQS has analysis queues and DLQs" sh -c \
+  "[ \"\$(curl -sf '$SQS/?Action=ListQueues' | grep -o '<QueueUrl>' | wc -l | tr -d ' ')\" = 4 ]"
+check "S3 bucket 'energyops' exists"     sh -c "curl -sf $S3/ | grep -q '<Name>energyops</Name>'"
+check "Mailpit UI reachable"             curl -sf "$MAILPIT/api/v1/info"
+
+if [ "$failures" -eq 0 ]; then echo "All checks passed."; else echo "$failures check(s) failed."; fi
+exit "$failures"
