@@ -81,6 +81,7 @@ services:
       DB_OWNER_PASSWORD: energyops_owner_dev
       OIDC_JWK_SET_URI: http://keycloak:8080/realms/energyops/protocol/openid-connect/certs
       OIDC_ISSUER: http://localhost:8180/realms/energyops
+      SPRING_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/demo
     ports: ["8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }

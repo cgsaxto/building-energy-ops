@@ -11,7 +11,13 @@ spring:
     url: ${DB_URL}
     username: ${DB_APP_USER}
     password: ${DB_APP_PASSWORD}
+  servlet:
+    multipart:
+      max-file-size: 20MB      # ADR-0009 file limit
+      max-request-size: 21MB
   flyway:
+    # Demo data (db/demo) is added by profile "local", Compose and tests; never in production.
+    locations: classpath:db/migration
     # Migrations run as the schema owner; the app role has no DDL rights.
     user: ${DB_OWNER_USER}
     password: ${DB_OWNER_PASSWORD}
@@ -40,6 +46,16 @@ energyops:
     audience: energyops-api
   storage:
     bucket: ${S3_BUCKET:energyops}
+  scheduling:
+    enabled: true
+  ingestion:
+    drop-prefix: meter-drop/
+    archive-prefix: raw-archive/
+    failed-prefix: meter-drop/failed/
+    max-rejected-share: 0.05
+    max-attempts: 3
+    scan-cron: "0 0 6 * * *"     # Europe/Dublin
+    worker-delay: PT5S
 
 management:
   endpoints:

@@ -33,6 +33,23 @@ ING=$(token -d grant_type=client_credentials -d client_id=meter-ingestion \
 check "ingestion client gets readings:write scope" sh -c \
   "curl -sf -H 'Authorization: Bearer $ING' $CORE/api/v1/me | grep -q 'readings:write'"
 
+# Import pipeline: upload a one-row file for the demo Cork meter, the scheduled worker must apply it.
+# Re-running the smoke test sends the same bytes, which returns the existing batch (200) instead of 202.
+SMOKE_CSV=$'mprn,interval_start,kwh,quality\n10000000201,2026-01-05T10:00Z,1.5,ACTUAL\n'
+UPLOAD=$(printf '%s' "$SMOKE_CSV" | curl -s -H "Authorization: Bearer $ING" \
+  -F "file=@-;filename=smoke.csv;type=text/csv" "$CORE/api/v1/imports")
+BATCH=$(printf '%s' "$UPLOAD" | json "d['id']" 2>/dev/null)
+check "upload accepted and a batch created" test -n "$BATCH"
+batch_completed() {
+  for _ in $(seq 1 30); do
+    status=$(curl -sf -H "Authorization: Bearer $ING" "$CORE/api/v1/imports/$BATCH" | json "d['status']" 2>/dev/null)
+    [ "$status" = COMPLETED ] && return 0
+    sleep 1
+  done
+  return 1
+}
+check "scheduled worker applies the batch (COMPLETED)" batch_completed
+
 check "SQS has analysis queues and DLQs" sh -c \
   "[ \"\$(curl -sf '$SQS/?Action=ListQueues' | grep -o '<QueueUrl>' | wc -l | tr -d ' ')\" = 4 ]"
 check "S3 bucket 'energyops' exists"     sh -c "curl -sf $S3/ | grep -q '<Name>energyops</Name>'"

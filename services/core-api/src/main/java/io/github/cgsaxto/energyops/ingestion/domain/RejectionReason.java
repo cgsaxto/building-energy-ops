@@ -16,5 +16,7 @@ public enum RejectionReason {
 	/** Wall time inside the spring gap; real files don't contain these. */
 	NONEXISTENT_LOCAL_TIME,
 	/** Same meter and interval more than once with different values. */
-	CONFLICTING_DUPLICATE
+	CONFLICTING_DUPLICATE,
+	/** Valid MPRN that isn't registered in the platform; counts toward the threshold (ADR-0020). */
+	UNKNOWN_MPRN
 }

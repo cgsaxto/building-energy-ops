@@ -6,6 +6,7 @@ spring:
     username: energyops_app
     password: energyops_app_dev
   flyway:
+    locations: classpath:db/migration,classpath:db/demo
     user: energyops_owner
     password: energyops_owner_dev
   cloud:

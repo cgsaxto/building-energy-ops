@@ -32,7 +32,7 @@ public abstract class IntegrationTestSupport {
 
 	static final String OWNER_PASSWORD = "owner_test";
 	static final String APP_PASSWORD = "app_test";
-	static final String BUCKET = "energyops";
+	protected static final String BUCKET = "energyops";
 
 	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17")
 		.withDatabaseName("energyops")
@@ -63,7 +63,7 @@ public abstract class IntegrationTestSupport {
 
 	static final HttpClient HTTP = HttpClient.newHttpClient();
 
-	static final JsonMapper JSON = JsonMapper.builder().build();
+	protected static final JsonMapper JSON = JsonMapper.builder().build();
 
 	@LocalServerPort
 	protected int port;
@@ -76,6 +76,8 @@ public abstract class IntegrationTestSupport {
 		registry.add("spring.datasource.password", () -> APP_PASSWORD);
 		registry.add("spring.flyway.user", () -> "energyops_owner");
 		registry.add("spring.flyway.password", () -> OWNER_PASSWORD);
+		registry.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/demo");
+		registry.add("energyops.scheduling.enabled", () -> "false"); // tests drive the import worker directly
 
 		String realm = KEYCLOAK.getAuthServerUrl() + "/realms/energyops";
 		registry.add("energyops.security.issuer", () -> realm);
@@ -126,6 +128,37 @@ public abstract class IntegrationTestSupport {
 			request.header("Authorization", "Bearer " + bearerToken);
 		}
 		return send(request.build());
+	}
+
+	protected HttpResponse<String> postJson(String path, String bearerToken, String json) {
+		return send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+			.header("Authorization", "Bearer " + bearerToken)
+			.header("Content-Type", "application/json")
+			.POST(HttpRequest.BodyPublishers.ofString(json)).build());
+	}
+
+	protected HttpResponse<String> postEmpty(String path, String bearerToken) {
+		return send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+			.header("Authorization", "Bearer " + bearerToken)
+			.POST(HttpRequest.BodyPublishers.noBody()).build());
+	}
+
+	/** multipart/form-data with one file part and optional text fields. */
+	protected HttpResponse<String> upload(String path, String bearerToken, String filename, String content,
+			Map<String, String> fields) {
+		String boundary = "----energyops" + System.nanoTime();
+		StringBuilder body = new StringBuilder();
+		fields.forEach((name, value) -> body.append("--").append(boundary).append("\r\n")
+			.append("Content-Disposition: form-data; name=\"").append(name).append("\"\r\n\r\n")
+			.append(value).append("\r\n"));
+		body.append("--").append(boundary).append("\r\n")
+			.append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(filename).append("\"\r\n")
+			.append("Content-Type: text/csv\r\n\r\n").append(content).append("\r\n")
+			.append("--").append(boundary).append("--\r\n");
+		return send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+			.header("Authorization", "Bearer " + bearerToken)
+			.header("Content-Type", "multipart/form-data; boundary=" + boundary)
+			.POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8)).build());
 	}
 
 	protected static HttpResponse<String> send(HttpRequest request) {

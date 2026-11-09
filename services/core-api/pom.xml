@@ -31,6 +31,7 @@
 		<springdoc.version>3.2.0</springdoc.version>
 		<testcontainers-keycloak.version>4.4.0</testcontainers-keycloak.version>
 		<jqwik.version>1.10.2</jqwik.version>
+		<shedlock.version>7.11.0</shedlock.version>
 	</properties>
 
 	<dependencies>
@@ -93,6 +94,18 @@
 			<groupId>org.springframework.modulith</groupId>
 			<artifactId>spring-modulith-actuator</artifactId>
 			<scope>runtime</scope>
+		</dependency>
+
+		<!-- Cluster-safe scheduling (import worker, daily drop scan) -->
+		<dependency>
+			<groupId>net.javacrumbs.shedlock</groupId>
+			<artifactId>shedlock-spring</artifactId>
+			<version>${shedlock.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>net.javacrumbs.shedlock</groupId>
+			<artifactId>shedlock-provider-jdbc-template</artifactId>
+			<version>${shedlock.version}</version>
 		</dependency>
 
 		<!-- AWS: SQS (job queues) and S3 (files, extracts) via Spring Cloud AWS -->
