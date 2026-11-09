@@ -37,3 +37,17 @@ Around each autumn change the import rows read `02:00, 01:30, 01:00, 01:30, 01:0
 reverse-chronological, with the GMT pair before the IST pair. This is consistent with an ordering that
 *could* disambiguate the repeated hour, but it isn't documented, so ADR-0019 keeps rejecting ambiguous rows.
 It lists a self-validating order inference as a possible later relaxation.
+
+## Re-running the check against the parser
+
+`RealHdfSampleTests` (core-api) parses every CSV in a local folder with the production parser and asserts
+that the only rejections are the bounded autumn ambiguities. It runs only when `HDF_SAMPLE_DIR` is set, so
+real files never enter the repository or CI:
+
+```bash
+cd services/core-api
+HDF_SAMPLE_DIR=/path/outside/repo ./mvnw test -Dtest=RealHdfSampleTests
+```
+
+Result on 9 November 2026 for both files: rejections `{AMBIGUOUS_LOCAL_TIME=8}`, all 8 exempt, counted
+rejected share 0 %; incomplete full days exactly as in the table above.
