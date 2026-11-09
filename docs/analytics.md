@@ -18,7 +18,7 @@ core-api sends an **extract** per job: one row per building-hour.
 | `dq_flagged` | `true` if ingestion flagged any meter in this hour (flatline, negative, etc.) |
 | `day_type` | `WORKING` / `NON_WORKING` from the building occupancy calendar ([ADR-0010](adr/0010-irish-working-day-calendar.md)) |
 | `occupied` | `true` during operating hours on working days, or during a planned activity |
-| `air_temp_c` | Hourly temperature from the building's weather station |
+| `air_temp_c`, `weather_source` | Hourly temperature for the building's station, and whether it's a Met Éireann measurement or an Open-Meteo model value ([ADR-0018](adr/0018-weather-sources.md)) |
 | `excluded` | `true` inside confirmed anomaly periods or planned activities (training only) |
 
 **Usage rules**

@@ -15,7 +15,7 @@ consumption patterns revealing when buildings are empty.
 ## Trust boundaries
 
 `File drop → ingestion` · `Internet → console (OIDC)` · `Machine client → upload API` ·
-`core-api ↔ analytics (queue + S3)` · `core-api → Met Éireann` · `application → database / object storage`
+`core-api ↔ analytics (queue + S3)` · `core-api → Met Éireann / Open-Meteo` · `application → database / object storage`
 
 ## Threats and mitigations
 

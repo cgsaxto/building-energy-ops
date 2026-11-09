@@ -7,7 +7,7 @@ Claude Code.
 | Phase | Scope | Demo at end of phase | Interview talking points | Your effort |
 |---|---|---|---|---|
 | **0 · Design** | These documents and ADRs | — | Problem framing, traceability | 3–5 h |
-| **1 · Skeleton** | Monorepo, Maven wrapper, Spring Boot app, FastAPI app, Docker Compose (Postgres, Keycloak, LocalStack, Mailpit), Flyway baseline, CI; verify HDF format and weather feed ([requirements §5](requirements.md#5-technical-items-to-verify-in-phase-1)) | `docker compose up` → both services healthy, CI green | Reproducible environments | 6–10 h |
+| **1 · Skeleton** ✅ | Monorepo, Maven wrapper, Spring Boot app, FastAPI app, Docker Compose (Postgres, Keycloak, S3Mock, ElasticMQ, Mailpit), Flyway baseline, CI; verify HDF format and weather feed ([requirements §5](requirements.md#5-technical-items-to-verify-in-phase-1)) | `docker compose up` → both services healthy, CI green | Reproducible environments | 6–10 h |
 | **2 · Ingestion** | Buildings/meters/tariffs config, HDF + generic parsers **validated on a real de-identified sample**, DST rule, import worker with all-or-nothing commits, effective-reading precedence + advisory locks, S3 drop + daily scheduler, weather import, **per-meter data-quality checks**, **simulator** | Simulator drops a week of files → batches, readings, rejection report; arrival-order property test green | Idempotency, reading precedence, DST, data lineage | 14–20 h |
 | **3 · Analysis** | analytics service: TOWT baseline, `NON_WORKING_DAY_HIGH_USAGE`; extracts with quality columns; outbox → SQS → results with reuse-and-always-complete, apply-once and watchdog; **crash-recovery integration tests**; consumption API | Cork's bad weekend shows up as a candidate; killing the worker mid-job still opens exactly one case | Polyglot async jobs, failure-mode testing, reproducibility | 12–18 h |
 | **4 · Cases** | State machine, dedup into open cases, auto-assignment, building-scoped RBAC, Irish working-day SLAs + reminder job, root-cause taxonomy, dismissals, planned activities, notifications, audit | A case appears for Aoife; she acknowledges and resolves it; SLA emails in Mailpit | State machines, authorisation design, calendar logic | 12–18 h |
@@ -42,6 +42,6 @@ Possible shortcut: in the MVP, swap SQS for a direct HTTP call to the analytics 
 
 | When | Action |
 |---|---|
-| End of Phase 1 | Create the GitHub repository, push, enable Actions |
+| End of Phase 1 | Push; check the first GitHub Actions run (repository already created) |
 | End of each later phase | Push; optionally open a PR per phase for a reviewable history |
 | Phase 7 | AWS account + budget alarm, `terraform apply`, and `terraform destroy` when done |

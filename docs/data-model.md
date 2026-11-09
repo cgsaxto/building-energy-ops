@@ -85,7 +85,7 @@ erDiagram
         uuid batch_id FK
     }
     WEATHER_STATION {
-        text id PK "e.g. dublin-airport"
+        text id PK "e.g. dublin-airport (Met Éireann 532)"
         text name
         numeric lat
         numeric lon
@@ -93,6 +93,7 @@ erDiagram
     WEATHER_OBSERVATION {
         text station_id PK
         timestamptz observed_at PK
+        text source PK "MET_EIREANN|OPEN_METEO"
         numeric air_temp_c
     }
     ANALYSIS_JOB {

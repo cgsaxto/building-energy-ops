@@ -7,7 +7,8 @@ flowchart TB
     STAFF([Energy manager · Facility managers · Viewer]) -- console --> P
     P[Building Energy Ops]
     AMR[Meter data provider<br/><i>simulated: daily HDF files</i>] -- drops files --> P
-    MET[Met Éireann open data] -- hourly temperature --> P
+    MET[Met Éireann open data<br/><i>monthly, authoritative</i>] -- hourly temperature --> P
+    OM[Open-Meteo<br/><i>daily</i>] -- hourly temperature --> P
     P -- emails --> MAIL[Email<br/><i>Mailpit locally · SES in AWS</i>]
     P -- authenticates --> KC[Keycloak]
 ```
@@ -22,8 +23,8 @@ flowchart TB
 | `simulator` | Python CLI (`tools/simulator`) | Generates three Irish offices' HDF files with injected faults; *replay* mode drops one day per tick for demos |
 | PostgreSQL 17 | — | System of record (readings, cases, results, outbox) |
 | Keycloak | — | OIDC for staff; client-credentials client for ingestion |
-| SQS (LocalStack locally) | — | `analysis-requests`, `analysis-results`, each with a DLQ |
-| S3 (LocalStack locally) | — | `meter-drop/` incoming files · `raw-archive/` imported files · `jobs/` extracts and results · `reports/` |
+| SQS (ElasticMQ locally, [ADR-0016](adr/0016-local-aws-emulation.md)) | — | `analysis-requests`, `analysis-results`, each with a DLQ |
+| S3 (S3Mock locally, [ADR-0016](adr/0016-local-aws-emulation.md)) | — | `meter-drop/` incoming files · `raw-archive/` imported files · `jobs/` extracts and results · `reports/` |
 
 ## 3. core-api modules
 
@@ -126,7 +127,7 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
 ## 6. Deployment
 
 **Local:** `docker compose up` starts core-api, analytics, postgres, keycloak (realm with demo users),
-localstack (S3, SQS), mailpit, prometheus, grafana. `make demo` runs the simulator in replay mode, so
+s3 (S3Mock), sqs (ElasticMQ), mailpit; prometheus and grafana are added in Phase 3. `make demo` runs the simulator in replay mode, so
 the demo scenario unfolds in a few minutes.
 
 **AWS (`eu-west-1`, Phase 7):** ALB → ECS Fargate (core-api, analytics, keycloak) · RDS PostgreSQL ·
@@ -145,7 +146,7 @@ building-energy-ops/
 ├── evaluation/          # Phase 6 notebooks and benchmark scripts
 ├── web/                 # React console (Phase 7)
 ├── infra/
-│   ├── compose/         # Keycloak realm, LocalStack init
+│   ├── compose/         # Postgres roles, Keycloak realm, ElasticMQ queues
 │   └── terraform/
 ├── docs/
 └── docker-compose.yml

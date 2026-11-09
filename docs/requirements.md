@@ -35,12 +35,12 @@ complete loop from import to verified fix.
 | ING-03 | Formats: **ESB Networks HDF** (validated against a real de-identified sample before Phase 2 ends) and generic CSV (`mprn,interval_start,kwh,quality`). | ✅ |
 | ING-04 | **Idempotent:** a file whose SHA-256 matches a *successful* batch is not re-applied. A `FAILED` file may be retried. | ✅ |
 | ING-05 | **Revisioned readings** with a deterministic effective-reading rule: `ACTUAL` beats `ESTIMATED`, then newer `source_as_of`, then higher `batch_seq`. An older estimate arriving after an actual never replaces it ([ADR-0006](adr/0006-revisioned-interval-data-in-postgresql.md)). | ✅ |
-| ING-06 | All valid rows of a file commit in one transaction. ≤ 5 % rejected → `COMPLETED_WITH_REJECTIONS`; > 5 % → `FAILED`, nothing committed, file moved to `failed/`, alert. | ✅ |
+| ING-06 | All valid rows of a file commit in one transaction. Ignored rows (e.g. HDF export reads, [ADR-0019](adr/0019-hdf-parsing-rules.md)) don't count as rejected. ≤ 5 % rejected → `COMPLETED_WITH_REJECTIONS`; > 5 % → `FAILED`, nothing committed, file moved to `failed/`, alert. | ✅ |
 | ING-07 | Each batch reports rows accepted, rejected (line + reason), revised, unchanged and `superseded_on_arrival`; the raw file is archived in S3. | ✅ |
 | ING-08 | DST: local times are converted using an offset if present, else the guaranteed row order; otherwise the ambiguous October rows are rejected as `AMBIGUOUS_LOCAL_TIME`. | ✅ |
 | ING-09 | Imports are processed one at a time per meter (single worker + per-meter advisory lock); the result is identical for any arrival order. | ✅ |
 | ING-10 | A crashed import (`RECEIVED` > 10 min) is re-processed automatically. | ✅ |
-| ING-11 | Daily import of hourly air temperature for each configured weather station. | ✅ |
+| ING-11 | Hourly air temperature per station: Open-Meteo daily, replaced by Met Éireann station data when published (monthly); effective value by source precedence ([ADR-0018](adr/0018-weather-sources.md)). | ✅ |
 
 ### 2.3 Data quality — `DQ`
 
@@ -129,14 +129,11 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 
 ## 5. Technical items to verify in Phase 1
 
-Each has a default and a fallback, and none blocks the design.
+Checked on 8–9 Nov 2026. Each item says what was found, what was decided, and what is still open.
 
-1. **HDF format.** Columns, read-type codes, units, and how the repeated October hour appears, confirmed
-   with a **real de-identified sample** (ADR-0009). *Default until then:* `Active Import Interval (kW)` is
-   average demand, so kWh = kW × 0.5. Rows in the ambiguous hour are rejected unless order or offset is
-   guaranteed.
-2. **Weather feed.** Met Éireann's historical hourly data and its update cadence. *Fallback:* Open-Meteo,
-   behind the `WeatherSource` port.
-3. **Version set.** Spring Boot 4 / Spring Modulith / SQS integration / Testcontainers / Keycloak,
-   confirmed by integration tests (ADR-0002).
-4. **Illustrative tariffs and emission factor** for 2026, labelled as configuration.
+| # | Item | Finding | Decision | Still open |
+|---|---|---|---|---|
+| 1 | **HDF format** | ESB Networks confirms 30-min files in **kW and kWh** variants, but documents no columns. A community sample shows `MPRN, Meter Serial Number, Read Value, Read Type, Read Date and End Time`; the timestamp is the interval **end** (`DD-MM-YYYY HH:MM`, no offset); rows aren't chronological; import and export rows are mixed. | [ADR-0019](adr/0019-hdf-parsing-rules.md): parse by header; start = end − 30 min; kW × 0.5; export rows ignored (not rejected); ambiguous October rows rejected. | **A real de-identified HDF** (ideally kW and kWh, covering 25 Oct 2026) before Phase 2 ends. |
+| 2 | **Weather feed** | Met Éireann hourly CSVs for Dublin Airport (532), Cork Airport (3904) and Athenry (1875) are UTC and CC BY 4.0, but end at 1 Nov 2026 when checked on 9 Nov, so they're refreshed about monthly. Open-Meteo has data up to yesterday (CC BY 4.0, non-commercial free tier). Spot difference: 10.9 vs 12.2 °C. | [ADR-0018](adr/0018-weather-sources.md): Open-Meteo daily, Met Éireann authoritative when published; re-run a verification if the sources differ by > 0.5 °C on average. | — |
+| 3 | **Version set** | Spring Boot 4.1.2, Spring Modulith 2.1.2, Spring Cloud AWS 4.2.1, springdoc 3.2.0, Testcontainers 2.0.5, Keycloak 26.8.2 work together (17 tests). Modulith 2.x has **no SQS module**; LocalStack now **requires an auth token**. | Confirmed set in `services/core-api/README.md`; [ADR-0016](adr/0016-local-aws-emulation.md) (S3Mock + ElasticMQ), [ADR-0017](adr/0017-sqs-relay-with-spring-cloud-aws.md) (relay). | — |
+| 4 | **Tariff and emission factor** | Eurostat: Irish non-household electricity ≈ €0.2552/kWh in H2 2025 (≈ €0.27 in H1 2026). EPA: generation intensity 226 gCO₂/kWh in 2024; SEAI's *consumption* factor (incl. losses) is higher, but its page blocks automated access. | Demo defaults stay **€0.25/kWh** and **0.25 kgCO₂/kWh**, labelled illustrative configuration. | Confirm SEAI's current electricity consumption factor manually (browser download). |
