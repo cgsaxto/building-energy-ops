@@ -95,6 +95,10 @@ erDiagram
         timestamptz observed_at PK
         text source PK "MET_EIREANN|OPEN_METEO"
         numeric air_temp_c
+        text product "hly3904.csv | historical-forecast-api"
+        text model "e.g. ukmo_seamless"
+        text data_version "Last-Modified+SHA-256 | generationtime+params"
+        timestamptz retrieved_at
     }
     ANALYSIS_JOB {
         uuid id PK

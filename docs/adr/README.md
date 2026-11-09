@@ -21,9 +21,9 @@ superseded by new ones.
 | [0013](0013-monorepo.md) | Single monorepo | Accepted |
 | [0014](0014-verification-recovery-and-savings.md) | Verification reports recovery and savings separately | Accepted |
 | [0015](0015-synthetic-data-simulator.md) | Synthetic data simulator with fault injection | Accepted |
-| [0016](0016-local-aws-emulation.md) | Local AWS emulation with S3Mock and ElasticMQ | Proposed |
-| [0017](0017-sqs-relay-with-spring-cloud-aws.md) | Publish job events to SQS through a Spring Cloud AWS relay | Proposed |
-| [0018](0018-weather-sources.md) | Weather from Open-Meteo daily, replaced by Met Éireann monthly | Proposed |
-| [0019](0019-hdf-parsing-rules.md) | HDF parsing rules from Phase 1 findings | Proposed |
+| [0016](0016-local-aws-emulation.md) | Local AWS emulation with S3Mock and ElasticMQ | Accepted |
+| [0017](0017-sqs-relay-with-spring-cloud-aws.md) | Publish job events to SQS through a Spring Cloud AWS relay | Accepted |
+| [0018](0018-weather-sources.md) | Weather from Open-Meteo daily, replaced by Met Éireann monthly | Accepted |
+| [0019](0019-hdf-parsing-rules.md) | HDF parsing rules from Phase 1 findings | Accepted |
 
-ADRs 0001–0015 were reviewed and accepted on 2026-11-08. ADRs 0016–0019 come from Phase 1 findings and await review.
+ADRs 0001–0015 were reviewed and accepted on 2026-11-08. ADRs 0016–0019 come from Phase 1 findings and were reviewed and accepted on 2026-11-09.

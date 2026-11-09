@@ -1,6 +1,6 @@
 # ADR-0016: Local AWS emulation with S3Mock and ElasticMQ
 
-**Status:** Proposed · **Date:** 2026-11-09 · **Supersedes:** the "locally via LocalStack" notes in ADR-0004, ADR-0005 and the architecture docs
+**Status:** Accepted · **Date:** 2026-11-09 · **Supersedes:** the "locally via LocalStack" notes in ADR-0004, ADR-0005 and the architecture docs
 
 ## Context
 The design assumed LocalStack for S3 and SQS in local development and tests. Phase 1 checked this in
