@@ -65,11 +65,15 @@ erDiagram
         text file_sha256 "unique among successful"
         timestamptz source_as_of
         text s3_key
-        text status "RECEIVED|COMPLETED|COMPLETED_WITH_REJECTIONS|FAILED"
+        text status "RECEIVED|COMPLETED|COMPLETED_WITH_REJECTIONS|FAILED|DUPLICATE"
+        int attempts
+        timestamptz claimed_until "worker lease"
+        uuid duplicate_of FK
         int rows_accepted
         int rows_rejected
         int rows_revised
         int rows_unchanged
+        int rows_confirmed
         int rows_superseded_on_arrival
         jsonb rejections "line, reason"
     }

@@ -39,7 +39,7 @@ complete loop from import to verified fix.
 | ING-07 | Each batch reports rows accepted, rejected (line + reason), revised, unchanged and `superseded_on_arrival`; the raw file is archived in S3. | ✅ |
 | ING-08 | DST: the interval **end** is resolved to a unique UTC instant first, then 30 elapsed minutes are subtracted; ambiguous October wall times are rejected as `AMBIGUOUS_LOCAL_TIME` and don't count toward the 5 % threshold; the local day is taken from the start instant ([ADR-0019](adr/0019-hdf-parsing-rules.md)). | ✅ |
 | ING-09 | Imports are processed one at a time per meter (single worker + per-meter advisory lock); the result is identical for any arrival order. | ✅ |
-| ING-10 | A crashed import (`RECEIVED` > 10 min) is re-processed automatically. | ✅ |
+| ING-10 | A crashed import is re-processed automatically: worker leases expire after 10 minutes; failed attempts release the lease at once; after 3 failed attempts the batch is `FAILED` ([ADR-0020](adr/0020-reading-revision-semantics.md)). | ✅ |
 | ING-11 | Hourly air temperature per station: Open-Meteo Historical Forecast API with a pinned model daily, replaced by Met Éireann station data when published (monthly); provenance (product, model, data version) stored per value; verifications re-run when weather in any window they used changes ([ADR-0018](adr/0018-weather-sources.md)). | ✅ |
 
 ### 2.3 Data quality — `DQ`

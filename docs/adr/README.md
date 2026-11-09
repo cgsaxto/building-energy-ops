@@ -25,5 +25,6 @@ superseded by new ones.
 | [0017](0017-sqs-relay-with-spring-cloud-aws.md) | Publish job events to SQS through a Spring Cloud AWS relay | Accepted |
 | [0018](0018-weather-sources.md) | Weather from Open-Meteo daily, replaced by Met Éireann monthly | Accepted |
 | [0019](0019-hdf-parsing-rules.md) | HDF parsing rules from Phase 1 findings | Accepted |
+| [0020](0020-reading-revision-semantics.md) | Reading revision semantics: what may be skipped, ties, batch processing | Proposed |
 
 ADRs 0001–0015 were reviewed and accepted on 2026-11-08. ADRs 0016–0019 come from Phase 1 findings and were reviewed and accepted on 2026-11-09.
