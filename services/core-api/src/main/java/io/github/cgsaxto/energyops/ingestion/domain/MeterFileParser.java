@@ -1,5 +1,7 @@
 package io.github.cgsaxto.energyops.ingestion.domain;
 
+import io.github.cgsaxto.energyops.buildings.Mprn;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;

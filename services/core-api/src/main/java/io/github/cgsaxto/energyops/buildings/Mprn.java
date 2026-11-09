@@ -1,4 +1,4 @@
-package io.github.cgsaxto.energyops.ingestion.domain;
+package io.github.cgsaxto.energyops.buildings;
 
 import java.util.regex.Pattern;
 

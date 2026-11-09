@@ -1,5 +1,7 @@
 package io.github.cgsaxto.energyops.ingestion.domain;
 
+import io.github.cgsaxto.energyops.buildings.Mprn;
+
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;

@@ -1,5 +1,7 @@
 package io.github.cgsaxto.energyops.ingestion.domain;
 
+import io.github.cgsaxto.energyops.buildings.Mprn;
+
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
