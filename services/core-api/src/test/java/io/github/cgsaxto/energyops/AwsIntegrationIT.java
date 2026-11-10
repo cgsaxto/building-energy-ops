@@ -62,9 +62,10 @@ class AwsIntegrationIT extends IntegrationTestSupport {
 	@Test
 	void storesAndReadsAnObject() throws Exception {
 		byte[] content = "MPRN,Read Value\n10000000001,0.42\n".getBytes(StandardCharsets.UTF_8);
-		s3.upload(BUCKET, "meter-drop/phase-1-smoke.csv", new ByteArrayInputStream(content));
+		// Not under meter-drop/: the import pipeline scans that prefix, and other tests share this bucket.
+		s3.upload(BUCKET, "it/aws-smoke.csv", new ByteArrayInputStream(content));
 
-		S3Resource resource = s3.download(BUCKET, "meter-drop/phase-1-smoke.csv");
+		S3Resource resource = s3.download(BUCKET, "it/aws-smoke.csv");
 
 		assertThat(resource.getContentAsByteArray()).isEqualTo(content);
 	}

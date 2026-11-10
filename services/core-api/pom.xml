@@ -214,10 +214,22 @@
 					</compilerArgs>
 				</configuration>
 			</plugin>
-			<!-- Unit tests: *Test / *Tests (surefire). Integration tests: *IT (failsafe). -->
+			<!-- Unit tests: *Test / *Tests (surefire). Integration tests: *IT (failsafe).
+			     Alphabetical order on every OS: the default filesystem order differs between macOS and Linux,
+			     which once hid a test-isolation bug locally that CI then hit. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<runOrder>alphabetical</runOrder>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>
+				<configuration>
+					<runOrder>alphabetical</runOrder>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>
