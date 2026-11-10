@@ -18,8 +18,9 @@ public holidays and a Christmas shutdown (24 Dec – 1 Jan) are non-working.
 
 ## Main timeline: Cork HVAC weekend fault
 
-> Energy figures are illustrative. In the real run they come from the simulator, whose injected fault is
-> the ground truth.
+> Energy figures are illustrative. In the real run they come from the simulator (`make demo`), whose injected
+> fault is the ground truth. With the committed weather extract, Cork uses 253 and 207 kWh on 3–4 Oct
+> (normal ≈ 60), and the fault adds 340 kWh over the weekend.
 
 | When (2026) | What happens | System state |
 |---|---|---|

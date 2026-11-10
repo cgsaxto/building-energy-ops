@@ -20,3 +20,6 @@ dist/
 .idea/
 .vscode/
 .DS_Store
+
+# Simulator output (make demo)
+.demo/

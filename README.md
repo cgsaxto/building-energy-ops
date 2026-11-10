@@ -76,7 +76,8 @@ Requirements: Docker, JDK 25, Python 3.12 with [uv](https://docs.astral.sh/uv/).
 ```bash
 make up       # build and start the stack, wait until everything is healthy
 make smoke    # end-to-end checks: health, tokens, queues, bucket
-make test     # core-api unit + integration tests (Testcontainers) and analytics tests
+make test     # core-api (Testcontainers), analytics and simulator tests
+make demo     # generate the demo scenario and replay its 493 meter files into the stack
 make help     # all targets
 ```
 

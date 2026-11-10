@@ -19,6 +19,7 @@ jobs:
     outputs:
       core: ${{ steps.filter.outputs.core }}
       analytics: ${{ steps.filter.outputs.analytics }}
+      simulator: ${{ steps.filter.outputs.simulator }}
       stack: ${{ steps.filter.outputs.stack }}
     steps:
       - uses: actions/checkout@v7
@@ -32,6 +33,9 @@ jobs:
               - '.github/workflows/ci.yml'
             analytics:
               - 'services/analytics/**'
+              - '.github/workflows/ci.yml'
+            simulator:
+              - 'tools/simulator/**'
               - '.github/workflows/ci.yml'
             stack:
               - 'services/**'
@@ -74,6 +78,27 @@ jobs:
     defaults:
       run:
         working-directory: services/analytics
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest
+
+  simulator:
+    name: simulator (Python 3.12)
+    needs: changes
+    if: needs.changes.outputs.simulator == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/simulator
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
