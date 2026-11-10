@@ -1,0 +1,234 @@
+import csv
+import datetime as dt
+import hashlib
+import http.server
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+from simulator import DEFAULT_WEATHER, calendar, output, presets, replay
+from simulator.weather import Weather
+
+
+@pytest.fixture(scope="module")
+def weather() -> Weather:
+    return Weather.load(DEFAULT_WEATHER)
+
+
+@pytest.fixture(scope="module")
+def demo(tmp_path_factory, weather) -> Path:
+    out = tmp_path_factory.mktemp("demo")
+    output.generate(presets.brightwater_oct_2026(), weather, out)
+    return out
+
+
+def totals(folder: Path) -> dict[tuple[str, str], tuple[float, float]]:
+    with (folder / "daily_totals.csv").open() as f:
+        return {(r["building"], r["day"]): (float(r["kwh"]), float(r["kwh_without_events"])) for r in csv.DictReader(f)}
+
+
+def labels(folder: Path) -> dict[str, dict]:
+    return {label["type"]: label for label in json.loads((folder / "labels.json").read_text())}
+
+
+# --- Calendar mirrors core-api (same table as IrishPublicHolidaysTests) ------------------------------------
+
+
+def test_irish_public_holidays_2026_match_core_api():
+    assert calendar.public_holidays(2026) == {
+        dt.date(2026, m, d)
+        for m, d in [(1, 1), (2, 2), (3, 17), (4, 6), (5, 4), (6, 1), (8, 3), (10, 26), (12, 25), (12, 26)]
+    }
+
+
+@pytest.mark.parametrize(
+    ("year", "expected"),
+    [
+        (2023, dt.date(2023, 2, 6)),
+        (2024, dt.date(2024, 2, 5)),
+        (2027, dt.date(2027, 2, 1)),
+        (2030, dt.date(2030, 2, 1)),
+    ],
+)
+def test_st_brigids_day_rule(year, expected):
+    assert expected in calendar.public_holidays(year)
+
+
+def test_no_st_brigids_day_before_2023():
+    assert not any(d.month == 2 for d in calendar.public_holidays(2022))
+
+
+@pytest.mark.parametrize(
+    ("year", "expected"),
+    [
+        (2024, dt.date(2024, 3, 31)),
+        (2026, dt.date(2026, 4, 5)),
+        (2038, dt.date(2038, 4, 25)),
+        (2285, dt.date(2285, 3, 22)),
+    ],
+)
+def test_easter(year, expected):
+    assert calendar.easter_sunday(year) == expected
+
+
+# --- Calibration against docs/demo-scenario.md -------------------------------------------------------------
+
+
+def test_cork_normal_weekend_is_about_60_kwh_and_the_fault_weekend_about_230(demo):
+    t = totals(demo)
+    for day in ("2026-09-26", "2026-09-27", "2026-10-10", "2026-10-11"):
+        assert 50 <= t[("CRK-01", day)][0] <= 70
+    faulty = [t[("CRK-01", d)][0] for d in ("2026-10-03", "2026-10-04")]
+    assert 200 <= sum(faulty) / 2 <= 260
+
+
+def test_fault_label_is_the_exact_difference_and_high_severity(demo):
+    t = totals(demo)
+    label = labels(demo)["hvac_weekend_schedule"]
+    by_days = sum(t[("CRK-01", d)][0] - t[("CRK-01", d)][1] for d in label["affected_days"])
+    assert label["affected_days"] == ["2026-10-03", "2026-10-04"]
+    assert label["effect_kwh"] == pytest.approx(by_days, abs=0.01)
+    assert label["effect_kwh"] * 0.25 >= 75  # >= EUR 75 per week -> High (CASE-04)
+
+
+def test_weekdays_are_unaffected_by_the_weekend_fault(demo):
+    t = totals(demo)
+    assert t[("CRK-01", "2026-10-05")][0] == pytest.approx(t[("CRK-01", "2026-10-05")][1])
+
+
+def test_planned_activity_raises_only_its_saturday(demo):
+    t = totals(demo)
+    label = labels(demo)["planned_activity"]
+    assert label["affected_days"] == ["2026-10-17"]
+    assert label["effect_kwh"] > 100
+    assert t[("GWY-01", "2026-10-24")][0] == pytest.approx(t[("GWY-01", "2026-10-24")][1])
+
+
+# --- File format -------------------------------------------------------------------------------------------
+
+
+def read_hdf(path: Path) -> list[list[str]]:
+    lines = path.read_text().splitlines()
+    assert lines[0] == "MPRN,Read Value,Read Type,Read Date and End Time"
+    return [line.split(",") for line in lines[1:]]
+
+
+def test_files_look_like_real_hdf_exports(demo):
+    rows = read_hdf(demo / "files" / "HDF_kW_10000000201_20261003.csv")
+    assert len(rows) == 48
+    assert rows[0][3] == "04-10-2026 00:00"  # newest first; the midnight end belongs to 3 Oct
+    assert rows[-1][3] == "03-10-2026 00:30"
+    assert {r[2] for r in rows} == {"Active Import Interval (kW)"}
+
+
+def test_autumn_clock_change_repeats_wall_times_like_the_real_files(demo):
+    rows = read_hdf(demo / "files" / "HDF_kW_10000000201_20261025.csv")
+    walls = [r[3] for r in rows]
+    assert len(rows) == 50
+    i = walls.index("25-10-2026 02:00")
+    assert walls[i : i + 6] == [
+        "25-10-2026 02:00",
+        "25-10-2026 01:30",
+        "25-10-2026 01:00",
+        "25-10-2026 01:30",
+        "25-10-2026 01:00",
+        "25-10-2026 00:30",
+    ]
+
+
+def test_meter_gap_removes_ten_hours(demo):
+    rows = read_hdf(demo / "files" / "HDF_kW_10000000102_20261013.csv")
+    assert len(rows) == 28
+    assert not any(r[3] in ("13-10-2026 00:30", "13-10-2026 10:00") for r in rows)
+
+
+def test_estimate_arrives_first_and_the_actual_later(demo):
+    files = json.loads((demo / "manifest.json").read_text())["files"]
+    day = [f for f in files if f["mprn"] == "10000000201" and f["day"] == "2026-10-14"]
+    assert [f["format"] for f in day] == ["GENERIC", "HDF"]  # manifest is in delivery order
+    assert day[0]["deliver_at"] == "2026-10-15T04:00:00Z" and day[1]["deliver_at"] == "2026-10-18T04:00:00Z"
+    assert "ESTIMATED" in (demo / day[0]["path"]).read_text()
+
+
+def test_manifest_is_in_delivery_order_and_complete(demo):
+    files = json.loads((demo / "manifest.json").read_text())["files"]
+    assert [f["deliver_at"] for f in files] == sorted(f["deliver_at"] for f in files)
+    assert len(files) == 123 * 4 + 1  # Jul-Oct, four meters, plus one estimate
+
+
+# --- Determinism and variants ------------------------------------------------------------------------------
+
+
+def digest(folder: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(folder.rglob("*")):
+        if p.is_file():
+            h.update(p.relative_to(folder).as_posix().encode() + p.read_bytes())
+    return h.hexdigest()
+
+
+def test_same_seed_gives_byte_identical_output(tmp_path, weather, demo):
+    output.generate(presets.brightwater_oct_2026(), weather, tmp_path)
+    assert digest(tmp_path) == digest(demo)
+
+
+def test_a_different_seed_changes_values_but_not_the_ground_truth_structure(tmp_path, weather, demo):
+    scenario = presets.brightwater_oct_2026()
+    scenario.seed = 7
+    output.generate(scenario, weather, tmp_path)
+    assert digest(tmp_path) != digest(demo)
+    assert labels(tmp_path).keys() == labels(demo).keys()
+
+
+def test_not_fixed_variant_keeps_the_fault_on_later_weekends(tmp_path, weather):
+    output.generate(presets.brightwater_oct_2026_not_fixed(), weather, tmp_path)
+    assert "2026-10-10" in labels(tmp_path)["hvac_weekend_schedule"]["affected_days"]
+
+
+def test_galway_september_fault_spans_three_weekends(tmp_path, weather):
+    output.generate(presets.gwy_sep_2026(), weather, tmp_path)
+    days = labels(tmp_path)["hvac_weekend_schedule"]["affected_days"]
+    assert days == ["2026-09-05", "2026-09-06", "2026-09-12", "2026-09-13", "2026-09-19", "2026-09-20"]
+
+
+# --- Replay ------------------------------------------------------------------------------------------------
+
+
+class _Recorder(http.server.BaseHTTPRequestHandler):
+    uploads: list[tuple[str, bytes]] = []
+
+    def do_POST(self):  # noqa: N802 (http.server naming)
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path.endswith("/token"):
+            payload = {"access_token": "t", "expires_in": 300}
+        else:
+            _Recorder.uploads.append((self.headers["Authorization"], body))
+            payload = {"id": str(len(_Recorder.uploads)), "status": "RECEIVED"}
+        data = json.dumps(payload).encode()
+        self.send_response(202 if not self.path.endswith("/token") else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_replay_uploads_in_delivery_order_with_source_as_of_until_the_cutoff(demo):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _Recorder.uploads.clear()
+        uploader = replay.Uploader(replay.Target(api=base, token_url=f"{base}/token"))
+        sent = replay.replay(demo, uploader, until="2026-07-03T04:00:00Z", log=lambda _: None)
+    finally:
+        server.shutdown()
+    assert sent == 8  # 1 and 2 July, four meters each
+    assert all(auth == "Bearer t" for auth, _ in _Recorder.uploads)
+    first = _Recorder.uploads[0][1].decode()
+    assert 'name="sourceAsOf"\r\n\r\n2026-07-02T04:00:00Z' in first
+    assert "HDF_kW_10000000101_20260701.csv" in first
