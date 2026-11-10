@@ -62,7 +62,8 @@ erDiagram
         bigint batch_seq "sequence, unique"
         text source "SCHEDULED|UPLOAD"
         text format "HDF|GENERIC"
-        text file_sha256 "unique among successful"
+        text file_sha256 "unique with source_as_of among successful"
+        boolean source_as_of_explicit
         timestamptz source_as_of
         text s3_key
         text status "RECEIVED|COMPLETED|COMPLETED_WITH_REJECTIONS|FAILED|DUPLICATE"
@@ -210,7 +211,7 @@ erDiagram
   state NOT IN ('CLOSED','DISMISSED')` plus `CHECK ((type = 'DATA_QUALITY') = (meter_id IS NOT NULL))`.
   This gives one open case per building for consumption anomalies, and one per **meter** for data quality
   (CASE-01, [ADR-0008](adr/0008-postgresql-flyway-jpa.md)).
-- `IMPORT_BATCH.file_sha256` is unique only where `status IN ('COMPLETED','COMPLETED_WITH_REJECTIONS')`, so
+- `IMPORT_BATCH (file_sha256, source_as_of)` is unique only where `status IN ('COMPLETED','COMPLETED_WITH_REJECTIONS')`, so a republication as a newer version is possible and
   a failed file can be retried ([ADR-0009](adr/0009-idempotent-daily-batch-ingestion.md)).
 - `DATA_QUALITY_FINDING` (not drawn): meter, type (`MISSING_INTERVALS`, `FLATLINE`, `ESTIMATED_STREAK`), local day, JSON detail, first batch; unique per meter, type and day.
 - Also present but not shown: `organisation_non_working_day`, `audit_entry` (append-only, enforced by a

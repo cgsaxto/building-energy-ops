@@ -42,9 +42,10 @@ class ImportController {
 	@PostMapping(consumes = "multipart/form-data")
 	@PreAuthorize(UPLOADERS)
 	@Operation(summary = "Upload a meter file (HDF or generic CSV)",
-			description = "202 with a new RECEIVED batch, or 200 with the existing batch if this exact file was "
-					+ "already imported successfully. `sourceAsOf` (ISO-8601 instant) is when the source produced "
-					+ "the data; defaults to the receive time (ADR-0020).")
+			description = "202 with a new RECEIVED batch, or 200 with the latest successful batch of this exact file "
+					+ "if it is a resend. `sourceAsOf` (ISO-8601 instant) is the source version of the data; it "
+					+ "defaults to the receive time. Re-sending identical bytes is only a new import when "
+					+ "`sourceAsOf` is given and newer than the last successful import of them (ADR-0020).")
 	ResponseEntity<ImportBatchView> upload(@RequestParam("file") MultipartFile file,
 			@RequestParam(name = "sourceAsOf", required = false) Instant sourceAsOf, Authentication caller)
 			throws IOException {

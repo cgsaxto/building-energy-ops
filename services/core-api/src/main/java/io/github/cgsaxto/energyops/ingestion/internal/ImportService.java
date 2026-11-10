@@ -34,6 +34,7 @@ import io.github.cgsaxto.energyops.ingestion.domain.ParseResult;
 import io.github.cgsaxto.energyops.ingestion.domain.ParsedReading;
 import io.github.cgsaxto.energyops.ingestion.domain.Rejection;
 import io.github.cgsaxto.energyops.ingestion.domain.RejectionReason;
+import io.github.cgsaxto.energyops.ingestion.domain.ResendPolicy;
 import io.github.cgsaxto.energyops.ingestion.domain.RevisionPlanner;
 import io.github.cgsaxto.energyops.ingestion.domain.RevisionPlanner.BatchStamp;
 import io.github.cgsaxto.energyops.ingestion.domain.RevisionPlanner.IncomingReading;
@@ -116,7 +117,8 @@ public class ImportService {
 
 	Submission submitUpload(String filename, byte[] content, Instant sourceAsOf, String submittedBy) {
 		Instant now = clock.instant();
-		return enqueue("UPLOAD", filename, content, sourceAsOf == null ? now : sourceAsOf, now, submittedBy);
+		return enqueue("UPLOAD", filename, content, sourceAsOf == null ? now : sourceAsOf, sourceAsOf != null, now,
+				submittedBy);
 	}
 
 	/** Moves every top-level file of the drop folder into the archive and enqueues it. */
@@ -126,7 +128,8 @@ public class ImportService {
 			byte[] content = files.get(object.key());
 			String filename = object.key().substring(properties.dropPrefix().length());
 			// source_as_of = when the provider delivered the file (ADR-0020).
-			enqueue("SCHEDULED", filename, content, object.lastModified(), clock.instant(), "drop-scan");
+			// LastModified is derived, not an explicit source version: a re-dropped file is a resend.
+			enqueue("SCHEDULED", filename, content, object.lastModified(), false, clock.instant(), "drop-scan");
 			// Deleted only after the batch row exists. A crash in between re-enqueues the file on the next
 			// scan, and the worker marks the copy DUPLICATE.
 			files.delete(object.key());
@@ -135,21 +138,22 @@ public class ImportService {
 		return queued;
 	}
 
-	private Submission enqueue(String source, String filename, byte[] content, Instant sourceAsOf, Instant receivedAt,
-			String submittedBy) {
+	private Submission enqueue(String source, String filename, byte[] content, Instant sourceAsOf,
+			boolean sourceAsOfExplicit, Instant receivedAt, String submittedBy) {
 		if (content.length > properties.maxFileSize().toBytes()) {
 			throw new IllegalArgumentException("File exceeds " + properties.maxFileSize());
 		}
 		String sha256 = sha256(content);
-		Optional<UUID> existing = batches.findSuccessfulBySha(sha256);
-		if (existing.isPresent()) {
-			return new Submission(batches.find(existing.get()).orElseThrow(), true);
+		Optional<ImportBatchRepository.Successful> latest = batches.latestSuccessfulBySha(sha256);
+		if (ResendPolicy.isDuplicate(latest.map(s -> new ResendPolicy.PreviousImport(s.sourceAsOf())),
+				sourceAsOfExplicit, sourceAsOf)) {
+			return new Submission(batches.find(latest.orElseThrow().id()).orElseThrow(), true);
 		}
 		UUID id = Uuids.v7();
 		String key = properties.archivePrefix() + ARCHIVE_PATH.format(receivedAt) + "/" + id + "-" + safe(filename);
 		files.put(key, content);
-		batches.insertReceived(new NewBatch(id, source, filename, sha256, content.length, key, sourceAsOf, receivedAt,
-				submittedBy));
+		batches.insertReceived(new NewBatch(id, source, filename, sha256, content.length, key, sourceAsOf,
+				sourceAsOfExplicit, receivedAt, submittedBy));
 		return new Submission(batches.find(id).orElseThrow(), false);
 	}
 
@@ -224,9 +228,11 @@ public class ImportService {
 		if (!ImportBatchRepository.RECEIVED.equals(batch.status())) {
 			return false; // processed meanwhile
 		}
-		Optional<UUID> original = batches.findSuccessfulBySha(batch.fileSha256());
-		if (original.isPresent()) {
-			batches.markDuplicate(id, original.get());
+		// Same rule as at enqueue time; catches a drop-scan crash between archiving and deleting a file.
+		Optional<ImportBatchRepository.Successful> latest = batches.latestSuccessfulBySha(batch.fileSha256());
+		if (ResendPolicy.isDuplicate(latest.map(s -> new ResendPolicy.PreviousImport(s.sourceAsOf())),
+				batch.sourceAsOfExplicit(), batch.sourceAsOf())) {
+			batches.markDuplicate(id, latest.orElseThrow().id());
 			return false;
 		}
 

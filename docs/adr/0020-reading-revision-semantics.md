@@ -1,6 +1,6 @@
 # ADR-0020: Reading revision semantics: what may be skipped, ties, and batch processing
 
-**Status:** Proposed · **Date:** 2026-11-09 · **Refines:** ADR-0006, ADR-0009
+**Status:** Accepted (2026-11-10, after clarifying resends) · **Date:** 2026-11-09 · **Refines:** ADR-0006, ADR-0009
 
 ## Context
 ADR-0006 says an incoming reading that is identical to a stored one is counted as `unchanged` and not
@@ -49,10 +49,35 @@ quality and the same `source_as_of`**. Such a pair is a genuine conflict with no
 time is used, so ties practically only happen when a provider stamps two different files identically.
 
 ### `source_as_of` sources
-| Entry point | `source_as_of` |
-|---|---|
-| Upload API | Optional `sourceAsOf` form field; otherwise receive time |
-| S3 drop scan | The object's `LastModified` (when the provider delivered it) |
+| Entry point | `source_as_of` | Explicit source version? |
+|---|---|---|
+| Upload API with `sourceAsOf` | The given instant | **yes** |
+| Upload API without `sourceAsOf` | Receive time | no (derived) |
+| S3 drop scan | The object's `LastModified` (when the provider delivered it) | no (derived) |
+
+Only an explicit value states *which version of the data* the file is. Derived values say when the
+platform received the file, which is enough for ordering but not for telling a resend from a new version.
+Each batch stores `source_as_of_explicit`.
+
+### Resends and republications (refines ADR-0009 idempotency)
+| Same bytes as a successful import, and … | Classification | Result |
+|---|---|---|
+| no explicit `sourceAsOf` (plain upload, re-dropped file) | **Resend** of the same source version | Duplicate: `200` with the existing batch; nothing stored |
+| explicit `sourceAsOf` ≤ the latest successful import of these bytes | Resend of the same or an older version | Duplicate: `200` with the existing batch |
+| explicit `sourceAsOf` > the latest successful import of these bytes | **Republication** as a newer source version | New batch (`202`), processed by the revision rules above: rows become `CONFIRMED` or `REVISED` |
+
+- "The existing batch" is the **latest successful import of these bytes** (newest `source_as_of`, then
+  newest arrival). Before any republication that's the original batch; after one, it's the republication,
+  because that's the version currently in force.
+- The rule is one pure function (`ResendPolicy`), applied at enqueue time **and** again by the worker, which
+  marks a queued batch `DUPLICATE` (pointing at that batch) if a matching import completed meanwhile. That
+  also covers a drop-scan crash between archiving and deleting a file.
+- Uniqueness moved from `file_sha256` to `(file_sha256, source_as_of)` among successful batches (V007).
+- *Tested end to end* with HDF files (`ResendAndRepublicationIT`): A (Mon) → resends of A (plain, Mon,
+  Sun) all return A's batch → B (Tue) revises → A republished as Wed is a new batch that revises back →
+  final values are A's → a plain resend now returns the Wednesday batch → a re-dropped A creates nothing.
+  Mutation checks: an SHA-only rule fails the republication step; treating derived timestamps as explicit
+  fails the resend step.
 
 ### Batch processing (refines ADR-0009)
 - **Lease, not a status.** A worker claims the oldest `RECEIVED` batch that nobody holds by setting
@@ -68,8 +93,6 @@ time is used, so ties practically only happen when a provider stamps two differe
 - Two workers may process **different** batches for the same meter at the same time. The per-meter
   advisory locks (ADR-0006) serialise them, and the revision rules above make the result independent of who
   wins. Normally ShedLock runs a single worker anyway.
-- A file whose SHA-256 matches a successful batch is marked `DUPLICATE` (pointing at the original), both
-  at upload time and in the worker, which covers a drop-scan crash between copying and deleting the object.
 - `UNKNOWN_MPRN` (a meter not registered in the platform) counts toward the 5 % threshold. A file for an
   unregistered meter therefore fails, and can be retried after the meter is added.
 - `ImportBatch` is persisted with `JdbcClient` rather than JPA (ADR-0008 lists it as a JPA example): its
@@ -77,10 +100,16 @@ time is used, so ties practically only happen when a provider stamps two differe
 
 ## Consequences
 - Lineage stays complete; skipped rows are provably irrelevant.
-- `CONFIRMED` rows grow the table slightly when providers resend identical data with newer timestamps.
-  At ≈ 100 k readings/year this doesn't matter.
+- `CONFIRMED` rows grow the table slightly when identical data arrives as a newer version (a republication,
+  or a different file with the same values). At ≈ 100 k readings/year this doesn't matter.
+- Plain resends cost nothing beyond a hash lookup; a provider that wants a resend to count as a new version
+  has to say so with `sourceAsOf`.
 - The import report gains a `confirmed` count.
 
 ## Alternatives considered
 - **Never skip anything:** also correct, but stores every resent identical row from older files for no benefit.
 - **Make `batch_seq` follow `source_as_of`:** impossible; files arrive in any order.
+- **Deduplicate on SHA-256 alone:** a deliberate republication as a newer version would be swallowed, and
+  the newer source would never take effect.
+- **Treat any newer `source_as_of` as a new version:** every plain resend (receive time) or re-dropped file
+  (new `LastModified`) would become a new batch, so a resend could never be recognised as one.

@@ -39,32 +39,38 @@ class ImportBatchRepository {
 	}
 
 	record NewBatch(UUID id, String source, String originalFilename, String fileSha256, long sizeBytes, String s3Key,
-			Instant sourceAsOf, Instant receivedAt, String submittedBy) {
+			Instant sourceAsOf, boolean sourceAsOfExplicit, Instant receivedAt, String submittedBy) {
+	}
+
+	record Successful(UUID id, Instant sourceAsOf) {
 	}
 
 	record Claimed(UUID id, int attempts) {
 	}
 
 	record Pending(UUID id, long batchSeq, String status, String originalFilename, String fileSha256, String s3Key,
-			Instant sourceAsOf) {
+			Instant sourceAsOf, boolean sourceAsOfExplicit) {
 	}
 
 	void insertReceived(NewBatch b) {
 		jdbc.sql("""
 				INSERT INTO import_batch (id, source, original_filename, file_sha256, size_bytes, s3_key, source_as_of,
-				                          received_at, submitted_by, status)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')
+				                          source_as_of_explicit, received_at, submitted_by, status)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED')
 				""")
 			.params(b.id(), b.source(), b.originalFilename(), b.fileSha256(), b.sizeBytes(), b.s3Key(),
-					utc(b.sourceAsOf()), utc(b.receivedAt()), b.submittedBy())
+					utc(b.sourceAsOf()), b.sourceAsOfExplicit(), utc(b.receivedAt()), b.submittedBy())
 			.update();
 	}
 
-	Optional<UUID> findSuccessfulBySha(String sha256) {
+	/** The most recent successful import of these bytes: latest source version, then latest arrival. */
+	Optional<Successful> latestSuccessfulBySha(String sha256) {
 		return jdbc.sql("""
-				SELECT id FROM import_batch
+				SELECT id, source_as_of FROM import_batch
 				WHERE file_sha256 = ? AND status IN ('COMPLETED', 'COMPLETED_WITH_REJECTIONS')
-				""").param(sha256).query(UUID.class).optional();
+				ORDER BY source_as_of DESC, batch_seq DESC LIMIT 1
+				""").param(sha256)
+			.query((rs, n) -> new Successful(rs.getObject("id", UUID.class), instant(rs, "source_as_of"))).optional();
 	}
 
 	/**
@@ -91,11 +97,11 @@ class ImportBatchRepository {
 	/** Locks the batch row for the processing transaction. */
 	Pending lockForProcessing(UUID id) {
 		return jdbc.sql("""
-				SELECT id, batch_seq, status, original_filename, file_sha256, s3_key, source_as_of
+				SELECT id, batch_seq, status, original_filename, file_sha256, s3_key, source_as_of, source_as_of_explicit
 				FROM import_batch WHERE id = ? FOR UPDATE
 				""").param(id).query((rs, n) -> new Pending(rs.getObject("id", UUID.class), rs.getLong("batch_seq"),
 						rs.getString("status"), rs.getString("original_filename"), rs.getString("file_sha256"),
-						rs.getString("s3_key"), instant(rs, "source_as_of"))).single();
+						rs.getString("s3_key"), instant(rs, "source_as_of"), rs.getBoolean("source_as_of_explicit"))).single();
 	}
 
 	void markDuplicate(UUID id, UUID original) {
@@ -151,7 +157,8 @@ class ImportBatchRepository {
 		String byReason = rs.getString("rejections_by_reason");
 		return new ImportBatchView(rs.getObject("id", UUID.class), rs.getLong("batch_seq"), rs.getString("source"),
 				rs.getString("original_filename"), rs.getString("file_sha256"), rs.getLong("size_bytes"),
-				rs.getString("status"), rs.getString("format"), instant(rs, "source_as_of"), instant(rs, "received_at"),
+				rs.getString("status"), rs.getString("format"), instant(rs, "source_as_of"),
+				rs.getBoolean("source_as_of_explicit"), instant(rs, "received_at"),
 				instant(rs, "finished_at"), rs.getInt("attempts"), rs.getObject("duplicate_of", UUID.class),
 				rs.getString("failure_reason"), rows,
 				byReason == null ? Map.of() : json.readValue(byReason, new TypeReference<Map<String, Long>>() { }),

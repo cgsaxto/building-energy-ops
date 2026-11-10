@@ -33,7 +33,7 @@ complete loop from import to verified fix.
 | ING-01 | Daily scheduled scan (06:00 Europe/Dublin) of the S3 drop bucket; found files are enqueued as batches. | ✅ |
 | ING-02 | Upload endpoint `POST /api/v1/imports` for Energy Manager and ingestion client; enqueues a batch. | ✅ |
 | ING-03 | Formats: **ESB Networks HDF** (validated against a real de-identified sample before Phase 2 ends) and generic CSV (`mprn,interval_start,kwh,quality`). | ✅ |
-| ING-04 | **Idempotent:** a file whose SHA-256 matches a *successful* batch is not re-applied. A `FAILED` file may be retried. | ✅ |
+| ING-04 | **Idempotent:** a resend of content already imported successfully returns the latest such batch (`200`) and applies nothing; only identical bytes with an *explicitly newer* `sourceAsOf` are a new import (republication). A `FAILED` file may be retried ([ADR-0020](adr/0020-reading-revision-semantics.md)). | ✅ |
 | ING-05 | **Revisioned readings** with a deterministic effective-reading rule: `ACTUAL` beats `ESTIMATED`, then newer `source_as_of`, then higher `batch_seq`. An older estimate arriving after an actual never replaces it ([ADR-0006](adr/0006-revisioned-interval-data-in-postgresql.md)). | ✅ |
 | ING-06 | All valid rows of a file commit in one transaction. Ignored rows (e.g. HDF export reads, [ADR-0019](adr/0019-hdf-parsing-rules.md)) don't count as rejected. ≤ 5 % rejected → `COMPLETED_WITH_REJECTIONS`; > 5 % → `FAILED`, nothing committed, file moved to `failed/`, alert. | ✅ |
 | ING-07 | Each batch reports rows accepted, rejected (line + reason), revised, unchanged and `superseded_on_arrival`; the raw file is archived in S3. | ✅ |
