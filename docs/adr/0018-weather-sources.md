@@ -86,3 +86,22 @@ So "Open-Meteo" isn't one data source: the product and model matter, and the unp
 - **Re-run only when the reporting-period difference exceeds 0.5 °C:** misses changes in the training
   window, and no fixed threshold can promise an unchanged result.
 - **Met Éireann's website observation feeds:** not a documented open-data API; not relied on.
+
+## Addendum: model choice (10 Nov 2026)
+
+Run of [`evaluation/weather/model_choice.py`](../../evaluation/weather/RESULTS.md) for **1 Aug – 31 Oct 2026**
+(13 weeks, 2,208 hours per station, no gaps), Open-Meteo Historical Forecast vs Met Éireann hourly 2 m
+temperature:
+
+| Model | Mean MAE °C | Mean bias °C | Mean RMSE °C | Best MAE at |
+|---|---:|---:|---:|---|
+| `ukmo_seamless` | **0.68** | +0.04 | 0.99 | Cork Airport, Athenry |
+| `ecmwf_ifs025` | 0.70 | −0.05 | **0.95** | — |
+| `icon_seamless` | 0.71 | −0.12 | 1.00 | Dublin Airport |
+
+**Pinned: `ukmo_seamless`**, by the rule above (lowest mean MAE).
+
+Read honestly, the three models are practically equivalent for this purpose: they differ by 0.03 °C in
+MAE, ECMWF has the lowest RMSE, and the best model differs per station. The choice matters less than
+**pinning one**, so values don't silently change source. The comparison is re-run if a model is
+retired, or each spring, with the results appended here.
