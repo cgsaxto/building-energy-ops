@@ -81,6 +81,8 @@ public class ImportService {
 
 	private final ReadingStore readings;
 
+	private final DataQualityStore dataQuality;
+
 	private final RawFileStore files;
 
 	private final MeterDirectory meters;
@@ -95,11 +97,13 @@ public class ImportService {
 
 	private final MeterFileParser parser = new MeterFileParser();
 
-	ImportService(ImportBatchRepository batches, ReadingStore readings, RawFileStore files, MeterDirectory meters,
+	ImportService(ImportBatchRepository batches, ReadingStore readings, DataQualityStore dataQuality,
+			RawFileStore files, MeterDirectory meters,
 			ApplicationEventPublisher events, TransactionTemplate tx, IngestionProperties properties,
 			Optional<Clock> clock) {
 		this.batches = batches;
 		this.readings = readings;
+		this.dataQuality = dataQuality;
 		this.files = files;
 		this.meters = meters;
 		this.events = events;
@@ -287,6 +291,7 @@ public class ImportService {
 			if (!plan.revisedIntervals().isEmpty()) {
 				revised.add(affected(meter, plan.revisedIntervals()));
 			}
+			checkDataQuality(meter, meterReadings, batch.sourceAsOf(), id);
 		});
 
 		rows.put("accepted", accepted.size());
@@ -304,6 +309,25 @@ public class ImportService {
 			events.publishEvent(new ReadingsRevised(id, revised));
 		}
 		return false;
+	}
+
+	/**
+	 * DQ-01 on the meter's effective readings for every day the batch touched, in the same transaction as the
+	 * import. Looks back far enough to see estimated streaks that started before the batch.
+	 */
+	private void checkDataQuality(MeterRef meter, List<ParsedReading> batchReadings, Instant sourceAsOf, UUID batchId) {
+		Set<LocalDate> days = batchReadings.stream().map(ParsedReading::localDay).collect(Collectors.toSet());
+		LocalDate from = days.stream().min(Comparator.naturalOrder()).orElseThrow();
+		LocalDate to = days.stream().max(Comparator.naturalOrder()).orElseThrow();
+		LocalDate firstDayEver = dataQuality.firstDay(meter.meterId()).orElse(from);
+		var effective = dataQuality.effectiveReadings(meter.meterId(),
+				from.minusDays(io.github.cgsaxto.energyops.ingestion.domain.DataQualityChecker.MIN_ESTIMATED_DAYS), to);
+		for (var issue : io.github.cgsaxto.energyops.ingestion.domain.DataQualityChecker.check(effective, days,
+				firstDayEver, sourceAsOf)) {
+			dataQuality.insertIfNew(meter.meterId(), issue, batchId).ifPresent(findingId -> events.publishEvent(
+					new io.github.cgsaxto.energyops.ingestion.DataQualityIssueFound(findingId, meter.meterId(),
+							meter.buildingId(), issue.type().name(), issue.day(), batchId)));
+		}
 	}
 
 	private void failWholeFile(UUID id, String filename, String s3Key, String reason) {

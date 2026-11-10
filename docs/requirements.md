@@ -49,7 +49,7 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 
 | ID | Requirement | MVP |
 |---|---|---|
-| DQ-01 | Per meter and day, flag: missing intervals (> 2 h total), flatline (same non-zero value ≥ 6 h), negative values, ≥ 3 consecutive days of estimated reads. | ✅ |
+| DQ-01 | Per meter and day, flag: missing intervals (> 2 h total; not on the meter's first day or on days not yet over when the data was produced), flatline (same non-zero value ≥ 6 h), ≥ 3 consecutive days where most reads are estimated. Each finding is recorded once per meter, type and day. *Negative values* never reach storage: they're rejected per line in the import report and count toward the 5 % threshold. | ✅ |
 | DQ-02 | Findings open **one `DATA_QUALITY` case per meter**, assigned to the Energy Manager. Several meters failing together give several cases, notified in one grouped email per building. | ✅ |
 | DQ-03 | Per-hour quality columns (`intervals_expected`, `intervals_present`, `intervals_estimated`, `dq_flagged`) are included in every analytics extract. | ✅ |
 
