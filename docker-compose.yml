@@ -2,7 +2,7 @@
 #   make up      build and start everything, wait until healthy
 #   make smoke   end-to-end checks against the running stack
 #
-# Host ports: core-api 8080 · analytics 8001 · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
+# Host ports: core-api 8080 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
 name: building-energy-ops
 
 x-aws-local: &aws-local
@@ -97,9 +97,35 @@ services:
 
   analytics:
     build:
-      context: ./services/analytics
+      context: .
+      dockerfile: services/analytics/Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}   # `make up` passes the current commit; results record it (ANA-06)
+    image: building-energy-ops-analytics
     ports: ["8001:8000"]
     depends_on:
+      s3: { condition: service_started }
+      sqs: { condition: service_started }
+
+  # Consumes analysis-requests, writes results.json, sends analysis-results (ADR-0005). Same image.
+  analytics-worker:
+    image: building-energy-ops-analytics
+    command: ["analytics-worker"]
+    environment:
+      AWS_REGION: eu-west-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_ENDPOINT_URL_S3: http://s3:9090
+      AWS_ENDPOINT_URL_SQS: http://sqs:9324
+      ANALYTICS_BUCKET: energyops
+    healthcheck:   # the worker has no HTTP port: healthy while its poll loop keeps touching the heartbeat file
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/analytics-worker.alive') < 60 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      analytics: { condition: service_healthy }   # ensures the shared image is built first
       s3: { condition: service_started }
       sqs: { condition: service_started }
 

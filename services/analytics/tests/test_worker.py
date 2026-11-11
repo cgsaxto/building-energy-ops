@@ -1,0 +1,162 @@
+"""ADR-0005 worker algorithm, including the crash scenarios, with in-memory S3 and SQS fakes."""
+
+import hashlib
+import json
+
+import pytest
+from test_detection import _extract, _rows
+
+from analytics import contracts, extract, worker
+from analytics.worker import Fault, Message, Outcome, SimulatedCrash
+
+JOB = "0192a000-0000-7000-8000-00000000abcd"
+
+
+class Store:
+    def __init__(self):
+        self.objects: dict[str, bytes] = {}
+        self.puts = 0
+
+    def get(self, key):
+        return self.objects.get(key)
+
+    def put(self, key, data, content_type):
+        self.objects[key] = data
+        self.puts += 1
+
+
+class Queue:
+    def __init__(self):
+        self.sent: list[str] = []
+        self.deleted: list[str] = []
+        self.extended: list[tuple[str, int]] = []
+
+    def receive(self, wait_seconds):
+        return []
+
+    def send(self, body):
+        self.sent.append(body)
+
+    def delete(self, receipt):
+        self.deleted.append(receipt)
+
+    def extend_visibility(self, receipt, seconds):
+        self.extended.append((receipt, seconds))
+
+
+@pytest.fixture
+def job():
+    data = _extract("brightwater-oct-2026", "CRK-01")
+    store = Store()
+    store.objects[f"jobs/{JOB}/extract.csv.gz"] = data
+    manifest = {
+        "schema_version": 1,
+        "job_id": JOB,
+        "kind": "DETECTION",
+        "building": {"code": "CRK-01", "timezone": "Europe/Dublin"},
+        "training": {"from": "2026-08-08", "to": "2026-10-02"},
+        "evaluation": {"from": "2026-10-03", "to": "2026-10-04"},
+        "parameters": {
+            "rel_threshold": 0.5,
+            "abs_threshold_kwh": 15.0,
+            "min_hours_above": 4,
+            "min_consecutive_days": 2,
+            "min_complete_share": 0.9,
+            "min_training_weeks": 4,
+        },
+        "extract": {
+            "object_key": f"jobs/{JOB}/extract.csv.gz",
+            "sha256": extract.sha256(data),
+            "rows": _rows(data),
+        },
+    }
+    store.objects[f"jobs/{JOB}/manifest.json"] = json.dumps(manifest).encode()
+    message = Message(
+        json.dumps({"job_id": JOB, "kind": "DETECTION", "manifest_key": f"jobs/{JOB}/manifest.json"}),
+        receipt="r-1",
+    )
+    return store, message
+
+
+def completions(queue: Queue) -> list[dict]:
+    return [json.loads(body) for body in queue.sent]
+
+
+def test_normal_run_writes_result_sends_completion_then_deletes(job):
+    store, message = job
+    requests, results = Queue(), Queue()
+
+    assert worker.handle(message, store, requests, results, "test") is Outcome.COMPUTED
+
+    body = store.objects[f"jobs/{JOB}/results.json"]
+    contracts.validate(json.loads(body), "result.schema.json")
+    assert completions(results) == [
+        {
+            "job_id": JOB,
+            "result_key": f"jobs/{JOB}/results.json",
+            "result_sha256": hashlib.sha256(body).hexdigest(),
+        }
+    ]
+    assert requests.deleted == ["r-1"]
+    assert requests.extended == [("r-1", worker.VISIBILITY_SECONDS)]
+    assert json.loads(body)["candidates"][0]["first_day"] == "2026-10-03"
+
+
+def test_crash_after_writing_the_result_reuses_it_and_still_completes(job, monkeypatch):
+    store, message = job
+    requests, results = Queue(), Queue()
+
+    with pytest.raises(SimulatedCrash):
+        worker.handle(message, store, requests, results, "test", fault=Fault.CRASH_AFTER_RESULT_WRITE)
+    assert results.sent == [] and requests.deleted == []  # nothing announced, request stays on the queue
+
+    calls = []
+    monkeypatch.setattr(worker.detection, "run", lambda *a, **k: calls.append(a) or pytest.fail("recomputed"))
+    assert worker.handle(message, store, requests, results, "test") is Outcome.REUSED  # redelivery
+
+    assert calls == [] and store.puts == 1
+    assert len(results.sent) == 1 and requests.deleted == ["r-1"]
+
+
+def test_crash_after_sending_completion_gives_a_duplicate_completion_not_a_missing_one(job):
+    store, message = job
+    requests, results = Queue(), Queue()
+
+    with pytest.raises(SimulatedCrash):
+        worker.handle(message, store, requests, results, "test", fault=Fault.CRASH_AFTER_COMPLETION_SENT)
+    assert requests.deleted == []
+
+    worker.handle(message, store, requests, results, "test")  # redelivery
+
+    first, second = completions(results)
+    assert first == second  # same job_id and result hash: core-api applies it once (ADR-0005)
+    assert requests.deleted == ["r-1"]
+
+
+def test_result_for_a_different_extract_is_recomputed(job):
+    store, message = job
+    store.objects[f"jobs/{JOB}/results.json"] = json.dumps(
+        {"job_id": JOB, "extract_sha256": "0" * 64}
+    ).encode()
+
+    assert worker.handle(message, store, Queue(), Queue(), "test") is Outcome.COMPUTED
+
+
+def test_invalid_request_or_missing_manifest_leaves_the_request_on_the_queue(job):
+    store, message = job
+    requests, results = Queue(), Queue()
+    bad = Message(json.dumps({"job_id": "not-a-uuid", "kind": "DETECTION", "manifest_key": "x"}), "r-2")
+    missing = Message(
+        json.dumps({"job_id": JOB, "kind": "DETECTION", "manifest_key": "jobs/none.json"}), "r-3"
+    )
+
+    for m in (bad, missing):
+        with pytest.raises(Exception):  # noqa: B017 (any failure must leave the message for redelivery/DLQ)
+            worker.handle(m, store, requests, results, "test")
+
+    assert results.sent == [] and requests.deleted == []
+
+
+def test_model_version_names_package_and_commit(monkeypatch):
+    monkeypatch.setenv("GIT_SHA", "abc1234")
+    assert worker.model_version().endswith("(abc1234)")

@@ -10,7 +10,7 @@ help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 up: ## Build and start the whole stack, wait until healthy
-	docker compose up -d --build --wait --wait-timeout 300
+	GIT_SHA=$$(git rev-parse --short HEAD) docker compose up -d --build --wait --wait-timeout 400
 
 down: ## Stop the stack (keep data)
 	docker compose down

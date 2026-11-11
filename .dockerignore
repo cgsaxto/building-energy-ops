@@ -1,0 +1,10 @@
+# Root build context (used by the analytics image, which needs contracts/).
+**/.git
+**/.venv
+**/target
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+.demo
+evaluation
+docs
