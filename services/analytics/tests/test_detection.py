@@ -6,6 +6,7 @@ in data whose truth is known.
 """
 
 import datetime as dt
+import gzip
 import json
 import uuid
 from functools import cache
@@ -76,9 +77,17 @@ def run(
         },
         "evaluation": {"from": first, "to": last},
         "parameters": PARAMETERS,
-        "extract": {"object_key": "jobs/test/extract.csv.gz", "sha256": extract.sha256(data), "rows": 0},
+        "extract": {
+            "object_key": "jobs/test/extract.csv.gz",
+            "sha256": extract.sha256(data),
+            "rows": _rows(data),
+        },
     }
     return detection.run(manifest, data, model_version="test")
+
+
+def _rows(data: bytes) -> int:
+    return len(gzip.decompress(data).splitlines()) - 1  # minus the header
 
 
 def labels(preset: str) -> list[dict]:

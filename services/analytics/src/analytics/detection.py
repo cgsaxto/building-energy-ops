@@ -18,7 +18,7 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
         raise extract.ContractViolationError("extract SHA-256 doesn't match the manifest")
-    frame = extract.read(data)
+    frame = extract.read(data, expected_rows=manifest["extract"]["rows"])  # ADR-0021: row count must match
     frame["complete"] = extract.complete(frame)
     p = manifest["parameters"]
     training_range = _dates(manifest["training"])
