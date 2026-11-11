@@ -1,0 +1,30 @@
+{
+  "schema_version" : 1,
+  "job_id" : "0192a000-0000-7000-8000-0000000c0de0",
+  "kind" : "DETECTION",
+  "building" : {
+    "code" : "CSP-01",
+    "timezone" : "Europe/Dublin"
+  },
+  "training" : {
+    "from" : "2026-08-29",
+    "to" : "2026-10-23"
+  },
+  "evaluation" : {
+    "from" : "2026-10-24",
+    "to" : "2026-10-25"
+  },
+  "parameters" : {
+    "rel_threshold" : 0.5,
+    "abs_threshold_kwh" : 15,
+    "min_hours_above" : 4,
+    "min_consecutive_days" : 2,
+    "min_complete_share" : 0.9,
+    "min_training_weeks" : 4
+  },
+  "extract" : {
+    "object_key" : "jobs/0192a000-0000-7000-8000-0000000c0de0/extract.csv.gz",
+    "sha256" : "7deac16a2807f7dbd659c6722d11573adfbd8233c94a5e84a6feb933a5bed2f4",
+    "rows" : 1393
+  }
+}
