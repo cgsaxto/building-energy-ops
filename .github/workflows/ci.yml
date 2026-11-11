@@ -30,9 +30,12 @@ jobs:
             core:
               - 'services/core-api/**'
               - 'infra/compose/**'          # integration tests reuse these files
+              - 'contracts/**'
               - '.github/workflows/ci.yml'
             analytics:
               - 'services/analytics/**'
+              - 'contracts/**'
+              - 'tools/simulator/**'        # detection tests run on simulator data
               - '.github/workflows/ci.yml'
             simulator:
               - 'tools/simulator/**'

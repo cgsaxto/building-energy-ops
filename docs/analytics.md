@@ -7,17 +7,20 @@ results; the analytics service only computes ([ADR-0004](adr/0004-python-analyti
 
 ## 1. Input and data preparation
 
-core-api sends an **extract** per job: one row per building-hour.
+core-api sends an **extract** per job: one row per building-hour, as gzipped CSV with a JSON manifest
+([ADR-0021](adr/0021-analysis-extract-format.md)). The authoritative column list is
+[`contracts/analysis/extract-columns.json`](../contracts/analysis/extract-columns.json).
 
 | Column | Meaning |
 |---|---|
-| `hour_start_utc`, `local_hour_of_week` | Time keys (local = `Europe/Dublin`; DST days keep 23/25 hours) |
+| `hour_start_utc`, `local_date`, `local_hour_of_week` | Time keys (local = `Europe/Dublin`; DST days keep 23/25 hours) |
 | `kwh` | Sum of current-revision readings of all meters in the building for that hour |
 | `intervals_expected`, `intervals_present` | Meter-intervals expected and received (e.g. 2 meters × 2 = 4) |
 | `intervals_estimated` | Of those present, how many are estimated reads |
 | `dq_flagged` | `true` if ingestion flagged any meter in this hour (flatline, negative, etc.) |
 | `day_type` | `WORKING` / `NON_WORKING` from the building occupancy calendar ([ADR-0010](adr/0010-irish-working-day-calendar.md)) |
 | `occupied` | `true` during operating hours on working days, or during a planned activity |
+| `planned_activity` | `true` inside a registered planned activity |
 | `air_temp_c`, `weather_source` | Hourly temperature for the building's station, and whether it's a Met Éireann measurement or an Open-Meteo model value ([ADR-0018](adr/0018-weather-sources.md)) |
 | `excluded` | `true` inside confirmed anomaly periods or planned activities (training only) |
 
@@ -75,6 +78,11 @@ event is still caught.
 | `abs_threshold` | 15 kWh | Phase 6 |
 | `min_hours` | 4 | Phase 6 |
 | `min_consecutive` | 2 | — |
+
+Each candidate carries its first and last day, actual/expected/excess kWh, a score (excess ÷ expected) and
+per-day figures. The result also lists **every evaluated non-working day** with its figures, so the absence
+of an alarm can be explained. € and severity are computed by core-api from the tariff. Contract:
+[`contracts/analysis/result.schema.json`](../contracts/analysis/result.schema.json).
 
 ### `AFTER_HOURS_BASELOAD_CREEP` (Phase 6)
 

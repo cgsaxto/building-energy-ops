@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "description": "Columns of extract.csv.gz, in order. One row per building-hour (ADR-0004, ADR-0021, docs/analytics.md §1).",
+  "columns": [
+    {"name": "hour_start_utc", "type": "timestamp_utc", "description": "Start of the hour, ISO-8601 UTC (Z)"},
+    {"name": "local_date", "type": "date", "description": "Europe/Dublin calendar date of the hour start"},
+    {"name": "local_hour_of_week", "type": "integer", "minimum": 0, "maximum": 167, "description": "Europe/Dublin weekday * 24 + hour, Monday 00:00 = 0"},
+    {"name": "kwh", "type": "decimal", "nullable": true, "description": "Sum of effective readings of all the building's meters in the hour; empty if none"},
+    {"name": "intervals_expected", "type": "integer", "minimum": 0, "description": "Meter-intervals expected (meters x 2)"},
+    {"name": "intervals_present", "type": "integer", "minimum": 0, "description": "Meter-intervals received"},
+    {"name": "intervals_estimated", "type": "integer", "minimum": 0, "description": "Of those present, how many are estimated"},
+    {"name": "dq_flagged", "type": "boolean", "description": "A data-quality finding covers this hour for any of the building's meters"},
+    {"name": "day_type", "type": "enum", "values": ["WORKING", "NON_WORKING"], "description": "From the building occupancy calendar (ADR-0010)"},
+    {"name": "occupied", "type": "boolean", "description": "Operating hours on a working day, or a planned activity"},
+    {"name": "planned_activity", "type": "boolean", "description": "Inside a registered planned activity (BLD-06)"},
+    {"name": "air_temp_c", "type": "decimal", "nullable": true, "description": "Effective hourly temperature of the building's station"},
+    {"name": "weather_source", "type": "enum", "values": ["MET_EIREANN", "OPEN_METEO"], "nullable": true, "description": "Source of air_temp_c (ADR-0018)"},
+    {"name": "excluded", "type": "boolean", "description": "Inside a confirmed anomaly period or planned activity: never used for training"}
+  ]
+}

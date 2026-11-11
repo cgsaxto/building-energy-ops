@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SQS message on analysis-results (ADR-0005)",
+  "type": "object", "additionalProperties": false,
+  "required": ["job_id", "result_key", "result_sha256"],
+  "properties": {
+    "job_id": {"type": "string", "format": "uuid"},
+    "result_key": {"type": "string"},
+    "result_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

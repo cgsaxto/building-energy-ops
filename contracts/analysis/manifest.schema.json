@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cgsaxto/building-energy-ops/contracts/analysis/manifest.schema.json",
+  "title": "Analysis job manifest (manifest.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id", "kind", "building", "training", "evaluation", "parameters", "extract"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "job_id": {"type": "string", "format": "uuid"},
+    "kind": {"enum": ["DETECTION"]},
+    "building": {
+      "type": "object", "additionalProperties": false, "required": ["code", "timezone"],
+      "properties": {"code": {"type": "string", "pattern": "^[A-Z]{3}-[0-9]{2}$"}, "timezone": {"const": "Europe/Dublin"}}
+    },
+    "training": {"$ref": "#/$defs/dateRange"},
+    "evaluation": {"$ref": "#/$defs/dateRange"},
+    "parameters": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rel_threshold", "abs_threshold_kwh", "min_hours_above", "min_consecutive_days", "min_complete_share", "min_training_weeks"],
+      "properties": {
+        "rel_threshold": {"type": "number", "exclusiveMinimum": 0},
+        "abs_threshold_kwh": {"type": "number", "minimum": 0},
+        "min_hours_above": {"type": "integer", "minimum": 0},
+        "min_consecutive_days": {"type": "integer", "minimum": 1},
+        "min_complete_share": {"type": "number", "minimum": 0, "maximum": 1},
+        "min_training_weeks": {"type": "integer", "minimum": 1}
+      }
+    },
+    "extract": {
+      "type": "object", "additionalProperties": false, "required": ["object_key", "sha256", "rows"],
+      "properties": {
+        "object_key": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "rows": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "dateRange": {
+      "type": "object", "additionalProperties": false, "required": ["from", "to"],
+      "properties": {"from": {"type": "string", "format": "date"}, "to": {"type": "string", "format": "date"}}
+    }
+  }
+}

@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cgsaxto/building-energy-ops/contracts/analysis/result.schema.json",
+  "title": "Analysis job result (results.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "job_id",
+    "kind",
+    "extract_sha256",
+    "model_version",
+    "model",
+    "low_confidence",
+    "expected",
+    "evaluated_days",
+    "candidates",
+    "skipped_days"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "job_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "enum": [
+        "DETECTION"
+      ]
+    },
+    "extract_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model_version": {
+      "type": "string",
+      "description": "analytics package version and git SHA"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "status",
+        "training_hours",
+        "parameters",
+        "cv_rmse",
+        "nmbe",
+        "passes_ashrae_g14"
+      ],
+      "properties": {
+        "type": {
+          "const": "TOWT"
+        },
+        "status": {
+          "enum": [
+            "FITTED",
+            "INSUFFICIENT_TRAINING_DATA"
+          ]
+        },
+        "training_hours": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parameters": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cv_rmse": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nmbe": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "passes_ashrae_g14": {
+          "type": "boolean"
+        }
+      }
+    },
+    "low_confidence": {
+      "type": "boolean"
+    },
+    "expected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hour_start_utc",
+          "expected_kwh",
+          "lower_kwh",
+          "upper_kwh"
+        ],
+        "properties": {
+          "hour_start_utc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expected_kwh": {
+            "type": "number"
+          },
+          "lower_kwh": {
+            "type": "number"
+          },
+          "upper_kwh": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "evaluated_days": {
+      "type": "array",
+      "description": "Every non-working day evaluated, flagged or not, so the absence of an alarm can be explained",
+      "items": {
+        "$ref": "#/$defs/day"
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "first_day",
+          "last_day",
+          "actual_kwh",
+          "expected_kwh",
+          "excess_kwh",
+          "score",
+          "days"
+        ],
+        "properties": {
+          "type": {
+            "const": "NON_WORKING_DAY_HIGH_USAGE"
+          },
+          "first_day": {
+            "type": "string",
+            "format": "date"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date"
+          },
+          "actual_kwh": {
+            "type": "number"
+          },
+          "expected_kwh": {
+            "type": "number"
+          },
+          "excess_kwh": {
+            "type": "number"
+          },
+          "score": {
+            "type": "number",
+            "description": "excess / expected"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/day"
+            }
+          }
+        }
+      }
+    },
+    "skipped_days": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "reason"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "enum": [
+              "INCOMPLETE_DATA",
+              "NO_MODEL"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "day": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "actual_kwh",
+        "expected_kwh",
+        "excess_kwh",
+        "hours_above_upper",
+        "complete_share",
+        "flagged"
+      ],
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "actual_kwh": {
+          "type": "number"
+        },
+        "expected_kwh": {
+          "type": "number"
+        },
+        "excess_kwh": {
+          "type": "number"
+        },
+        "hours_above_upper": {
+          "type": "integer"
+        },
+        "complete_share": {
+          "type": "number"
+        },
+        "flagged": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

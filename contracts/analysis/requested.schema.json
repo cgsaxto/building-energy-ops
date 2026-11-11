@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SQS message on analysis-requests (ADR-0005, ADR-0017)",
+  "type": "object", "additionalProperties": false,
+  "required": ["job_id", "kind", "manifest_key"],
+  "properties": {
+    "job_id": {"type": "string", "format": "uuid"},
+    "kind": {"enum": ["DETECTION"]},
+    "manifest_key": {"type": "string"}
+  }
+}
