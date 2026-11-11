@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.MeterDirectory;
 import io.github.cgsaxto.energyops.buildings.Mprn;
 import io.github.cgsaxto.energyops.shared.error.ConflictException;
@@ -20,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)
-class BuildingService implements MeterDirectory {
+class BuildingService implements MeterDirectory, BuildingDirectory {
 
 	private final BuildingRepository buildings;
 
@@ -44,6 +45,12 @@ class BuildingService implements MeterDirectory {
 			.collect(Collectors.toMap(Building::id, Function.identity()));
 		return found.stream().collect(Collectors.toMap(Meter::mprn,
 				m -> new MeterRef(m.id(), m.buildingId(), byId.get(m.buildingId()).code(), m.mprn())));
+	}
+
+	@Override
+	public java.util.Optional<BuildingInfo> building(UUID buildingId) {
+		return buildings.findById(buildingId).map(b -> new BuildingInfo(b.id(), b.code(), b.stationId(), b.openingTime(),
+				b.closingTime(), meters.findByBuildingIdOrderByMprn(b.id()).stream().map(Meter::id).toList()));
 	}
 
 	List<BuildingView> list() {

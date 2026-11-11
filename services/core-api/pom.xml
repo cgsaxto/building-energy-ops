@@ -32,6 +32,7 @@
 		<testcontainers-keycloak.version>4.4.0</testcontainers-keycloak.version>
 		<jqwik.version>1.10.2</jqwik.version>
 		<shedlock.version>7.11.0</shedlock.version>
+		<json-schema-validator.version>3.0.9</json-schema-validator.version>
 	</properties>
 
 	<dependencies>
@@ -99,6 +100,13 @@
 			<groupId>org.springframework.modulith</groupId>
 			<artifactId>spring-modulith-actuator</artifactId>
 			<scope>runtime</scope>
+		</dependency>
+
+		<!-- JSON Schema validation of shared analysis contracts (ADR-0021); Jackson 3 based -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<version>${json-schema-validator.version}</version>
 		</dependency>
 
 		<!-- Cluster-safe scheduling (import worker, daily drop scan) -->
@@ -201,6 +209,11 @@
 			<testResource>
 				<directory>${project.basedir}/../../infra/compose</directory>
 				<targetPath>compose</targetPath>
+			</testResource>
+			<!-- Shared analysis contracts (ADR-0021): Java validates its own output against them. -->
+			<testResource>
+				<directory>${project.basedir}/../../contracts</directory>
+				<targetPath>contracts</targetPath>
 			</testResource>
 		</testResources>
 		<plugins>
