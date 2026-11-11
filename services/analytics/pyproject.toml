@@ -10,6 +10,9 @@ authors = [
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.120",
+    "jsonschema>=4.25",
+    "numpy>=2.3",
+    "pandas>=2.3",
     "uvicorn[standard]>=0.38",
 ]
 
@@ -23,6 +26,8 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx2>=2.16.0",
+    # Test-only: generates data with known faults to validate detection (ADR-0015). Never in the image.
+    "simulator",
     "pytest>=9.2.0",
     "ruff>=0.17.4",
 ]
@@ -38,3 +43,6 @@ target-version = "py312"
 [tool.ruff.lint]
 # pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, naming
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.uv.sources]
+simulator = { path = "../../tools/simulator", editable = true }
