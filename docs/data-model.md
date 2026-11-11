@@ -213,6 +213,8 @@ erDiagram
   (CASE-01, [ADR-0008](adr/0008-postgresql-flyway-jpa.md)).
 - `IMPORT_BATCH (file_sha256, source_as_of)` is unique only where `status IN ('COMPLETED','COMPLETED_WITH_REJECTIONS')`, so a republication as a newer version is possible and
   a failed file can be retried ([ADR-0009](adr/0009-idempotent-daily-batch-ingestion.md)).
+- `ANALYSIS_JOB` holds, per detection job, the building, training and evaluation windows, parameters, the S3 keys
+  and SHA-256 of its manifest and extract, row count, status and the import batch that triggered it (V008).
 - `DATA_QUALITY_FINDING` (not drawn): meter, type (`MISSING_INTERVALS`, `FLATLINE`, `ESTIMATED_STREAK`), local day, JSON detail, first batch; unique per meter, type and day.
 - Also present but not shown: `organisation_non_working_day`, `audit_entry` (append-only, enforced by a
   trigger), `event_publication` (Spring Modulith outbox), `applied_job_result` (one row per applied

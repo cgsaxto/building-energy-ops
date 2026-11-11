@@ -1,6 +1,6 @@
 # ADR-0021: Analysis extracts as gzipped CSV with a JSON manifest, checked against shared contracts
 
-**Status:** Proposed · **Date:** 2026-11-11 · **Amends:** ADR-0004 (extract file format)
+**Status:** Accepted (2026-11-11, after the three acceptance conditions were met) · **Date:** 2026-11-11 · **Amends:** ADR-0004 (extract file format)
 
 ## Context
 ADR-0004 specified Parquet for the extract core-api writes for the analytics service. Before writing it in
@@ -29,14 +29,20 @@ Phase 3, the cost was checked:
 - `schema_version` starts at 1. An incompatible change bumps it, and the analytics service rejects versions
   it doesn't know.
 
-### Conditions for acceptance (Phase 3b)
-This ADR stays *Proposed* until all three hold:
+### Conditions for acceptance (Phase 3b): met
+The ADR stayed *Proposed* until all three held:
 1. **Python rejects values that violate the type contract**, not just wrong headers: each column type
    (timestamp, date, integer, decimal, boolean, enum, nullability, bounds) is parsed strictly and violations
    raise a contract error, with a test per type.
 2. **The manifest's row count is checked** against the rows actually in the extract.
 3. **The cross-language contract is verified with real Java output**: extracts and manifests written by
    core-api's production code are validated by the Python reader in CI, not only test fixtures.
+
+| Condition | Evidence |
+|---|---|
+| 1. Strict types | `services/analytics/tests/test_extract_contract.py`: one rejection test per type, bound and nullability, each naming column and line; field counts checked per row (pandas silently shifted columns when every row had an extra field) |
+| 2. Row count | `extract.read(expected_rows=…)` used by detection and the validator; tested |
+| 3. Real Java output | `contracts/analysis/samples/java-detection/` is written by `AnalysisJobService.prepare` + `ExtractBuilder`; `ContractSampleIT` (Java) fails if output drifts from it (verified by tampering one value); `test_contract_samples.py` and `analytics-validate` (Python) read it. Includes the 25 Oct clock change, a flatline and missing temperatures. Java also validates its manifests against the schema with `format` assertions enabled |
 
 ## Consequences
 - No Hadoop on the Java side; extracts can be opened with any text tool when debugging a result.
