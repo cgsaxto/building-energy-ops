@@ -6,12 +6,12 @@
 ADR-0004 specified Parquet for the extract core-api writes for the analytics service. Before writing it in
 Phase 3, the cost was checked:
 
-- Writing Parquet from Java means `parquet-hadoop`, which still needs `hadoop-common` and its transitive
-  dependencies, even when writing to a local file. That's tens of megabytes of code, and a steady source of
-  dependency-scanner noise, added for a single writer.
-- The data is tiny. A detection job covers one building, the 8-week training window plus the evaluation days:
-  about 1,400 hourly rows, a few tens of kB as CSV. Columnar compression and predicate pushdown don't
-  matter at this size.
+- The Java writer this project evaluated, `parquet-hadoop`, would add the cost of Hadoop dependencies
+  (`hadoop-common` and its transitive libraries) for a single writer. Other Parquet writers weren't
+  evaluated; this ADR doesn't claim Parquet can't be written from Java without Hadoop.
+- The data is small and read whole. A detection job covers one building, the 8-week training window plus the
+  evaluation days: about 1,400 hourly rows, a few tens of kB as CSV. The analytics service always reads the
+  entire file, so columnar compression and predicate pushdown bring nothing at this size.
 - The properties ADR-0004 actually relies on are a fixed schema, immutability, a content hash for
   reproducibility, and language-neutral reading. CSV with a schema checked on both sides provides all of them.
 
@@ -29,6 +29,15 @@ Phase 3, the cost was checked:
 - `schema_version` starts at 1. An incompatible change bumps it, and the analytics service rejects versions
   it doesn't know.
 
+### Conditions for acceptance (Phase 3b)
+This ADR stays *Proposed* until all three hold:
+1. **Python rejects values that violate the type contract**, not just wrong headers: each column type
+   (timestamp, date, integer, decimal, boolean, enum, nullability, bounds) is parsed strictly and violations
+   raise a contract error, with a test per type.
+2. **The manifest's row count is checked** against the rows actually in the extract.
+3. **The cross-language contract is verified with real Java output**: extracts and manifests written by
+   core-api's production code are validated by the Python reader in CI, not only test fixtures.
+
 ## Consequences
 - No Hadoop on the Java side; extracts can be opened with any text tool when debugging a result.
 - Type safety comes from the column contract instead of the file format, so both sides must actually validate.
@@ -36,7 +45,8 @@ Phase 3, the cost was checked:
   stays small), Parquet can be reconsidered with a schema-version bump.
 
 ## Alternatives considered
-- **Parquet (ADR-0004):** rejected for the dependency cost above, not for any technical shortcoming.
+- **Parquet (ADR-0004):** not chosen because of the evaluated writer's dependency cost and because whole-file
+  reads at this size gain nothing from a columnar format; not for any shortcoming of Parquet itself.
 - **Arrow IPC:** lighter in Java than Parquet, but still a binary format that needs a library to inspect.
 - **JSON Lines:** self-describing but about three times larger and slower to load into pandas; CSV with a
   column contract is enough.
