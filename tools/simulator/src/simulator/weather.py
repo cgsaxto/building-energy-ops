@@ -43,6 +43,12 @@ class Weather:
                 return value
         raise KeyError(f"no temperature for {station} near {hour.isoformat()}")
 
+    def temperature_or_none(self, station: str, at: dt.datetime) -> float | None:
+        try:
+            return self.temperature(station, at)
+        except KeyError:
+            return None
+
 
 def fetch(start: dt.date, end: dt.date, out: Path, tail_bytes: int = 900_000) -> int:
     """Writes station temperatures for start..end (UTC, inclusive) to ``out``; returns rows written."""
