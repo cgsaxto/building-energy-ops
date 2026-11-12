@@ -8,3 +8,5 @@
 .demo
 evaluation
 docs
+**/.idea
+**/*.iml

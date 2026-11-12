@@ -1,12 +1,18 @@
 # syntax=docker/dockerfile:1
+# Build context: repository root. The jar packages ../../contracts for runtime validation of analysis results
+# (ADR-0021), so the repository layout is reproduced under /src.
 FROM eclipse-temurin:25-jdk AS build
-WORKDIR /src
+WORKDIR /src/services/core-api
 # Resolve dependencies in their own cached layer.
-COPY .mvn .mvn
-COPY mvnw pom.xml ./
+COPY services/core-api/.mvn .mvn
+COPY services/core-api/mvnw services/core-api/pom.xml ./
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q dependency:go-offline
-COPY src src
-RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -DskipTests package \
+COPY contracts /src/contracts
+COPY services/core-api/src src
+# Tests run in CI, not in the image build. Maven skips a missing resource directory silently, so the build
+# fails explicitly if the contracts didn't make it into the jar.
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -Dmaven.test.skip=true package \
+ && jar tf target/core-api-*.jar | grep -q 'contracts/analysis/result.schema.json' \
  && java -Djarmode=tools -jar target/core-api-*.jar extract --layers --launcher --destination /extracted
 
 FROM eclipse-temurin:25-jre

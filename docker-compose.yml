@@ -71,7 +71,8 @@ services:
 
   core-api:
     build:
-      context: ./services/core-api
+      context: .                                   # needs contracts/ (ADR-0021)
+      dockerfile: services/core-api/Dockerfile
     environment:
       <<: *aws-local
       DB_URL: jdbc:postgresql://postgres:5432/energyops?currentSchema=energyops
