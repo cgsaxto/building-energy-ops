@@ -201,6 +201,30 @@
 	</dependencyManagement>
 
 	<build>
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>true</filtering>
+				<includes>
+					<include>application*.yml</include>
+				</includes>
+			</resource>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>false</filtering>
+				<excludes>
+					<exclude>application*.yml</exclude>
+				</excludes>
+			</resource>
+			<!-- Shared analysis contracts (ADR-0021), validated at runtime when results come back; samples excluded. -->
+			<resource>
+				<directory>${project.basedir}/../../contracts</directory>
+				<targetPath>contracts</targetPath>
+				<includes>
+					<include>analysis/*.json</include>
+				</includes>
+			</resource>
+		</resources>
 		<testResources>
 			<testResource>
 				<directory>src/test/resources</directory>

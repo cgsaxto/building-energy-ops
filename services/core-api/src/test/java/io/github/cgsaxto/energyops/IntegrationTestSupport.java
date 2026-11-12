@@ -78,6 +78,8 @@ public abstract class IntegrationTestSupport {
 		registry.add("spring.flyway.password", () -> OWNER_PASSWORD);
 		registry.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/demo");
 		registry.add("energyops.scheduling.enabled", () -> "false"); // tests drive the import worker directly
+		// Short visibility so redelivery scenarios (ADR-0005) take seconds, not a minute.
+		registry.add("energyops.analysis.pipeline.result-visibility-seconds", () -> "2");
 
 		String realm = KEYCLOAK.getAuthServerUrl() + "/realms/energyops";
 		registry.add("energyops.security.issuer", () -> realm);

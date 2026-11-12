@@ -34,10 +34,12 @@ class AwsIntegrationIT extends IntegrationTestSupport {
 	S3Template s3;
 
 	@Test
-	void sendsAndReceivesAJobMessage() {
-		sqs.send(to -> to.queue("analysis-requests").payload("{\"job_id\":\"phase-1-smoke\"}"));
+	void sendsAndReceivesAJobMessage() throws Exception {
+		// A queue of its own: analysis-requests also carries real job requests from other tests' imports.
+		sqsClient.createQueue(r -> r.queueName("it-aws-smoke")).get();
+		sqs.send(to -> to.queue("it-aws-smoke").payload("{\"job_id\":\"phase-1-smoke\"}"));
 
-		Optional<Message<String>> received = sqs.receive(from -> from.queue("analysis-requests")
+		Optional<Message<String>> received = sqs.receive(from -> from.queue("it-aws-smoke")
 			.pollTimeout(Duration.ofSeconds(5)), String.class);
 
 		assertThat(received).isPresent();

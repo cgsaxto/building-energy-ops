@@ -75,8 +75,8 @@ class AnalysisJobService {
 		jdbc.sql("""
 				INSERT INTO analysis_job (id, kind, building_id, training_from, training_to, evaluation_from,
 				                          evaluation_to, status, parameters, manifest_key, extract_key, extract_sha256,
-				                          extract_rows, triggered_by_batch)
-				VALUES (?, 'DETECTION', ?, ?, ?, ?, ?, 'QUEUED', CAST(? AS jsonb), ?, ?, ?, ?, ?)
+				                          extract_rows, triggered_by_batch, last_requested_at)
+				VALUES (?, 'DETECTION', ?, ?, ?, ?, ?, 'QUEUED', CAST(? AS jsonb), ?, ?, ?, ?, ?, now())
 				""").params(job.jobId(), building.id(), job.training().from(), job.training().to(),
 					evaluation.from(), evaluation.to(), json.writeValueAsString(Manifest.parameters(properties)),
 					job.manifestKey(), job.extractKey(), job.extract().sha256(), job.extract().rows(), triggeredByBatch)
