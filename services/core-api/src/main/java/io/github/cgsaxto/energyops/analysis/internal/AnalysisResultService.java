@@ -1,7 +1,12 @@
 package io.github.cgsaxto.energyops.analysis.internal;
 
 import java.math.BigDecimal;
+import java.sql.Date;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import io.github.cgsaxto.energyops.analysis.AnomalyDetected;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
+import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,8 +32,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Applies a completed analysis exactly once per job (ADR-0005). Checks, in order: message schema, job exists
  * and is still QUEUED, result key inside the job's prefix, result hash, result schema, result belongs to this
- * job and this extract (threat model T3). Then, in one transaction: record the job_id, complete the job, store
- * candidates, publish AnomalyDetected for new ones.
+ * job and this extract, expected values only for the evaluated hours (threat model T3). Then, in one transaction:
+ * record the job_id, complete the job, store candidates and hourly expectations, publish AnomalyDetected for new
+ * candidates.
  */
 @Service
 class AnalysisResultService {
@@ -75,7 +82,7 @@ class AnalysisResultService {
 
 	Outcome apply(Completion completion) {
 		Optional<Map<String, Object>> job = jdbc.sql("""
-				SELECT id, building_id, status, extract_sha256 FROM analysis_job WHERE id = ?
+				SELECT id, building_id, status, extract_sha256, evaluation_from, evaluation_to FROM analysis_job WHERE id = ?
 				""").param(completion.jobId()).query().listOfRows().stream().findFirst();
 		if (job.isEmpty()) {
 			log.warn("Completion for unknown job {}; dropped", completion.jobId());
@@ -112,11 +119,13 @@ class AnalysisResultService {
 		if (!job.get().get("extract_sha256").equals(result.get("extract_sha256").asString())) {
 			throw new InvalidAnalysisResultException("result was computed from a different extract");
 		}
+		List<Expected> expected = expectedHours(result, ((Date) job.get().get("evaluation_from")).toLocalDate(),
+				((Date) job.get().get("evaluation_to")).toLocalDate());
 		UUID buildingId = (UUID) job.get().get("building_id");
-		return tx.execute(status -> applyOnce(completion, buildingId, result));
+		return tx.execute(status -> applyOnce(completion, buildingId, result, expected));
 	}
 
-	private Outcome applyOnce(Completion completion, UUID buildingId, JsonNode result) {
+	private Outcome applyOnce(Completion completion, UUID buildingId, JsonNode result, List<Expected> expected) {
 		boolean first = jdbc.sql("""
 				INSERT INTO applied_job_result (job_id) VALUES (?) ON CONFLICT DO NOTHING RETURNING job_id
 				""").param(completion.jobId()).query(UUID.class).optional().isPresent();
@@ -135,7 +144,44 @@ class AnalysisResultService {
 		for (JsonNode candidate : result.get("candidates")) {
 			storeCandidate(completion.jobId(), buildingId, candidate);
 		}
+		storeExpected(completion.jobId(), buildingId, result.get("low_confidence").asBoolean(), expected);
 		return Outcome.APPLIED;
+	}
+
+	record Expected(Instant hourStart, BigDecimal kwh, BigDecimal lower, BigDecimal upper) {
+	}
+
+	/** The result's hourly expectations; each must be an hour of the job's evaluation window (threat model T3). */
+	private static List<Expected> expectedHours(JsonNode result, LocalDate from, LocalDate to) {
+		Instant start = DublinTime.startOfDay(from);
+		Instant end = DublinTime.startOfDay(to.plusDays(1));
+		List<Expected> hours = new ArrayList<>();
+		for (JsonNode e : result.get("expected")) {
+			Instant hour = Instant.parse(e.get("hour_start_utc").asString());
+			if (hour.isBefore(start) || !hour.isBefore(end) || hour.getEpochSecond() % 3600 != 0) {
+				throw new InvalidAnalysisResultException("expected value outside the evaluation window: " + hour);
+			}
+			hours.add(new Expected(hour, e.get("expected_kwh").decimalValue(), e.get("lower_kwh").decimalValue(),
+					e.get("upper_kwh").decimalValue()));
+		}
+		return hours;
+	}
+
+	/** Keeps, per hour, the expectation of the newest job (UUIDv7 ids sort by creation time, V010). */
+	private void storeExpected(UUID jobId, UUID buildingId, boolean lowConfidence, List<Expected> expected) {
+		for (Expected e : expected) {
+			jdbc.sql("""
+					INSERT INTO expected_consumption (building_id, hour_start, job_id, expected_kwh, lower_kwh, upper_kwh,
+					                                  low_confidence)
+					VALUES (?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT (building_id, hour_start) DO UPDATE
+					SET job_id = EXCLUDED.job_id, expected_kwh = EXCLUDED.expected_kwh, lower_kwh = EXCLUDED.lower_kwh,
+					    upper_kwh = EXCLUDED.upper_kwh, low_confidence = EXCLUDED.low_confidence
+					WHERE expected_consumption.job_id < EXCLUDED.job_id
+					""").params(buildingId, e.hourStart().atOffset(ZoneOffset.UTC), jobId, e.kwh(), e.lower(), e.upper(),
+						lowConfidence)
+				.update();
+		}
 	}
 
 	private void storeCandidate(UUID jobId, UUID buildingId, JsonNode c) {

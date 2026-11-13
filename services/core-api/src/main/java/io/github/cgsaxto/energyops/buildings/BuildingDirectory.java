@@ -10,6 +10,8 @@ public interface BuildingDirectory {
 
 	Optional<BuildingInfo> building(UUID buildingId);
 
+	Optional<BuildingInfo> building(String code);
+
 	/**
 	 * @param openingTime start of operating hours on working days (Europe/Dublin)
 	 * @param closingTime end of operating hours (exclusive)

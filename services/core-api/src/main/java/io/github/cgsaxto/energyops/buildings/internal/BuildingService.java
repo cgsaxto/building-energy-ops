@@ -49,8 +49,17 @@ class BuildingService implements MeterDirectory, BuildingDirectory {
 
 	@Override
 	public java.util.Optional<BuildingInfo> building(UUID buildingId) {
-		return buildings.findById(buildingId).map(b -> new BuildingInfo(b.id(), b.code(), b.stationId(), b.openingTime(),
-				b.closingTime(), meters.findByBuildingIdOrderByMprn(b.id()).stream().map(Meter::id).toList()));
+		return buildings.findById(buildingId).map(this::info);
+	}
+
+	@Override
+	public java.util.Optional<BuildingInfo> building(String code) {
+		return buildings.findByCode(code).map(this::info);
+	}
+
+	private BuildingInfo info(Building b) {
+		return new BuildingInfo(b.id(), b.code(), b.stationId(), b.openingTime(), b.closingTime(),
+				meters.findByBuildingIdOrderByMprn(b.id()).stream().map(Meter::id).toList());
 	}
 
 	List<BuildingView> list() {

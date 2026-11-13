@@ -218,7 +218,9 @@ erDiagram
 - `DATA_QUALITY_FINDING` (not drawn): meter, type (`MISSING_INTERVALS`, `FLATLINE`, `ESTIMATED_STREAK`), local day, JSON detail, first batch; unique per meter, type and day.
 - Also present but not shown: `organisation_non_working_day`, `audit_entry` (append-only, enforced by a
   trigger), `event_publication` (Spring Modulith outbox), `applied_job_result` (one row per applied
-  `job_id`, [ADR-0005](adr/0005-transactional-outbox-and-sqs.md)), `shedlock`.
+  `job_id`, [ADR-0005](adr/0005-transactional-outbox-and-sqs.md)), `expected_consumption` (per building-hour:
+  expected kWh and 95 % band from the newest applied job, which wins by its time-ordered UUIDv7 id; V010),
+  `shedlock`.
 - **Personal data** is limited to staff identifiers (Keycloak subject; names resolved from Keycloak) and
   free-text comments. Interval data for a single-occupant room could reveal individual behaviour, which is
   one reason building-level access is restricted ([threat model T5](threat-model.md)).

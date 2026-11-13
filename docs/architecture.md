@@ -122,7 +122,11 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
   and are validated by both services in CI.
 - RFC 9457 Problem Details; cursor pagination; `ETag` / `If-Match` on case updates.
 - `GET /api/v1/buildings/{code}/consumption?from&to&granularity=hour|day` returns actual, expected and
-  band, ready for charting.
+  band, ready for charting. `from`/`to` are inclusive Europe/Dublin dates (hours: ≤ 31 days, days: ≤ 366).
+  Expected values come from `expected_consumption`, the newest applied analysis per building-hour; they are
+  null where no analysis covered the hour (detection evaluates non-working days only). Days carry no band:
+  hourly residuals are autocorrelated, so no valid daily interval follows from the hourly ones. Hourly data is
+  for energy managers; viewers get days (threat model T5); facility managers follow with assignments in Phase 4.
 
 ## 6. Deployment
 
