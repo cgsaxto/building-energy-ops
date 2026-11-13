@@ -142,6 +142,36 @@ def test_result_for_a_different_extract_is_recomputed(job):
     assert worker.handle(message, store, Queue(), Queue(), "test") is Outcome.COMPUTED
 
 
+def test_stored_result_with_nan_is_recomputed_not_reused(job):
+    # Found end to end: an earlier version wrote NaN bands, which Python's json accepts and core-api rejects.
+    store, message = job
+    worker.handle(message, store, Queue(), Queue(), "test")
+    key = f"jobs/{JOB}/results.json"
+    stored = json.loads(store.objects[key])
+    stored["expected"][0]["lower_kwh"] = float("nan")
+    store.objects[key] = json.dumps(stored).encode()
+
+    assert worker.handle(message, store, Queue(), Queue(), "test") is Outcome.COMPUTED
+    json.loads(store.objects[key], parse_constant=pytest.fail)  # rewritten as strict JSON
+
+
+def test_a_nan_in_a_result_fails_the_job_instead_of_being_written(job, monkeypatch):
+    store, message = job
+    requests, results = Queue(), Queue()
+    original = worker.detection.run
+
+    def with_nan(*args):
+        result = original(*args)
+        result["expected"][0]["upper_kwh"] = float("nan")
+        return result
+
+    monkeypatch.setattr(worker.detection, "run", with_nan)
+    with pytest.raises(ValueError):
+        worker.handle(message, store, requests, results, "test")
+    assert f"jobs/{JOB}/results.json" not in store.objects
+    assert results.sent == [] and requests.deleted == []
+
+
 def test_invalid_request_or_missing_manifest_leaves_the_request_on_the_queue(job):
     store, message = job
     requests, results = Queue(), Queue()

@@ -11,6 +11,12 @@ Design matrix, one row per building-hour:
 
 Fitted by ordinary least squares; prediction intervals use the usual OLS formula, with 1.96 standing in
 for the t quantile (training sets have hundreds of degrees of freedom).
+
+The design is often rank-deficient: a temperature segment no training hour reaches is an all-zero column,
+and one every hour reaches (e.g. never below 5 °C) is constant, a combination of the hour indicators. Both the
+fit and the leverage therefore come from one SVD of the design with numpy's ``lstsq`` cutoff, giving the
+minimum-norm solution. Leverage is a sum of squares in the kept directions, so it is never negative. Inverting
+``XᵀX`` instead squares the condition number, and on some BLAS builds gave negative leverage, so NaN bands.
 """
 
 from __future__ import annotations
@@ -65,7 +71,7 @@ def design(frame: pd.DataFrame) -> np.ndarray:
 @dataclass(frozen=True)
 class Model:
     beta: np.ndarray
-    unscaled_covariance: np.ndarray
+    leverage_basis: np.ndarray  # V_r / s_r: leverage(x) = |x @ leverage_basis|^2
     sigma: float
     hours: int
     parameters: int
@@ -80,7 +86,10 @@ class Model:
 def fit(training: pd.DataFrame) -> Model:
     x = design(training)
     y = training["kwh"].to_numpy(dtype=float)
-    beta, _, rank, _ = np.linalg.lstsq(x, y, rcond=None)
+    u, s, vt = np.linalg.svd(x, full_matrices=False)
+    keep = s > s[0] * max(x.shape) * np.finfo(float).eps  # the cutoff lstsq(rcond=None) uses
+    rank = int(keep.sum())
+    beta = vt[keep].T @ ((u[:, keep].T @ y) / s[keep])
     residuals = y - x @ beta
     dof = max(len(y) - rank, 1)
     sse = float(residuals @ residuals)
@@ -88,10 +97,10 @@ def fit(training: pd.DataFrame) -> Model:
     mean = float(y.mean())
     return Model(
         beta=beta,
-        unscaled_covariance=np.linalg.pinv(x.T @ x),
+        leverage_basis=vt[keep].T / s[keep],
         sigma=sigma,
         hours=len(y),
-        parameters=int(rank),
+        parameters=rank,
         cv_rmse=sigma / mean,
         nmbe=float(residuals.sum()) / (dof * mean),
     )
@@ -100,7 +109,7 @@ def fit(training: pd.DataFrame) -> Model:
 def predict(model: Model, frame: pd.DataFrame) -> pd.DataFrame:
     x = design(frame)
     expected = x @ model.beta
-    leverage = np.einsum("ij,jk,ik->i", x, model.unscaled_covariance, x)
+    leverage = np.square(x @ model.leverage_basis).sum(axis=1)
     half_width = Z_95 * model.sigma * np.sqrt(1.0 + leverage)
     return pd.DataFrame(
         {"expected": expected, "lower": expected - half_width, "upper": expected + half_width},

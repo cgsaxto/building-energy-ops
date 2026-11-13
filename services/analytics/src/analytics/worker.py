@@ -28,6 +28,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Protocol
 
+import jsonschema
+
 from analytics import __version__, contracts, detection
 
 log = logging.getLogger("analytics.worker")
@@ -108,7 +110,7 @@ def handle(
         if data is None:
             raise FileNotFoundError(manifest["extract"]["object_key"])
         result = detection.run(manifest, data, model_version)
-        body = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+        body = encode(result)
         store.put(key, body, "application/json")
         outcome = Outcome.COMPUTED
     if fault is Fault.CRASH_AFTER_RESULT_WRITE:
@@ -129,10 +131,21 @@ def handle(
     return outcome
 
 
+def encode(result: dict) -> bytes:
+    """Strict JSON: NaN or Infinity raise here instead of reaching core-api, whose parser rejects them."""
+    return json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def _reject_constant(name: str) -> float:
+    raise ValueError(f"non-standard JSON number {name}")
+
+
 def _matches(existing: bytes, manifest: dict) -> bool:
+    """Reuses only a result core-api would accept; others (e.g. from an older version) are recomputed."""
     try:
-        stored = json.loads(existing)
-    except json.JSONDecodeError:
+        stored = json.loads(existing, parse_constant=_reject_constant)
+        contracts.validate(stored, "result.schema.json")
+    except (ValueError, jsonschema.ValidationError):
         return False
     return (
         stored.get("job_id") == manifest["job_id"]

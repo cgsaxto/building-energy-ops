@@ -17,7 +17,7 @@ from simulator import DEFAULT_WEATHER, output, presets
 from simulator import extract as sim_extract
 from simulator.weather import Weather
 
-from analytics import contracts, detection, extract
+from analytics import contracts, detection, extract, worker
 
 PARAMETERS = {
     "rel_threshold": 0.5,
@@ -133,6 +133,9 @@ def test_no_false_alarms_on_any_other_weekend(building):
                 excluded=("2026-10-03", "2026-10-04") if building == "CRK-01" else (),
             )
             alarms += [(c["first_day"], c["last_day"]) for c in result["candidates"]]
+            # Strict JSON, as core-api parses it; bands bracket the expectation (no NaN from the model).
+            worker.encode(result)
+            assert all(h["lower_kwh"] <= h["expected_kwh"] <= h["upper_kwh"] for h in result["expected"])
         saturday += dt.timedelta(days=7)
     assert alarms == []
 
