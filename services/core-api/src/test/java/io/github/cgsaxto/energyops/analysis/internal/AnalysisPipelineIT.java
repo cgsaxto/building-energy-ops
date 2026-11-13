@@ -1,12 +1,15 @@
 package io.github.cgsaxto.energyops.analysis.internal;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -241,6 +244,27 @@ class AnalysisPipelineIT extends IntegrationTestSupport {
 	}
 
 	@Test
+	void resultThatIsNotStrictJsonIsRejected() throws Exception {
+		UUID job = newWeekendJob("APJ-01", "10000000970");
+		awaitRequests(job, 1);
+		// What the analytics worker wrote before it switched to strict JSON: NaN prediction bands.
+		String sha = writeResult(job, false, null);
+		byte[] withNan = new String(object("jobs/" + job + "/results.json"), StandardCharsets.UTF_8)
+			.replace("\"expected\":[]",
+					"\"expected\":[{\"hour_start_utc\":\"2026-10-03T00:00:00Z\",\"expected_kwh\":1.0,"
+							+ "\"lower_kwh\":NaN,\"upper_kwh\":NaN}]")
+			.getBytes(StandardCharsets.UTF_8);
+		assertThat(ExtractBuilder.sha256(withNan)).isNotEqualTo(sha);
+		s3.putObject(r -> r.bucket(BUCKET).key("jobs/" + job + "/results.json"), RequestBody.fromBytes(withNan));
+
+		sendCompletion(job, ExtractBuilder.sha256(withNan)); // hash matches: only the parse can reject it
+
+		Thread.sleep(4000);
+		assertThat(status(job)).isEqualTo("QUEUED"); // left for the watchdog to request again
+		assertThat(appliedCount(job)).isZero();
+	}
+
+	@Test
 	void watchdogRequestsAStuckJobAgainThenGivesUp() throws Exception {
 		UUID job = newWeekendJob("APH-01", "10000000968");
 		awaitRequests(job, 1);
@@ -252,7 +276,10 @@ class AnalysisPipelineIT extends IntegrationTestSupport {
 			assertThat(attempts(job)).isEqualTo(attempt);
 			assertThat(awaitRequests(job, 1)).hasSize(1); // requested again, same job id
 		}
-		watchdog.check(later.plus(Duration.ofMinutes(61)));
+		// The last round through the scheduled entry point, with the injected (proxied) watchdog as in production:
+		// it read the proxy's uninitialised clock field and failed with a NullPointerException, found end to end.
+		new AnalysisWatchdog.Schedule(watchdog, Optional.of(Clock.fixed(later.plus(Duration.ofMinutes(61)),
+				ZoneOffset.UTC))).run();
 
 		assertThat(status(job)).isEqualTo("FAILED");
 		assertThat(EVENTS).anySatisfy(e -> assertThat(e).isInstanceOfSatisfying(AnalysisJobFailed.class,

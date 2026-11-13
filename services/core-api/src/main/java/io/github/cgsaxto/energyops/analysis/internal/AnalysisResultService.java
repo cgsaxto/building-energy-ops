@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -97,7 +98,13 @@ class AnalysisResultService {
 		if (!ExtractBuilder.sha256(bytes).equals(completion.resultSha256())) {
 			throw new InvalidAnalysisResultException("result hash differs from the completion message");
 		}
-		JsonNode result = json.readTree(bytes);
+		JsonNode result;
+		try {
+			result = json.readTree(bytes);
+		}
+		catch (JacksonException e) { // e.g. NaN, which Python's json writes unless told not to
+			throw new InvalidAnalysisResultException("result is not strict JSON: " + e.getOriginalMessage());
+		}
 		contracts.require(result, "result.schema.json");
 		if (!completion.jobId().toString().equals(result.get("job_id").asString())) {
 			throw new InvalidAnalysisResultException("result belongs to job " + result.get("job_id").asString());

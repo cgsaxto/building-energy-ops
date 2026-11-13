@@ -35,14 +35,10 @@ class AnalysisWatchdog {
 
 	private final PipelineProperties properties;
 
-	private final Clock clock;
-
-	AnalysisWatchdog(JdbcClient jdbc, ApplicationEventPublisher events, PipelineProperties properties,
-			Optional<Clock> clock) {
+	AnalysisWatchdog(JdbcClient jdbc, ApplicationEventPublisher events, PipelineProperties properties) {
 		this.jdbc = jdbc;
 		this.events = events;
 		this.properties = properties;
-		this.clock = clock.orElse(Clock.systemUTC());
 	}
 
 	record Stuck(UUID id, UUID buildingId, int attempts, String manifestKey) {
@@ -83,14 +79,18 @@ class AnalysisWatchdog {
 
 		private final AnalysisWatchdog watchdog;
 
-		Schedule(AnalysisWatchdog watchdog) {
+		// Its own clock: the injected watchdog is a transactional proxy, whose fields are never initialised.
+		private final Clock clock;
+
+		Schedule(AnalysisWatchdog watchdog, Optional<Clock> clock) {
 			this.watchdog = watchdog;
+			this.clock = clock.orElse(Clock.systemUTC());
 		}
 
 		@Scheduled(fixedDelayString = "${energyops.analysis.pipeline.watchdog-interval:PT5M}")
 		@SchedulerLock(name = "analysis-watchdog", lockAtMostFor = "PT10M")
 		void run() {
-			watchdog.check(watchdog.clock.instant());
+			watchdog.check(clock.instant());
 		}
 	}
 }
