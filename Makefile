@@ -4,7 +4,7 @@ ANALYTICS := services/analytics
 SIMULATOR := tools/simulator
 DEMO := $(CURDIR)/.demo/brightwater
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator lint run-core token demo demo-data
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator lint run-core token demo demo-data demo-weather
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -47,13 +47,21 @@ run-core: ## Run core-api on the host against the Compose infrastructure (profil
 	docker compose up -d --wait postgres keycloak s3 sqs mailpit
 	cd $(CORE) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 
-token: ## Print an access token (USER_NAME=fm.cork by default)
-	@curl -s http://localhost:8180/realms/energyops/protocol/openid-connect/token \
-	  -d grant_type=password -d client_id=energyops-console -d username=$(or $(USER_NAME),fm.cork) -d password=demo \
+# $(call token_for,<demo user>) prints an access token for that user.
+token_for = curl -sSf http://localhost:8180/realms/energyops/protocol/openid-connect/token \
+	  -d grant_type=password -d client_id=energyops-console -d username=$(1) -d password=demo \
 	  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])"
+
+token: ## Print an access token (USER_NAME=fm.cork by default)
+	@$(call token_for,$(or $(USER_NAME),fm.cork))
 
 demo-data: ## Generate the demo scenario (docs/demo-scenario.md) into .demo/
 	cd $(SIMULATOR) && uv run simulator generate --preset brightwater-oct-2026 --out $(DEMO)
 
-demo: demo-data ## Replay the demo into the running stack (UNTIL=2026-10-23T05:00:00Z to stop early, INTERVAL=1 to slow down)
+demo-weather: ## Import Met Éireann station data into the running stack (needs internet; unchanged files are skipped)
+	@token=$$($(call token_for,energy.manager)) && curl -sSf -X POST --max-time 600 -H "Authorization: Bearer $$token" \
+	  http://localhost:8080/api/v1/weather/imports/met-eireann | python3 -m json.tool
+
+# Weather first: each detection job snapshots temperatures into its extract when the job is created.
+demo: demo-data demo-weather ## Replay the demo into the running stack (UNTIL=2026-10-23T05:00:00Z to stop early, INTERVAL=1 to slow down)
 	cd $(SIMULATOR) && uv run simulator replay --from $(DEMO) $(if $(UNTIL),--until $(UNTIL)) $(if $(INTERVAL),--interval $(INTERVAL))
