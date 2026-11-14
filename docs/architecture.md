@@ -131,7 +131,7 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
 ## 6. Deployment
 
 **Local:** `docker compose up` starts core-api, analytics, postgres, keycloak (realm with demo users),
-s3 (S3Mock), sqs (ElasticMQ), mailpit; prometheus and grafana are added in Phase 3. `make demo` runs the simulator in replay mode, so
+s3 (S3Mock), sqs (ElasticMQ), mailpit; Prometheus and Grafana (NFR-05 metrics and dashboards) are added in Phase 7. `make demo` runs the simulator in replay mode, so
 the demo scenario unfolds in a few minutes.
 
 **AWS (`eu-west-1`, Phase 7):** ALB → ECS Fargate (core-api, analytics, keycloak) · RDS PostgreSQL ·
