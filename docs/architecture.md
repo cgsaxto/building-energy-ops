@@ -39,6 +39,7 @@ flowchart LR
     cases --> notification
     ingestion & analysis & verification --> buildings
     buildings & cases & notification --> staff
+    staff -. StaffRolesRevoked .-> buildings
     subgraph shared
         calendar
         time
@@ -52,7 +53,7 @@ flowchart LR
 | `analysis` | Analysis jobs, S3 extracts (hourly + quality columns), result application (once per `job_id`), stuck-job watchdog, anomaly candidates | `AnomalyDetected` |
 | `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseAssigned`, `CaseStateChanged`, `CaseResolved`, `CaseSlaApproaching`, `CaseSlaBreached` |
 | `verification` | Reporting-period scheduling, verification jobs and results, staleness | `VerificationCompleted` |
-| `staff` | Directory of people to assign and notify, provisioned from access tokens ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | — (published query API `StaffDirectory`) |
+| `staff` | Directory of people to assign and notify, provisioned from access tokens, newer tokens winning ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | `StaffRolesRevoked` (and the query API `StaffDirectory`) |
 | `notification` | Email templates and delivery | — |
 | `audit` | Append-only configuration audit | — |
 | `shared.calendar` | Irish public holidays; organisation working calendar (SLAs); building occupancy calendar (analytics) ([ADR-0010](adr/0010-irish-working-day-calendar.md)) | — |

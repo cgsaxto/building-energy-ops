@@ -23,20 +23,33 @@ saying how. There are two problems:
 ## Decision
 - **Fixed user ids in the realm export.** Each demo user gets an explicit `id` (a UUID), so its `sub` claim
   is the same in Compose, in Testcontainers and after every re-import. The demo seed refers to these ids.
-- **A new `staff` module** (amending ADR-0003's module list) **with a `staff_member` table**: subject (PK), username, display name, email, realm roles
-  and `last_seen_at`. It is the platform's own directory of people it can assign and notify.
+- **A new `staff` module** (amending ADR-0003's module list) **with a `staff_member` table**: subject (PK),
+  username, display name, email, realm roles, `last_seen_at` and `token_issued_at`. It is the platform's own
+  directory of people it can assign and notify.
 - **Just-in-time provisioning.** After a token is validated, a request from a human user (one holding one of
   the platform's realm roles, ADR-0007) upserts their row from the token claims (`sub`, `preferred_username`,
-  `name`, `email`, realm roles). Machine clients hold none and are skipped. This happens once per access token
-  (its `jti`): a token's claims can't change, so later requests with the same token don't write, and the next
-  login refreshes the row straight away.
+  `name`, `email`, realm roles). Machine clients hold none and are skipped.
+- **Newer tokens win, enforced in the database.** The row keeps the `iat` of the token it was last refreshed
+  from. The upsert itself only updates when the incoming token was issued no earlier
+  (`ON CONFLICT … DO UPDATE … WHERE token_issued_at IS NULL OR token_issued_at <= EXCLUDED.token_issued_at`),
+  so a slow request carrying an older token can't bring back an old email address or a revoked role, even when
+  it races a newer one. Seeded rows (`token_issued_at` NULL) accept any token. Two concurrent first refreshes
+  of a new member can collide on the username index, which `ON CONFLICT (subject)` doesn't arbitrate; the loser
+  retries once and then takes the update path.
+- **Skipping a token already applied is only an optimisation.** core-api remembers, per member, the `jti` it
+  last refreshed from and doesn't write again for the same token, since a token's claims can't change. The
+  `iat` comparison above is the guarantee; the cache is per instance and may forget.
+- **Revoked roles.** When an accepted newer token no longer carries a role the row had, the `staff` module
+  publishes `StaffRolesRevoked`. For `FACILITY_MANAGER`, `buildings` then removes that member's building
+  assignments, unless the directory shows the role was granted back in the meantime. Assigning someone the
+  directory doesn't list as a facility manager is refused, and so is auto-assigning a case to them (Phase 4b).
 - **The demo seed** inserts the five demo users with their fixed ids, so the scenario works before anyone has
   logged in. In a real deployment, someone appears once they have logged in once, and that's also the point
   at which they can be assigned.
 - Published API `StaffDirectory`: look up a member by subject or username. `buildings` uses it to check that
   an assignee exists and is a `FACILITY_MANAGER`. `cases` and `notification` use it for names and emails.
-- **Leavers:** a member stays in the table, since history refers to them. Deactivating a user and handing
-  over their assignments is left to the energy manager (Phase 4 doesn't automate it).
+- **Leavers:** a member stays in the table, since history refers to them. A leaver who never logs in again
+  isn't seen by core-api (below); handing over their assignments is left to the energy manager.
 
 ## Consequences
 - Works offline, in Testcontainers and with any OIDC provider that issues these standard claims. No admin
@@ -45,6 +58,12 @@ saying how. There are two problems:
   acceptable onboarding step ("log in once, then the energy manager assigns you"), and it is documented.
 - Names and emails can be one token stale. If an address changes in the IdP, the old one is used until the
   user's next token (a few minutes with Keycloak's default lifetime, or their next login).
+- **A revocation is only seen at the member's next token.** Their *access* ends with the IdP's decision:
+  scoping reads the roles in the caller's own token, so a revoked facility manager loses access when their
+  current token expires. But the *directory* keeps listing them as a facility manager until they log in again.
+  If they never do (e.g. they left), they stay assigned, and new cases for their buildings would still be
+  assigned to them, until the energy manager removes the assignment. The Keycloak Admin API sync below would
+  close this gap.
 
 ## Alternatives considered
 - **Keycloak Admin API with a service account** (`view-users`): always current, and users needn't have logged

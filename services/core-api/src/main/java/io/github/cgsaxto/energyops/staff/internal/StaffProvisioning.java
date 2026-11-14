@@ -24,8 +24,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * Just-in-time provisioning (ADR-0022): a request from a human user, one whose token carries a platform realm
- * role, refreshes their staff row. Machine clients have none and are skipped. A failure is logged and never
- * fails the request: the directory is best effort, authorisation doesn't depend on it.
+ * role, refreshes their staff row. Machine clients have none and are skipped, as are tokens without
+ * {@code iat}, which orders refreshes. A failure is logged and never fails the request: the directory is best
+ * effort, authorisation doesn't depend on it.
  */
 @Configuration(proxyBeanMethods = false)
 class StaffProvisioning implements WebMvcConfigurer, HandlerInterceptor {
@@ -53,9 +54,9 @@ class StaffProvisioning implements WebMvcConfigurer, HandlerInterceptor {
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
 		if (SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken token) {
 			Jwt jwt = token.getToken();
-			fromToken(jwt).ifPresent(member -> {
+			fromToken(jwt).filter(member -> jwt.getIssuedAt() != null).ifPresent(member -> {
 				try {
-					staff.provision(member, tokenId(jwt), clock.instant());
+					staff.provision(member, tokenId(jwt), jwt.getIssuedAt(), clock.instant());
 				}
 				catch (RuntimeException e) {
 					log.warn("Couldn't refresh staff member {}", member.username(), e);
