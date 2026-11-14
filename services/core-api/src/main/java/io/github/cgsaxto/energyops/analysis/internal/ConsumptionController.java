@@ -9,12 +9,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import io.swagger.v3.oas.annotations.Operation;
 
 import io.github.cgsaxto.energyops.analysis.internal.ConsumptionSeries.Expected;
 import io.github.cgsaxto.energyops.analysis.internal.ConsumptionSeries.Granularity;
 import io.github.cgsaxto.energyops.analysis.internal.ConsumptionSeries.Point;
+import io.github.cgsaxto.energyops.buildings.BuildingAccess;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.BuildingInfo;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
@@ -34,8 +36,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /api/v1/buildings/{code}/consumption}: actual vs expected, for charts (UI-02). Energy managers see
- * hours and days; viewers only daily aggregates, since hourly data shows when a building is empty (threat model
- * T5). Facility managers get building-scoped access with assignments in Phase 4 (ADR-0007).
+ * every building, facility managers the buildings they are assigned to (ADR-0007), both by hour and by day.
+ * Viewers see every building but only daily aggregates, since hourly data shows when a building is empty (threat
+ * model T5).
  */
 @RestController
 class ConsumptionController {
@@ -44,7 +47,11 @@ class ConsumptionController {
 
 	static final int MAX_DAILY_DAYS = 366;
 
+	private static final Set<String> HOURLY_READERS = Set.of("ROLE_ENERGY_MANAGER", "ROLE_FACILITY_MANAGER");
+
 	private final BuildingDirectory buildings;
+
+	private final BuildingAccess access;
 
 	private final MeterDataQuery data;
 
@@ -52,8 +59,9 @@ class ConsumptionController {
 
 	private final OrganisationCalendar calendar = OrganisationCalendar.irish(); // as in the extracts (ExtractBuilder)
 
-	ConsumptionController(BuildingDirectory buildings, MeterDataQuery data, JdbcClient jdbc) {
+	ConsumptionController(BuildingDirectory buildings, BuildingAccess access, MeterDataQuery data, JdbcClient jdbc) {
 		this.buildings = buildings;
+		this.access = access;
 		this.data = data;
 		this.jdbc = jdbc;
 	}
@@ -63,7 +71,7 @@ class ConsumptionController {
 	}
 
 	@GetMapping("/api/v1/buildings/{code}/consumption")
-	@PreAuthorize("hasAnyRole('ENERGY_MANAGER', 'VIEWER')")
+	@PreAuthorize("hasAnyRole('ENERGY_MANAGER', 'FACILITY_MANAGER', 'VIEWER')")
 	@Operation(summary = "Actual vs expected consumption per hour or local day (from and to inclusive, Europe/Dublin)")
 	Consumption consumption(@PathVariable String code,
 			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -71,8 +79,8 @@ class ConsumptionController {
 			@RequestParam(defaultValue = "day") String granularity, Authentication caller) {
 		Granularity g = Granularity.parse(granularity);
 		if (g == Granularity.HOUR && caller.getAuthorities().stream()
-			.noneMatch(a -> "ROLE_ENERGY_MANAGER".equals(a.getAuthority()))) {
-			throw new AccessDeniedException("Hourly consumption is restricted to energy managers");
+			.noneMatch(a -> HOURLY_READERS.contains(a.getAuthority()))) {
+			throw new AccessDeniedException("Hourly consumption is restricted to energy and facility managers");
 		}
 		long days = ChronoUnit.DAYS.between(from, to) + 1;
 		int max = g == Granularity.HOUR ? MAX_HOURLY_DAYS : MAX_DAILY_DAYS;
@@ -80,7 +88,7 @@ class ConsumptionController {
 			throw new IllegalArgumentException("from..to must span 1 to " + max + " days for granularity "
 					+ g.name().toLowerCase(Locale.ROOT));
 		}
-		BuildingInfo building = buildings.building(code)
+		BuildingInfo building = buildings.building(code, access.scopeOf(caller))
 			.orElseThrow(() -> new NotFoundException("No building with code " + code));
 
 		Instant start = DublinTime.startOfDay(from);

@@ -27,3 +27,19 @@ INSERT INTO tariff (id, building_id, valid_from, day_rate_eur_kwh, night_rate_eu
     ('0192a000-0000-7000-8000-000000001002', '0192a000-0000-7000-8000-000000000002', DATE '2026-01-01', 0.25, 0.15, 0.25),
     ('0192a000-0000-7000-8000-000000001003', '0192a000-0000-7000-8000-000000000003', DATE '2026-01-01', 0.25, 0.15, 0.25)
 ON CONFLICT (building_id, valid_from) DO NOTHING;
+
+-- Demo staff with the fixed Keycloak ids of infra/compose/keycloak/realm-energyops.json (ADR-0022), so
+-- assignments exist before anyone logs in. Logging in refreshes these rows from the token.
+INSERT INTO staff_member (subject, username, display_name, email, roles) VALUES
+    ('0192a000-0000-7000-8000-000000020001', 'energy.manager', 'Ciarán Demo', 'energy.manager@brightwater.example', '{ENERGY_MANAGER}'),
+    ('0192a000-0000-7000-8000-000000020002', 'fm.dublin', 'Seán Demo', 'fm.dublin@brightwater.example', '{FACILITY_MANAGER}'),
+    ('0192a000-0000-7000-8000-000000020003', 'fm.cork', 'Aoife Demo', 'fm.cork@brightwater.example', '{FACILITY_MANAGER}'),
+    ('0192a000-0000-7000-8000-000000020004', 'fm.galway', 'Niamh Demo', 'fm.galway@brightwater.example', '{FACILITY_MANAGER}'),
+    ('0192a000-0000-7000-8000-000000020005', 'viewer', 'Finance Demo', 'viewer@brightwater.example', '{VIEWER}')
+ON CONFLICT (subject) DO NOTHING;
+
+INSERT INTO building_assignment (building_id, subject) VALUES
+    ('0192a000-0000-7000-8000-000000000001', '0192a000-0000-7000-8000-000000020002'),
+    ('0192a000-0000-7000-8000-000000000002', '0192a000-0000-7000-8000-000000020003'),
+    ('0192a000-0000-7000-8000-000000000003', '0192a000-0000-7000-8000-000000020004')
+ON CONFLICT (building_id, subject) DO NOTHING;

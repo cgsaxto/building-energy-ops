@@ -117,13 +117,14 @@ class ConsumptionIT extends IntegrationTestSupport {
 	}
 
 	@Test
-	void hourlyDataIsForEnergyManagersAndViewersOnlySeeDays() {
+	void hourlyDataIsForManagersOfTheBuildingAndViewersOnlySeeDays() {
 		String path = "/api/v1/buildings/CRK-01/consumption?from=2026-10-01&to=2026-10-07";
 		assertThat(get(path, userToken("energy.manager")).statusCode()).isEqualTo(200);
 		assertThat(get(path + "&granularity=hour", userToken("energy.manager")).statusCode()).isEqualTo(200);
+		assertThat(get(path + "&granularity=hour", userToken("fm.cork")).statusCode()).isEqualTo(200);
+		assertThat(get(path, userToken("fm.dublin")).statusCode()).isEqualTo(403); // not their building
 		assertThat(get(path, userToken("viewer")).statusCode()).isEqualTo(200);
 		assertThat(get(path + "&granularity=hour", userToken("viewer")).statusCode()).isEqualTo(403); // T5
-		assertThat(get(path, userToken("fm.cork")).statusCode()).isEqualTo(403); // until assignments (Phase 4)
 		assertThat(get(path, ingestionToken("readings:write")).statusCode()).isEqualTo(403);
 		assertThat(get(path, null).statusCode()).isEqualTo(401);
 	}

@@ -38,6 +38,7 @@ flowchart LR
     verification -. VerificationCompleted .-> cases
     cases --> notification
     ingestion & analysis & verification --> buildings
+    buildings & cases & notification --> staff
     subgraph shared
         calendar
         time
@@ -46,11 +47,12 @@ flowchart LR
 
 | Module | Owns | Publishes |
 |---|---|---|
-| `buildings` | Buildings, meters (MPRN), tariffs, assignments, non-working days, planned activities | `BuildingConfigChanged` |
+| `buildings` | Buildings, meters (MPRN), tariffs, assignments, non-working days, planned activities; building scope of a caller ([ADR-0007](adr/0007-keycloak-rbac-building-scoping.md)) | `BuildingConfigChanged` |
 | `ingestion` | Import batches and worker, revisioned readings and effective-reading rule, weather observations, file parsing (HDF / generic), **data-quality checks per meter × 30 min** | `ReadingsImported`, `ReadingsRevised`, `DataQualityIssueFound`, `ImportFailed` |
 | `analysis` | Analysis jobs, S3 extracts (hourly + quality columns), result application (once per `job_id`), stuck-job watchdog, anomaly candidates | `AnomalyDetected` |
 | `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseAssigned`, `CaseStateChanged`, `CaseResolved`, `CaseSlaApproaching`, `CaseSlaBreached` |
 | `verification` | Reporting-period scheduling, verification jobs and results, staleness | `VerificationCompleted` |
+| `staff` | Directory of people to assign and notify, provisioned from access tokens ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | — (published query API `StaffDirectory`) |
 | `notification` | Email templates and delivery | — |
 | `audit` | Append-only configuration audit | — |
 | `shared.calendar` | Irish public holidays; organisation working calendar (SLAs); building occupancy calendar (analytics) ([ADR-0010](adr/0010-irish-working-day-calendar.md)) | — |

@@ -22,7 +22,7 @@ class ModularityTests {
 	void allPlannedModulesExist() {
 		assertThat(modules.stream().map(module -> module.getIdentifier().toString()))
 			.containsExactlyInAnyOrder("analysis", "audit", "buildings", "cases", "ingestion", "notification",
-					"platform", "shared", "verification");
+					"platform", "shared", "staff", "verification");
 	}
 
 	@Test

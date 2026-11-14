@@ -5,23 +5,35 @@ import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.github.cgsaxto.energyops.buildings.BuildingAccess;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
+import io.github.cgsaxto.energyops.buildings.BuildingScope;
 import io.github.cgsaxto.energyops.buildings.MeterDirectory;
 import io.github.cgsaxto.energyops.buildings.Mprn;
 import io.github.cgsaxto.energyops.shared.error.ConflictException;
 import io.github.cgsaxto.energyops.shared.error.NotFoundException;
+import io.github.cgsaxto.energyops.staff.StaffDirectory;
+import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)
-class BuildingService implements MeterDirectory, BuildingDirectory {
+class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAccess {
+
+	static final String FACILITY_MANAGER = "FACILITY_MANAGER";
+
+	private static final Set<String> SEE_ALL = Set.of("ROLE_ENERGY_MANAGER", "ROLE_VIEWER", "ROLE_ADMIN");
 
 	private final BuildingRepository buildings;
 
@@ -29,10 +41,27 @@ class BuildingService implements MeterDirectory, BuildingDirectory {
 
 	private final JdbcClient jdbc;
 
-	BuildingService(BuildingRepository buildings, MeterRepository meters, JdbcClient jdbc) {
+	private final StaffDirectory staff;
+
+	BuildingService(BuildingRepository buildings, MeterRepository meters, JdbcClient jdbc, StaffDirectory staff) {
 		this.buildings = buildings;
 		this.meters = meters;
 		this.jdbc = jdbc;
+		this.staff = staff;
+	}
+
+	@Override
+	public BuildingScope scopeOf(Authentication caller) {
+		Set<String> authorities = caller.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+			.collect(Collectors.toSet());
+		if (authorities.stream().anyMatch(SEE_ALL::contains)) {
+			return BuildingScope.ALL;
+		}
+		if (authorities.contains("ROLE_" + FACILITY_MANAGER)) {
+			return BuildingScope.only(jdbc.sql("SELECT building_id FROM building_assignment WHERE subject = ?")
+				.param(caller.getName()).query(UUID.class).list());
+		}
+		return BuildingScope.NONE;
 	}
 
 	@Override
@@ -53,8 +82,15 @@ class BuildingService implements MeterDirectory, BuildingDirectory {
 	}
 
 	@Override
-	public java.util.Optional<BuildingInfo> building(String code) {
-		return buildings.findByCode(code).map(this::info);
+	public java.util.Optional<BuildingInfo> building(String code, BuildingScope scope) {
+		return buildings.findByCode(code).map(b -> info(inScope(b, scope)));
+	}
+
+	private static Building inScope(Building building, BuildingScope scope) {
+		if (!scope.includes(building.id())) {
+			throw new AccessDeniedException("Not assigned to building " + building.code());
+		}
+		return building;
 	}
 
 	private BuildingInfo info(Building b) {
@@ -62,17 +98,63 @@ class BuildingService implements MeterDirectory, BuildingDirectory {
 				meters.findByBuildingIdOrderByMprn(b.id()).stream().map(Meter::id).toList());
 	}
 
-	List<BuildingView> list() {
-		List<Building> all = buildings.findAllByOrderByCode();
-		Map<UUID, List<Meter>> metersByBuilding = meters.findByBuildingIdIn(all.stream().map(Building::id).toList())
-			.stream().collect(Collectors.groupingBy(Meter::buildingId));
-		return all.stream().map(b -> view(b, metersByBuilding.getOrDefault(b.id(), List.of()))).toList();
+	List<BuildingView> list(BuildingScope scope) {
+		List<Building> visible = buildings.findAllByOrderByCode().stream().filter(b -> scope.includes(b.id())).toList();
+		List<UUID> ids = visible.stream().map(Building::id).toList();
+		Map<UUID, List<Meter>> metersByBuilding = meters.findByBuildingIdIn(ids).stream()
+			.collect(Collectors.groupingBy(Meter::buildingId));
+		Map<UUID, List<String>> managers = facilityManagers(ids);
+		return visible.stream().map(b -> view(b, metersByBuilding.getOrDefault(b.id(), List.of()),
+				managers.getOrDefault(b.id(), List.of()))).toList();
 	}
 
-	BuildingView get(String code) {
-		Building building = buildings.findByCode(code)
-			.orElseThrow(() -> new NotFoundException("No building with code " + code));
-		return view(building, meters.findByBuildingIdOrderByMprn(building.id()));
+	BuildingView get(String code, BuildingScope scope) {
+		Building building = inScope(find(code), scope);
+		return view(building, meters.findByBuildingIdOrderByMprn(building.id()),
+				facilityManagers(List.of(building.id())).getOrDefault(building.id(), List.of()));
+	}
+
+	/** BLD-04. Idempotent. The assignee must be a known facility manager (ADR-0022: logged in once, or seeded). */
+	@Transactional
+	void assign(String code, String username) {
+		Building building = find(code);
+		StaffMember member = staff.byUsername(username).orElseThrow(() -> new NotFoundException(
+				"No staff member " + username + "; people appear once they have logged in"));
+		if (!member.hasRole(FACILITY_MANAGER)) {
+			throw new IllegalArgumentException(username + " is not a facility manager");
+		}
+		jdbc.sql("INSERT INTO building_assignment (building_id, subject) VALUES (?, ?) ON CONFLICT DO NOTHING")
+			.params(building.id(), member.subject()).update();
+	}
+
+	/** Idempotent. */
+	@Transactional
+	void unassign(String code, String username) {
+		Building building = find(code);
+		staff.byUsername(username).ifPresent(member -> jdbc
+			.sql("DELETE FROM building_assignment WHERE building_id = ? AND subject = ?")
+			.params(building.id(), member.subject()).update());
+	}
+
+	private Building find(String code) {
+		return buildings.findByCode(code).orElseThrow(() -> new NotFoundException("No building with code " + code));
+	}
+
+	/** Usernames of the facility managers assigned to each building. */
+	private Map<UUID, List<String>> facilityManagers(List<UUID> buildingIds) {
+		if (buildingIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, List<String>> byBuilding = new java.util.HashMap<>();
+		jdbc.sql("""
+				SELECT a.building_id, s.username FROM building_assignment a JOIN staff_member s ON s.subject = a.subject
+				WHERE a.building_id = ANY (?) ORDER BY s.username
+				""").param(buildingIds.toArray(UUID[]::new))
+			.query(rs -> {
+				byBuilding.computeIfAbsent(rs.getObject("building_id", UUID.class), id -> new java.util.ArrayList<>())
+					.add(rs.getString("username"));
+			});
+		return byBuilding;
 	}
 
 	@Transactional
@@ -87,29 +169,31 @@ class BuildingService implements MeterDirectory, BuildingDirectory {
 			throw new NotFoundException("No weather station " + stationId);
 		}
 		Building building = buildings.save(new Building(code, name, eircode, floorAreaM2, latitude, longitude, stationId));
-		return view(building, List.of());
+		return view(building, List.of(), List.of());
 	}
 
 	@Transactional
 	BuildingView addMeter(String buildingCode, Mprn mprn, String serialNumber) {
-		Building building = buildings.findByCode(buildingCode)
-			.orElseThrow(() -> new NotFoundException("No building with code " + buildingCode));
+		Building building = find(buildingCode);
 		if (meters.existsByMprn(mprn.value())) {
 			throw new ConflictException("MPRN " + mprn + " is already registered");
 		}
 		meters.save(new Meter(building.id(), mprn, serialNumber));
-		return view(building, meters.findByBuildingIdOrderByMprn(building.id()));
+		return view(building, meters.findByBuildingIdOrderByMprn(building.id()),
+				facilityManagers(List.of(building.id())).getOrDefault(building.id(), List.of()));
 	}
 
-	private static BuildingView view(Building b, List<Meter> meters) {
+	private static BuildingView view(Building b, List<Meter> meters, List<String> facilityManagers) {
 		return new BuildingView(b.code(), b.name(), b.eircode(), b.floorAreaM2(), b.latitude(), b.longitude(),
 				b.stationId(), b.openingTime(), b.closingTime(),
-				meters.stream().map(m -> new BuildingView.MeterView(m.mprn().value(), m.serialNumber())).toList());
+				meters.stream().map(m -> new BuildingView.MeterView(m.mprn().value(), m.serialNumber())).toList(),
+				facilityManagers);
 	}
 
+	/** @param facilityManagers usernames of the assigned facility managers (BLD-04) */
 	record BuildingView(String code, String name, String eircode, BigDecimal floorAreaM2, BigDecimal latitude,
 			BigDecimal longitude, String stationId, LocalTime openingTime, LocalTime closingTime,
-			List<MeterView> meters) {
+			List<MeterView> meters, List<String> facilityManagers) {
 
 		record MeterView(String mprn, String serialNumber) {
 		}

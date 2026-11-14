@@ -548,6 +548,7 @@
   ],
   "users": [
     {
+      "id": "0192a000-0000-7000-8000-000000020001",
       "username": "energy.manager",
       "enabled": true,
       "emailVerified": true,
@@ -566,6 +567,7 @@
       ]
     },
     {
+      "id": "0192a000-0000-7000-8000-000000020002",
       "username": "fm.dublin",
       "enabled": true,
       "emailVerified": true,
@@ -584,6 +586,7 @@
       ]
     },
     {
+      "id": "0192a000-0000-7000-8000-000000020003",
       "username": "fm.cork",
       "enabled": true,
       "emailVerified": true,
@@ -602,6 +605,7 @@
       ]
     },
     {
+      "id": "0192a000-0000-7000-8000-000000020004",
       "username": "fm.galway",
       "enabled": true,
       "emailVerified": true,
@@ -620,6 +624,7 @@
       ]
     },
     {
+      "id": "0192a000-0000-7000-8000-000000020005",
       "username": "viewer",
       "enabled": true,
       "emailVerified": true,

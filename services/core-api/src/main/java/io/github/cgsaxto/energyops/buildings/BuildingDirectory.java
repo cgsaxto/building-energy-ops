@@ -8,9 +8,15 @@ import java.util.UUID;
 /** Published API of the buildings module: what analysis needs to know about a building. */
 public interface BuildingDirectory {
 
+	/** For system processes (imports, analysis) acting on no one's behalf: not scoped. */
 	Optional<BuildingInfo> building(UUID buildingId);
 
-	Optional<BuildingInfo> building(String code);
+	/**
+	 * For requests: empty if there is no such building.
+	 *
+	 * @throws org.springframework.security.access.AccessDeniedException if it is outside the caller's scope
+	 */
+	Optional<BuildingInfo> building(String code, BuildingScope scope);
 
 	/**
 	 * @param openingTime start of operating hours on working days (Europe/Dublin)

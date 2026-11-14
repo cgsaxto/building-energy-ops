@@ -9,7 +9,7 @@ import io.github.cgsaxto.energyops.IntegrationTestSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Building and meter configuration (BLD-01, BLD-02) with role checks and Problem Details. */
+/** Building and meter configuration (BLD-01, BLD-02) with role checks and Problem Details; scoping: BuildingAccessIT. */
 class BuildingsIT extends IntegrationTestSupport {
 
 	@Test
@@ -22,12 +22,14 @@ class BuildingsIT extends IntegrationTestSupport {
 		JsonNode cork = buildings.valueStream().filter(b -> b.get("code").asString().equals("CRK-01")).findFirst().orElseThrow();
 		assertThat(cork.get("stationId").asString()).isEqualTo("cork-airport");
 		assertThat(cork.get("meters").valueStream().map(m -> m.get("mprn").asString())).containsExactly("10000000201");
+		assertThat(cork.get("facilityManagers").valueStream().map(JsonNode::asString)).containsExactly("fm.cork");
 	}
 
 	@Test
-	void viewerMayReadButFacilityManagerMayNotYet() {
+	void viewerReadsEveryBuildingAndAFacilityManagerOnlyTheirOwn() {
 		assertThat(get("/api/v1/buildings/CRK-01", userToken("viewer")).statusCode()).isEqualTo(200);
-		assertThat(get("/api/v1/buildings/CRK-01", userToken("fm.cork")).statusCode()).isEqualTo(403);
+		assertThat(get("/api/v1/buildings/CRK-01", userToken("fm.cork")).statusCode()).isEqualTo(200);
+		assertThat(get("/api/v1/buildings/DUB-01", userToken("fm.cork")).statusCode()).isEqualTo(403);
 	}
 
 	@Test
