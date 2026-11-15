@@ -7,6 +7,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,7 +23,6 @@ import io.github.cgsaxto.energyops.cases.domain.CaseType;
 import io.github.cgsaxto.energyops.cases.domain.DismissReason;
 import io.github.cgsaxto.energyops.cases.domain.RootCause;
 import io.github.cgsaxto.energyops.cases.domain.Severity;
-import io.github.cgsaxto.energyops.shared.error.ConflictException;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -76,6 +78,79 @@ class CaseRepository {
 		return jdbc.sql("SELECT * FROM anomaly_case WHERE id = ?").param(id).query(CaseRepository::row).optional();
 	}
 
+	Optional<AnomalyCase> findByReference(String reference) {
+		return jdbc.sql("SELECT * FROM anomaly_case WHERE reference = ?").param(reference)
+			.query(CaseRepository::row).optional();
+	}
+
+	/** Filters are optional; {@code after} is the last row of the previous page, newest first. */
+	List<AnomalyCase> page(Collection<UUID> buildingIds, Collection<String> states, String assignee, Instant afterOpenedAt,
+			UUID afterId, int limit) {
+		StringBuilder sql = new StringBuilder("SELECT * FROM anomaly_case WHERE true");
+		List<Object> params = new ArrayList<>();
+		if (buildingIds != null) {
+			sql.append(" AND building_id = ANY (?)");
+			params.add(buildingIds.toArray(UUID[]::new));
+		}
+		if (!states.isEmpty()) {
+			sql.append(" AND state = ANY (?)");
+			params.add(states.toArray(String[]::new));
+		}
+		if (assignee != null) {
+			sql.append(" AND assignee_subject = ?");
+			params.add(assignee);
+		}
+		if (afterOpenedAt != null) {
+			sql.append(" AND (opened_at, id) < (?, ?)");
+			params.add(utc(afterOpenedAt));
+			params.add(afterId);
+		}
+		sql.append(" ORDER BY opened_at DESC, id DESC LIMIT ?");
+		params.add(limit);
+		return jdbc.sql(sql.toString()).params(params).query(CaseRepository::row).list();
+	}
+
+	record OccurrenceRow(String source, UUID sourceId, LocalDate firstDay, LocalDate lastDay, BigDecimal excessKwh,
+			BigDecimal estCostEur, String findingType, Instant detectedAt) {
+	}
+
+	List<OccurrenceRow> occurrences(UUID caseId) {
+		return jdbc.sql("SELECT * FROM case_occurrence WHERE case_id = ? ORDER BY detected_at, first_day")
+			.param(caseId)
+			.query((rs, n) -> new OccurrenceRow(rs.getString("source"), rs.getObject("source_id", UUID.class),
+					rs.getObject("first_day", LocalDate.class), rs.getObject("last_day", LocalDate.class),
+					rs.getBigDecimal("excess_kwh"), rs.getBigDecimal("est_cost_eur"), rs.getString("finding_type"),
+					instant(rs, "detected_at")))
+			.list();
+	}
+
+	record EventRow(String kind, String from, String to, String actor, String details, Instant at) {
+	}
+
+	List<EventRow> history(UUID caseId) {
+		return jdbc.sql("SELECT * FROM case_event WHERE case_id = ? ORDER BY seq").param(caseId)
+			.query((rs, n) -> new EventRow(rs.getString("kind"), rs.getString("from_state"), rs.getString("to_state"),
+					rs.getString("actor_subject"), rs.getString("details"), instant(rs, "at")))
+			.list();
+	}
+
+	record CommentRow(UUID id, String author, String body, Instant at) {
+	}
+
+	List<CommentRow> comments(UUID caseId) {
+		return jdbc.sql("SELECT * FROM case_comment WHERE case_id = ? ORDER BY seq").param(caseId)
+			.query((rs, n) -> new CommentRow(rs.getObject("id", UUID.class), rs.getString("author_subject"),
+					rs.getString("body"), instant(rs, "at")))
+			.list();
+	}
+
+	CommentRow addComment(UUID caseId, String author, String body, Instant at) {
+		UUID id = Uuids.v7();
+		jdbc.sql("INSERT INTO case_comment (id, case_id, author_subject, body, at) VALUES (?, ?, ?, ?, ?)")
+			.params(id, caseId, author, body, utc(at)).update();
+		return new CommentRow(id, author, body, at);
+	}
+
 	/** The next EN-<year>-<nnnn> for a case opened in that Europe/Dublin year. */
 	String nextReference(int year) {
 		int number = jdbc.sql("""
@@ -105,7 +180,7 @@ class CaseRepository {
 	/**
 	 * Writes the case if nobody else changed it since it was read (optimistic locking).
 	 *
-	 * @throws ConflictException if the stored version moved on
+	 * @throws StaleCaseException if the stored version moved on
 	 */
 	void update(AnomalyCase anomalyCase) {
 		Snapshot s = anomalyCase.snapshot();
@@ -121,7 +196,7 @@ class CaseRepository {
 					s.version())
 			.update();
 		if (rows == 0) {
-			throw new ConflictException("Case " + s.reference() + " was changed by someone else");
+			throw new StaleCaseException("Case " + s.reference() + " was changed by someone else; reload it");
 		}
 	}
 

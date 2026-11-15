@@ -10,6 +10,8 @@ public interface MeterDirectory {
 	/** Known meters among the given MPRNs; unknown ones are simply absent from the result. */
 	Map<Mprn, MeterRef> findByMprns(Collection<Mprn> mprns);
 
+	java.util.Optional<MeterRef> byId(UUID meterId);
+
 	record MeterRef(UUID meterId, UUID buildingId, String buildingCode, Mprn mprn) {
 	}
 }

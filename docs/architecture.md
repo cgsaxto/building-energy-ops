@@ -129,7 +129,13 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
   Expected values come from `expected_consumption`, the newest applied analysis per building-hour; they are
   null where no analysis covered the hour (detection evaluates non-working days only). Days carry no band:
   hourly residuals are autocorrelated, so no valid daily interval follows from the hourly ones. Hourly data is
-  for energy managers; viewers get days (threat model T5); facility managers follow with assignments in Phase 4.
+  for energy and facility managers (their own buildings); viewers get days (threat model T5).
+- Cases: `GET /api/v1/cases?state&building&mine&cursor&limit` (newest first, keyset cursor) and
+  `GET /api/v1/cases/{reference}` (occurrences, history, comments, daily actual vs expected a week either side;
+  verification results join in Phase 5). Lifecycle actions are `POST /api/v1/cases/{reference}/{acknowledge |
+  resolve | dismiss | assign | close | close-unverified}` with `If-Match: "<version>"` from the case's `ETag`:
+  missing → 428, stale → 412, illegal transition → 409, wrong person → 403, invalid input → 400. Comments
+  (`POST …/comments`) don't change the case and need no `If-Match`. Every read and action is building-scoped.
 
 ## 6. Deployment
 

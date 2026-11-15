@@ -77,6 +77,12 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 	}
 
 	@Override
+	public java.util.Optional<MeterRef> byId(UUID meterId) {
+		return meters.findById(meterId).map(m -> new MeterRef(m.id(), m.buildingId(),
+				buildings.findById(m.buildingId()).map(Building::code).orElseThrow(), m.mprn()));
+	}
+
+	@Override
 	public java.util.Optional<BuildingInfo> building(UUID buildingId) {
 		return buildings.findById(buildingId).map(this::info);
 	}

@@ -177,10 +177,10 @@ erDiagram
     }
     CASE_COMMENT {
         uuid id PK
+        bigint seq "order"
         uuid case_id FK
-        text author_subject
-        text body
-        text attachment_s3_key
+        text author_subject FK
+        text body "append-only"
         timestamptz at
     }
     VERIFICATION {
