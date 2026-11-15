@@ -15,7 +15,8 @@ erDiagram
     WEATHER_STATION ||--o{ WEATHER_OBSERVATION : records
     BUILDING ||--o{ ANALYSIS_JOB : analysed
     ANALYSIS_JOB ||--o{ ANOMALY_CANDIDATE : finds
-    ANOMALY_CASE ||--o{ ANOMALY_CANDIDATE : "occurrences"
+    ANOMALY_CASE ||--o{ CASE_OCCURRENCE : "occurrences"
+    CASE_OCCURRENCE }o--|| ANOMALY_CANDIDATE : "from (or a data-quality finding)"
     BUILDING ||--o{ ANOMALY_CASE : has
     ANOMALY_CASE ||--o{ CASE_EVENT : history
     ANOMALY_CASE ||--o{ CASE_COMMENT : discussion
@@ -133,7 +134,17 @@ erDiagram
         numeric excess_kwh
         numeric est_cost_eur
         real score
+    }
+    CASE_OCCURRENCE {
+        uuid id PK
         uuid case_id FK
+        text source "ANOMALY_CANDIDATE|DATA_QUALITY_FINDING"
+        uuid source_id "unique with source"
+        date first_day
+        date last_day
+        numeric excess_kwh
+        numeric est_cost_eur
+        text finding_type
     }
     ANOMALY_CASE {
         uuid id PK
@@ -156,6 +167,7 @@ erDiagram
     }
     CASE_EVENT {
         uuid id PK
+        bigint seq "history order"
         uuid case_id FK
         text from_state
         text to_state

@@ -86,6 +86,38 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 		return buildings.findByCode(code).map(b -> info(inScope(b, scope)));
 	}
 
+	@Override
+	public java.util.Optional<Tariff> tariffOn(UUID buildingId, java.time.LocalDate day) {
+		return jdbc.sql("""
+				SELECT day_rate_eur_kwh, night_rate_eur_kwh, emission_factor_kg_kwh FROM tariff
+				WHERE building_id = ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)
+				ORDER BY valid_from DESC LIMIT 1
+				""").params(buildingId, day, day)
+			.query((rs, n) -> new Tariff(rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getBigDecimal(3))).optional();
+	}
+
+	@Override
+	public List<String> facilityManagers(UUID buildingId) {
+		return assignedSubjects(List.of(buildingId)).getOrDefault(buildingId, List.of()).stream()
+			.filter(subject -> staff.bySubject(subject).map(m -> m.hasRole(FACILITY_MANAGER)).orElse(false))
+			.toList();
+	}
+
+	/** building_assignment is this module's table; names come from the staff module's API, not its table. */
+	private Map<UUID, List<String>> assignedSubjects(List<UUID> buildingIds) {
+		if (buildingIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, List<String>> byBuilding = new java.util.HashMap<>();
+		jdbc.sql("SELECT building_id, subject FROM building_assignment WHERE building_id = ANY (?) ORDER BY subject")
+			.param(buildingIds.toArray(UUID[]::new))
+			.query(rs -> {
+				byBuilding.computeIfAbsent(rs.getObject("building_id", UUID.class), id -> new java.util.ArrayList<>())
+					.add(rs.getString("subject"));
+			});
+		return byBuilding;
+	}
+
 	private static Building inScope(Building building, BuildingScope scope) {
 		if (!scope.includes(building.id())) {
 			throw new AccessDeniedException("Not assigned to building " + building.code());
@@ -142,19 +174,10 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 
 	/** Usernames of the facility managers assigned to each building. */
 	private Map<UUID, List<String>> facilityManagers(List<UUID> buildingIds) {
-		if (buildingIds.isEmpty()) {
-			return Map.of();
-		}
-		Map<UUID, List<String>> byBuilding = new java.util.HashMap<>();
-		jdbc.sql("""
-				SELECT a.building_id, s.username FROM building_assignment a JOIN staff_member s ON s.subject = a.subject
-				WHERE a.building_id = ANY (?) ORDER BY s.username
-				""").param(buildingIds.toArray(UUID[]::new))
-			.query(rs -> {
-				byBuilding.computeIfAbsent(rs.getObject("building_id", UUID.class), id -> new java.util.ArrayList<>())
-					.add(rs.getString("username"));
-			});
-		return byBuilding;
+		Map<UUID, List<String>> usernames = new java.util.HashMap<>();
+		assignedSubjects(buildingIds).forEach((building, subjects) -> usernames.put(building, subjects.stream()
+			.map(subject -> staff.bySubject(subject).map(StaffMember::username).orElse(subject)).sorted().toList()));
+		return usernames;
 	}
 
 	@Transactional

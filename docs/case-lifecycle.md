@@ -46,6 +46,23 @@ problem recurs → reopened. They have no savings estimate.
 The state machine is a plain domain class (enum + transition table + guards) with no framework,
 unit-tested exhaustively ([ADR-0003](adr/0003-modular-monolith-spring-modulith.md)).
 
+## Opening cases
+
+How detections become cases (Phase 4b). Values marked *configurable* live under `energyops.cases.*`.
+
+| Rule | Detail |
+|---|---|
+| Sources | `AnomalyDetected` (analysis) and `DataQualityIssueFound` (ingestion). Each becomes an **occurrence** of a case, stored in the cases module's own `case_occurrence` table. |
+| One open case per subject and type (CASE-01) | If the subject (building, or meter for `DATA_QUALITY`) has an open case of that type, the detection is added to it as an occurrence; otherwise a new case is opened. A closed or dismissed case is never reused. |
+| Severity (CASE-04) | The candidate's excess kWh × the building's **day rate** on the candidate's first day, counted as one week's cost: a candidate covers one run of non-working days, at most a long weekend. Without a tariff, the *configurable* fallback rate (€0.25/kWh) is used. Low < €20 ≤ Medium < €75 ≤ High (*configurable*). The demo's 335 kWh weekend is €84 → High. |
+| Data-quality severity | Findings carry no cost; their cases are **Medium** (*configurable*). |
+| Occurrences | Raise the case's severity if they are more severe, never lower it. SLA due dates stay those set at opening. |
+| Auto-assignment (CASE-02) | Consumption anomalies → the building's facility manager, data quality → the energy manager, **if there is exactly one** who still holds the role in the staff directory ([ADR-0022](adr/0022-staff-directory-from-tokens.md)). With none or several, the case stays `OPEN` for the energy manager to assign. |
+| Reference | `EN-<year>-<nnnn>`, numbered per Europe/Dublin calendar year of opening. |
+| Opening time | The time the case is opened, which drives the SLA dates. In the demo replay this is the real current time, not the simulated delivery date. |
+| Idempotency and concurrency | A detection already recorded as an occurrence is skipped, so an event delivered again changes nothing. Detections for one subject are serialised by a transaction-scoped advisory lock; the partial unique index on open cases is the backstop. |
+| History (AUD-01) | `OPENED`, then `ASSIGN` if auto-assigned, then `OCCURRENCE_ADDED` per later detection, in `case_event`, which is append-only and ordered by an identity column. |
+
 ## Root-cause taxonomy
 
 | Code | Example |

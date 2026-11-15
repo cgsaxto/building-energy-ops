@@ -82,7 +82,8 @@ class AnalysisResultService {
 
 	Outcome apply(Completion completion) {
 		Optional<Map<String, Object>> job = jdbc.sql("""
-				SELECT id, building_id, status, extract_sha256, evaluation_from, evaluation_to FROM analysis_job WHERE id = ?
+				SELECT id, building_id, status, extract_sha256, evaluation_from, evaluation_to, triggered_by_batch
+				 FROM analysis_job WHERE id = ?
 				""").param(completion.jobId()).query().listOfRows().stream().findFirst();
 		if (job.isEmpty()) {
 			log.warn("Completion for unknown job {}; dropped", completion.jobId());
@@ -122,10 +123,12 @@ class AnalysisResultService {
 		List<Expected> expected = expectedHours(result, ((Date) job.get().get("evaluation_from")).toLocalDate(),
 				((Date) job.get().get("evaluation_to")).toLocalDate());
 		UUID buildingId = (UUID) job.get().get("building_id");
-		return tx.execute(status -> applyOnce(completion, buildingId, result, expected));
+		UUID batchId = (UUID) job.get().get("triggered_by_batch");
+		return tx.execute(status -> applyOnce(completion, buildingId, batchId, result, expected));
 	}
 
-	private Outcome applyOnce(Completion completion, UUID buildingId, JsonNode result, List<Expected> expected) {
+	private Outcome applyOnce(Completion completion, UUID buildingId, UUID batchId, JsonNode result,
+			List<Expected> expected) {
 		boolean first = jdbc.sql("""
 				INSERT INTO applied_job_result (job_id) VALUES (?) ON CONFLICT DO NOTHING RETURNING job_id
 				""").param(completion.jobId()).query(UUID.class).optional().isPresent();
@@ -142,7 +145,7 @@ class AnalysisResultService {
 					result.get("low_confidence").asBoolean(), completion.jobId())
 			.update();
 		for (JsonNode candidate : result.get("candidates")) {
-			storeCandidate(completion.jobId(), buildingId, candidate);
+			storeCandidate(completion.jobId(), buildingId, batchId, candidate);
 		}
 		storeExpected(completion.jobId(), buildingId, result.get("low_confidence").asBoolean(), expected);
 		return Outcome.APPLIED;
@@ -184,7 +187,7 @@ class AnalysisResultService {
 		}
 	}
 
-	private void storeCandidate(UUID jobId, UUID buildingId, JsonNode c) {
+	private void storeCandidate(UUID jobId, UUID buildingId, UUID batchId, JsonNode c) {
 		LocalDate first = LocalDate.parse(c.get("first_day").asString());
 		LocalDate last = LocalDate.parse(c.get("last_day").asString());
 		BigDecimal actual = c.get("actual_kwh").decimalValue();
@@ -204,7 +207,7 @@ class AnalysisResultService {
 			.query().singleRow();
 		if (Boolean.TRUE.equals(row.get("inserted"))) {
 			events.publishEvent(new AnomalyDetected((UUID) row.get("id"), jobId, buildingId, c.get("type").asString(),
-					first, last, actual, expected, excess, score));
+					first, last, actual, expected, excess, score, batchId));
 		}
 	}
 

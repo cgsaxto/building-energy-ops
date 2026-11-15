@@ -1,5 +1,7 @@
 package io.github.cgsaxto.energyops.buildings;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +19,18 @@ public interface BuildingDirectory {
 	 * @throws org.springframework.security.access.AccessDeniedException if it is outside the caller's scope
 	 */
 	Optional<BuildingInfo> building(String code, BuildingScope scope);
+
+	/** The tariff valid on the day (BLD-03), if one is configured. */
+	Optional<Tariff> tariffOn(UUID buildingId, LocalDate day);
+
+	/**
+	 * Subjects of the building's facility managers who still hold the role in the staff directory (ADR-0022), so
+	 * a revoked one isn't picked even before their assignment is removed.
+	 */
+	List<String> facilityManagers(UUID buildingId);
+
+	record Tariff(BigDecimal dayRateEurPerKwh, BigDecimal nightRateEurPerKwh, BigDecimal emissionFactorKgPerKwh) {
+	}
 
 	/**
 	 * @param openingTime start of operating hours on working days (Europe/Dublin)

@@ -51,7 +51,7 @@ flowchart LR
 | `buildings` | Buildings, meters (MPRN), tariffs, assignments, non-working days, planned activities; building scope of a caller ([ADR-0007](adr/0007-keycloak-rbac-building-scoping.md)) | `BuildingConfigChanged` |
 | `ingestion` | Import batches and worker, revisioned readings and effective-reading rule, weather observations, file parsing (HDF / generic), **data-quality checks per meter × 30 min** | `ReadingsImported`, `ReadingsRevised`, `DataQualityIssueFound`, `ImportFailed` |
 | `analysis` | Analysis jobs, S3 extracts (hourly + quality columns), result application (once per `job_id`), stuck-job watchdog, anomaly candidates | `AnomalyDetected` |
-| `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseAssigned`, `CaseStateChanged`, `CaseResolved`, `CaseSlaApproaching`, `CaseSlaBreached` |
+| `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseOccurrenceAdded` (4b); `CaseAssigned`, `CaseStateChanged`, `CaseResolved` (4c); `CaseSlaApproaching`, `CaseSlaBreached` (4d) |
 | `verification` | Reporting-period scheduling, verification jobs and results, staleness | `VerificationCompleted` |
 | `staff` | Directory of people to assign and notify, provisioned from access tokens, newer tokens winning ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | `StaffRolesRevoked` (and the query API `StaffDirectory`) |
 | `notification` | Email templates and delivery | — |
