@@ -87,8 +87,12 @@ How detections become cases (Phase 4b). Values marked *configurable* live under 
 - Working days come from the **organisation working calendar**: Saturdays, Sundays, **Irish public
   holidays** and organisation non-working days are excluded. Building planned activities (e.g. a Saturday
   event) do **not** change it ([ADR-0010](adr/0010-irish-working-day-calendar.md)).
-- The SLA job (daily 08:00, ShedLock) emits `CaseSlaApproaching` one working day before a due date and
-  `CaseSlaBreached` after it.
+- The SLA job (daily 08:00, ShedLock) emits `CaseSlaApproaching` one working day before a due date (or on the
+  due date itself, so a case opened after the morning run still gets its warning) and `CaseSlaBreached` after it.
+  The clock runs against the acknowledge date while a case is `OPEN` or `ASSIGNED`, and against the resolve date
+  while `INVESTIGATING`; it stops in `MONITORING`. Each notice is recorded once per case, SLA and due date
+  (`case_sla_notice`), so re-runs and several instances don't repeat it, while a reopened case's new resolve date
+  gets notices of its own.
 
 Example from the [demo scenario](demo-scenario.md): a High case opened Mon 5 Oct 2026 must be acknowledged
 by Tue 6 Oct and resolved by Mon 12 Oct. A Medium case opened the same day would be due by Wed 7 Oct and

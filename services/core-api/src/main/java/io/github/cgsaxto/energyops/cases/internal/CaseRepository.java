@@ -78,6 +78,12 @@ class CaseRepository {
 		return jdbc.sql("SELECT * FROM anomaly_case WHERE id = ?").param(id).query(CaseRepository::row).optional();
 	}
 
+	/** Cases whose SLA clock runs: not yet acknowledged, or acknowledged and not yet resolved. */
+	List<AnomalyCase> runningSla() {
+		return jdbc.sql("SELECT * FROM anomaly_case WHERE state IN ('OPEN', 'ASSIGNED', 'INVESTIGATING')")
+			.query(CaseRepository::row).list();
+	}
+
 	Optional<AnomalyCase> findByReference(String reference) {
 		return jdbc.sql("SELECT * FROM anomaly_case WHERE reference = ?").param(reference)
 			.query(CaseRepository::row).optional();
