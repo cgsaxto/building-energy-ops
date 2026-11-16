@@ -83,12 +83,16 @@ services:
       OIDC_JWK_SET_URI: http://keycloak:8080/realms/energyops/protocol/openid-connect/certs
       OIDC_ISSUER: http://localhost:8180/realms/energyops
       SPRING_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/demo
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      PUBLIC_URL: http://localhost:8080
     ports: ["8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       keycloak: { condition: service_healthy }
       s3: { condition: service_started }
       sqs: { condition: service_started }
+      mailpit: { condition: service_started }
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
       interval: 5s

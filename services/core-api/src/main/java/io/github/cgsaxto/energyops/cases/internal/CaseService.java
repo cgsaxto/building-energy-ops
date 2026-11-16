@@ -273,12 +273,13 @@ class CaseService {
 			.anyMatch(a -> a.getAuthority().equals("ROLE_" + CaseOpeningService.ENERGY_MANAGER));
 		Actor actor = Actor.user(caller.getName(), energyManager, caller.getName().equals(before.assignee()));
 		CaseChange change = operation.apply(c, actor);
+		Instant now = clock.instant();
 		cases.update(c);
-		cases.appendEvent(before.id(), change, clock.instant());
+		cases.appendEvent(before.id(), change, now);
 		Snapshot after = c.snapshot();
 		if (change.kind().equals("ASSIGN") || change.kind().equals("REASSIGNED")) {
 			events.publishEvent(new CaseAssigned(after.id(), after.reference(), after.buildingId(), after.assignee(),
-					before.assignee()));
+					before.assignee(), after.severity().name(), now));
 		}
 		if (!change.kind().equals("REASSIGNED")) {
 			events.publishEvent(new CaseStateChanged(after.id(), after.reference(), after.buildingId(), change.kind(),

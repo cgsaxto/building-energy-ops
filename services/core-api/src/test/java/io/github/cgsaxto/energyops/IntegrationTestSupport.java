@@ -49,6 +49,11 @@ public abstract class IntegrationTestSupport {
 		.withCopyFileToContainer(MountableFile.forClasspathResource("compose/sqs/elasticmq.conf"), "/opt/elasticmq.conf")
 		.waitingFor(Wait.forLogMessage(".*Creating queue CreateQueueData\\(analysis-results,.*", 1));
 
+	/** Catches notification emails; tests read them through its REST API (port 8025). */
+	protected static final GenericContainer<?> MAILPIT = new GenericContainer<>("axllent/mailpit:v1.33.1")
+		.withExposedPorts(1025, 8025)
+		.waitingFor(Wait.forHttp("/api/v1/info").forPort(8025));
+
 	static final GenericContainer<?> S3 = new GenericContainer<>("adobe/s3mock:5.2.3")
 		.withExposedPorts(9090)
 		.withEnv("COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS", BUCKET)
@@ -59,6 +64,7 @@ public abstract class IntegrationTestSupport {
 		KEYCLOAK.start();
 		SQS.start();
 		S3.start();
+		MAILPIT.start();
 	}
 
 	static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -90,6 +96,15 @@ public abstract class IntegrationTestSupport {
 		registry.add("spring.cloud.aws.sqs.endpoint", () -> "http://" + SQS.getHost() + ":" + SQS.getMappedPort(9324));
 		registry.add("spring.cloud.aws.s3.endpoint", () -> "http://" + S3.getHost() + ":" + S3.getMappedPort(9090));
 		registry.add("spring.cloud.aws.s3.path-style-access-enabled", () -> "true");
+
+		registry.add("spring.mail.host", MAILPIT::getHost);
+		registry.add("spring.mail.port", () -> MAILPIT.getMappedPort(1025));
+		registry.add("energyops.notification.case-link", () -> "http://localhost/api/v1/cases/{reference}");
+	}
+
+	/** Mailpit's REST API, e.g. {@code /api/v1/messages}. */
+	protected static String mailpitUrl(String path) {
+		return "http://" + MAILPIT.getHost() + ":" + MAILPIT.getMappedPort(8025) + path;
 	}
 
 	/** Password grant for a demo user via the dev console client. */

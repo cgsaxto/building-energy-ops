@@ -24,6 +24,9 @@ spring:
     schemas: energyops
     default-schema: energyops
     create-schemas: false
+  mail:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT}
   jpa:
     open-in-view: false
     hibernate:
@@ -48,6 +51,13 @@ energyops:
     bucket: ${S3_BUCKET:energyops}
   scheduling:
     enabled: true
+  notification:
+    from: energyops@brightwater.example
+    # Where emails link to: the API until the console exists (Phase 7).
+    case-link: ${PUBLIC_URL}/api/v1/cases/{reference}
+    send-interval: PT30S
+    quiet-period: PT60S    # a group is sent once its newest item is this old, so one import's cases share an email
+    max-attempts: 5
   ingestion:
     drop-prefix: meter-drop/
     archive-prefix: raw-archive/
@@ -66,6 +76,9 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      enabled: false   # emails are retried; an SMTP outage mustn't make the service unhealthy
   info:
     env:
       enabled: true

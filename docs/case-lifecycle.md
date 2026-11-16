@@ -63,6 +63,23 @@ How detections become cases (Phase 4b). Values marked *configurable* live under 
 | Idempotency and concurrency | A detection already recorded as an occurrence is skipped, so an event delivered again changes nothing. Detections for one subject are serialised by a transaction-scoped advisory lock; the partial unique index on open cases is the backstop. |
 | History (AUD-01) | `OPENED`, then `ASSIGN` if auto-assigned, then `OCCURRENCE_ADDED` per later detection, in `case_event`, which is append-only and ordered by an identity column. |
 
+## Notifications (NOT-01)
+
+| Event | Email to | Grouping |
+|---|---|---|
+| Case opened and auto-assigned | The assignee | One email per assignee, building and import: every case one import opened for one building |
+| Case assigned or reassigned by the energy manager | The new assignee | One email per assignment |
+| SLA approaching | The assignee (the energy manager if the case is unassigned) | One per case, SLA and due date |
+| SLA breached | The assignee and every energy manager | One per case, SLA and due date |
+| Import failed (whole file rejected) | Every energy manager | One per batch |
+| Analysis job failed (watchdog gave up) | Every energy manager | One per job |
+| Verification result | The assignee and the energy manager | Phase 5 |
+
+Listeners add one row per item and recipient to `notification`; a redelivered event adds nothing. A sender runs
+every 30 s and emails each group once its newest item is a minute old, so a group isn't split while an import is
+still being processed. Delivery is at least once; failures are retried on later runs, up to 5 attempts. Someone
+without an email address in the staff directory is skipped. Emails are plain text and link to the case.
+
 ## Root-cause taxonomy
 
 | Code | Example |
