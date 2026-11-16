@@ -1,10 +1,19 @@
 package io.github.cgsaxto.energyops.buildings.internal;
 
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import io.github.cgsaxto.energyops.buildings.BuildingConfigChanged;
+import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
 import io.github.cgsaxto.energyops.staff.StaffRolesRevoked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
@@ -23,9 +32,16 @@ class StaffRevocationListener {
 
 	private final JdbcClient jdbc;
 
-	StaffRevocationListener(StaffDirectory staff, JdbcClient jdbc) {
+	private final ApplicationEventPublisher events;
+
+	private final Clock clock;
+
+	StaffRevocationListener(StaffDirectory staff, JdbcClient jdbc, ApplicationEventPublisher events,
+			Optional<Clock> clock) {
 		this.staff = staff;
 		this.jdbc = jdbc;
+		this.events = events;
+		this.clock = clock.orElse(Clock.systemUTC());
 	}
 
 	@ApplicationModuleListener
@@ -34,9 +50,17 @@ class StaffRevocationListener {
 			.map(m -> m.hasRole(BuildingService.FACILITY_MANAGER)).orElse(false)) {
 			return;
 		}
-		int removed = jdbc.sql("DELETE FROM building_assignment WHERE subject = ?").param(event.subject()).update();
-		if (removed > 0) {
-			log.info("Removed {} building assignment(s) of {}: no longer a facility manager", removed,
+		List<Map<String, Object>> removed = jdbc.sql("""
+				DELETE FROM building_assignment a USING building b WHERE a.building_id = b.id AND a.subject = ?
+				RETURNING b.id, b.code
+				""").param(event.subject()).query().listOfRows();
+		for (Map<String, Object> building : removed) {
+			events.publishEvent(new BuildingConfigChanged(Uuids.v7(), "ASSIGNMENTS_REMOVED_ROLE_REVOKED",
+					(UUID) building.get("id"), (String) building.get("code"), null,
+					Map.of("username", event.username()), clock.instant()));
+		}
+		if (!removed.isEmpty()) {
+			log.info("Removed {} building assignment(s) of {}: no longer a facility manager", removed.size(),
 					event.username());
 		}
 	}

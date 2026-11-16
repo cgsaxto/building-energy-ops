@@ -10,6 +10,7 @@ import io.github.cgsaxto.energyops.staff.StaffDirectory;
 import io.github.cgsaxto.energyops.staff.StaffRolesRevoked;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,12 +26,15 @@ class StaffRevocationListenerIT extends IntegrationTestSupport {
 	@Autowired
 	JdbcClient jdbc;
 
+	@Autowired
+	ApplicationEventPublisher events;
+
 	/** Not the bean: its proxy runs the listener asynchronously, so assertions could pass before it ran. */
 	StaffRevocationListener listener;
 
 	@BeforeEach
 	void memberWithAnAssignment() {
-		listener = new StaffRevocationListener(staff, jdbc);
+		listener = new StaffRevocationListener(staff, jdbc, events, java.util.Optional.empty());
 		jdbc.sql("""
 				INSERT INTO staff_member (subject, username, roles) VALUES ('it-listener', 'it.listener', '{FACILITY_MANAGER}')
 				ON CONFLICT (subject) DO UPDATE SET roles = '{FACILITY_MANAGER}'

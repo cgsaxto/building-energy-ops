@@ -64,32 +64,34 @@ class BuildingController {
 	@PreAuthorize("hasRole('ENERGY_MANAGER')")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@Operation(summary = "Assign a facility manager to the building (idempotent)")
-	void assign(@PathVariable String code, @PathVariable String username) {
-		service.assign(code, username);
+	void assign(@PathVariable String code, @PathVariable String username, Authentication caller) {
+		service.assign(code, username, caller.getName());
 	}
 
 	@DeleteMapping("/{code}/assignments/{username}")
 	@PreAuthorize("hasRole('ENERGY_MANAGER')")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@Operation(summary = "Remove a facility manager from the building (idempotent)")
-	void unassign(@PathVariable String code, @PathVariable String username) {
-		service.unassign(code, username);
+	void unassign(@PathVariable String code, @PathVariable String username, Authentication caller) {
+		service.unassign(code, username, caller.getName());
 	}
 
 	@PostMapping
 	@PreAuthorize("hasRole('ENERGY_MANAGER')")
 	@Operation(summary = "Register a building")
-	ResponseEntity<BuildingView> create(@Valid @RequestBody CreateBuilding request) {
+	ResponseEntity<BuildingView> create(@Valid @RequestBody CreateBuilding request, Authentication caller) {
 		BuildingView created = service.create(request.code(), request.name(), request.eircode(), request.floorAreaM2(),
-				request.latitude(), request.longitude(), request.stationId());
+				request.latitude(), request.longitude(), request.stationId(), caller.getName());
 		return ResponseEntity.created(URI.create("/api/v1/buildings/" + created.code())).body(created);
 	}
 
 	@PostMapping("/{code}/meters")
 	@PreAuthorize("hasRole('ENERGY_MANAGER')")
 	@Operation(summary = "Register a meter (MPRN) for a building")
-	ResponseEntity<BuildingView> addMeter(@PathVariable String code, @Valid @RequestBody AddMeter request) {
-		BuildingView updated = service.addMeter(code, new Mprn(request.mprn()), request.serialNumber());
+	ResponseEntity<BuildingView> addMeter(@PathVariable String code, @Valid @RequestBody AddMeter request,
+			Authentication caller) {
+		BuildingView updated = service.addMeter(code, new Mprn(request.mprn()), request.serialNumber(),
+				caller.getName());
 		return ResponseEntity.created(URI.create("/api/v1/buildings/" + code)).body(updated);
 	}
 

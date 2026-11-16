@@ -1,25 +1,30 @@
 package io.github.cgsaxto.energyops.buildings.internal;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import io.github.cgsaxto.energyops.buildings.BuildingAccess;
+import io.github.cgsaxto.energyops.buildings.BuildingConfigChanged;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingScope;
 import io.github.cgsaxto.energyops.buildings.MeterDirectory;
 import io.github.cgsaxto.energyops.buildings.Mprn;
 import io.github.cgsaxto.energyops.shared.error.ConflictException;
 import io.github.cgsaxto.energyops.shared.error.NotFoundException;
+import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
 import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -43,11 +48,18 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 
 	private final StaffDirectory staff;
 
-	BuildingService(BuildingRepository buildings, MeterRepository meters, JdbcClient jdbc, StaffDirectory staff) {
+	private final ApplicationEventPublisher events;
+
+	private final Clock clock;
+
+	BuildingService(BuildingRepository buildings, MeterRepository meters, JdbcClient jdbc, StaffDirectory staff,
+			ApplicationEventPublisher events, Optional<Clock> clock) {
 		this.buildings = buildings;
 		this.meters = meters;
 		this.jdbc = jdbc;
 		this.staff = staff;
+		this.events = events;
+		this.clock = clock.orElse(Clock.systemUTC());
 	}
 
 	@Override
@@ -154,24 +166,37 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 
 	/** BLD-04. Idempotent. The assignee must be a known facility manager (ADR-0022: logged in once, or seeded). */
 	@Transactional
-	void assign(String code, String username) {
+	void assign(String code, String username, String actor) {
 		Building building = find(code);
 		StaffMember member = staff.byUsername(username).orElseThrow(() -> new NotFoundException(
 				"No staff member " + username + "; people appear once they have logged in"));
 		if (!member.hasRole(FACILITY_MANAGER)) {
 			throw new IllegalArgumentException(username + " is not a facility manager");
 		}
-		jdbc.sql("INSERT INTO building_assignment (building_id, subject) VALUES (?, ?) ON CONFLICT DO NOTHING")
+		int added = jdbc.sql("INSERT INTO building_assignment (building_id, subject) VALUES (?, ?) ON CONFLICT DO NOTHING")
 			.params(building.id(), member.subject()).update();
+		if (added == 1) {
+			changed("FACILITY_MANAGER_ASSIGNED", building, actor, Map.of("username", username));
+		}
 	}
 
 	/** Idempotent. */
 	@Transactional
-	void unassign(String code, String username) {
+	void unassign(String code, String username, String actor) {
 		Building building = find(code);
-		staff.byUsername(username).ifPresent(member -> jdbc
-			.sql("DELETE FROM building_assignment WHERE building_id = ? AND subject = ?")
-			.params(building.id(), member.subject()).update());
+		staff.byUsername(username).ifPresent(member -> {
+			int removed = jdbc.sql("DELETE FROM building_assignment WHERE building_id = ? AND subject = ?")
+				.params(building.id(), member.subject()).update();
+			if (removed == 1) {
+				changed("FACILITY_MANAGER_UNASSIGNED", building, actor, Map.of("username", username));
+			}
+		});
+	}
+
+	/** AUD-01: announced for the audit module, in the transaction that made the change. */
+	private void changed(String action, Building building, String actor, Map<String, String> details) {
+		events.publishEvent(new BuildingConfigChanged(Uuids.v7(), action, building.id(), building.code(), actor,
+				details, clock.instant()));
 	}
 
 	private Building find(String code) {
@@ -188,7 +213,7 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 
 	@Transactional
 	BuildingView create(String code, String name, String eircode, BigDecimal floorAreaM2, BigDecimal latitude,
-			BigDecimal longitude, String stationId) {
+			BigDecimal longitude, String stationId, String actor) {
 		if (buildings.existsByCode(code)) {
 			throw new ConflictException("Building " + code + " already exists");
 		}
@@ -198,16 +223,18 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 			throw new NotFoundException("No weather station " + stationId);
 		}
 		Building building = buildings.save(new Building(code, name, eircode, floorAreaM2, latitude, longitude, stationId));
+		changed("BUILDING_CREATED", building, actor, Map.of("name", name, "stationId", stationId));
 		return view(building, List.of(), List.of());
 	}
 
 	@Transactional
-	BuildingView addMeter(String buildingCode, Mprn mprn, String serialNumber) {
+	BuildingView addMeter(String buildingCode, Mprn mprn, String serialNumber, String actor) {
 		Building building = find(buildingCode);
 		if (meters.existsByMprn(mprn.value())) {
 			throw new ConflictException("MPRN " + mprn + " is already registered");
 		}
 		meters.save(new Meter(building.id(), mprn, serialNumber));
+		changed("METER_ADDED", building, actor, Map.of("mprn", mprn.value()));
 		return view(building, meters.findByBuildingIdOrderByMprn(building.id()),
 				facilityManagers(List.of(building.id())).getOrDefault(building.id(), List.of()));
 	}

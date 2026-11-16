@@ -228,8 +228,9 @@ erDiagram
 - `ANALYSIS_JOB` holds, per detection job, the building, training and evaluation windows, parameters, the S3 keys
   and SHA-256 of its manifest and extract, row count, status and the import batch that triggered it (V008).
 - `DATA_QUALITY_FINDING` (not drawn): meter, type (`MISSING_INTERVALS`, `FLATLINE`, `ESTIMATED_STREAK`), local day, JSON detail, first batch; unique per meter, type and day.
-- Also present but not shown: `organisation_non_working_day`, `audit_entry` (append-only, enforced by a
-  trigger), `event_publication` (Spring Modulith outbox), `applied_job_result` (one row per applied
+- Also present but not shown: `organisation_non_working_day`, `audit_entry` (configuration changes: actor, action,
+  building, details; append-only by privilege and trigger), `case_sla_notice` (SLA notices already announced),
+  `notification` (outgoing emails and their delivery state), `event_publication` (Spring Modulith outbox), `applied_job_result` (one row per applied
   `job_id`, [ADR-0005](adr/0005-transactional-outbox-and-sqs.md)), `staff_member` (subject, username, name, email, realm roles, and the `iat` of the token it was last
   refreshed from, so older tokens can't overwrite it; [ADR-0022](adr/0022-staff-directory-from-tokens.md)),
   `expected_consumption` (per building-hour:

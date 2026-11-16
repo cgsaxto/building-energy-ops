@@ -55,7 +55,7 @@ flowchart LR
 | `verification` | Reporting-period scheduling, verification jobs and results, staleness | `VerificationCompleted` |
 | `staff` | Directory of people to assign and notify, provisioned from access tokens, newer tokens winning ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | `StaffRolesRevoked` (and the query API `StaffDirectory`) |
 | `notification` | Who is emailed about what, grouping, plain-text emails, retried delivery ([case-lifecycle.md](case-lifecycle.md#notifications-not-01)) | — |
-| `audit` | Append-only configuration audit | — |
+| `audit` | Append-only configuration audit from `BuildingConfigChanged` (`GET /api/v1/audit`, energy managers) | — |
 | `shared.calendar` | Irish public holidays; organisation working calendar (SLAs); building occupancy calendar (analytics) ([ADR-0010](adr/0010-irish-working-day-calendar.md)) | — |
 | `shared.time` | Local ↔ UTC interval conversion, DST-aware day boundaries | — |
 
