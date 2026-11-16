@@ -36,7 +36,7 @@ stateDiagram-v2
 | MONITORING → CLOSED | Energy Manager | Only after 2 extensions; `verification_outcome = UNVERIFIED`, note required |
 | OPEN / ASSIGNED / INVESTIGATING → DISMISSED | Assignee or Energy Manager | `dismiss_reason` ∈ {`FALSE_POSITIVE`, `EXPECTED_ACTIVITY`, `DATA_ISSUE`}; note required |
 
-**Actions that don't change state:** reassign, comment, attach a photo or document (S3; not yet built, planned with the console in Phase 7), add an
+**Actions that don't change state:** reassign, comment, attach a photo or document (S3; optional in Phase 7 — until then, a comment records the evidence, e.g. "weekend HVAC schedule fixed", and verification checks it against the readings), add an
 occurrence (a new candidate for the same building and type while the case is open).
 
 **`DATA_QUALITY` cases** use the same machine, with **one case per meter** ([ADR-0008](adr/0008-postgresql-flyway-jpa.md)).
