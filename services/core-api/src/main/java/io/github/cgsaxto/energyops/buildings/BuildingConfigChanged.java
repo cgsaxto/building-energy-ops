@@ -10,7 +10,8 @@ import java.util.UUID;
  *
  * @param id     identifies this change
  * @param action BUILDING_CREATED, METER_ADDED, FACILITY_MANAGER_ASSIGNED, FACILITY_MANAGER_UNASSIGNED,
- *               ASSIGNMENTS_REMOVED_ROLE_REVOKED, PLANNED_ACTIVITY_ADDED or PLANNED_ACTIVITY_REMOVED
+ *               ASSIGNMENTS_REMOVED_ROLE_REVOKED, PLANNED_ACTIVITY_ADDED, PLANNED_ACTIVITY_REMOVED, TARIFF_ADDED or
+ *               TARIFF_CORRECTED
  * @param actor  the acting user's subject; null for the system
  */
 public record BuildingConfigChanged(UUID id, String action, UUID buildingId, String buildingCode, String actor,

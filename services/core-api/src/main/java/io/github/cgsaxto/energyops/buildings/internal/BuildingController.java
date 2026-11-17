@@ -2,6 +2,7 @@ package io.github.cgsaxto.energyops.buildings.internal;
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -17,8 +18,10 @@ import jakarta.validation.constraints.Positive;
 
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.PlannedActivity;
 import io.github.cgsaxto.energyops.buildings.Mprn;
+import io.github.cgsaxto.energyops.buildings.internal.TariffService.TariffPeriod;
 import io.github.cgsaxto.energyops.buildings.internal.BuildingService.BuildingView;
 
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,8 +49,11 @@ class BuildingController {
 
 	private final BuildingService service;
 
-	BuildingController(BuildingService service) {
+	private final TariffService tariffs;
+
+	BuildingController(BuildingService service, TariffService tariffs) {
 		this.service = service;
+		this.tariffs = tariffs;
 	}
 
 	@GetMapping
@@ -97,6 +103,38 @@ class BuildingController {
 		BuildingView updated = service.addMeter(code, new Mprn(request.mprn()), request.serialNumber(),
 				caller.getName());
 		return ResponseEntity.created(URI.create("/api/v1/buildings/" + code)).body(updated);
+	}
+
+	record Tariff(LocalDate validFrom, BigDecimal dayRateEurPerKwh, BigDecimal nightRateEurPerKwh,
+			BigDecimal emissionFactorKgPerKwh) {
+	}
+
+	@GetMapping("/{code}/tariffs")
+	@PreAuthorize(READERS)
+	@Operation(summary = "The building's tariff periods, oldest first (BLD-03)")
+	List<TariffPeriod> tariffs(@PathVariable String code, Authentication caller) {
+		return tariffs.list(code, service.scopeOf(caller));
+	}
+
+	@PostMapping("/{code}/tariffs")
+	@PreAuthorize("hasRole('ENERGY_MANAGER')")
+	@Operation(summary = "A new tariff from validFrom: ends the period covering that day; emission factor defaults")
+	ResponseEntity<TariffPeriod> addTariff(@PathVariable String code, @RequestBody Tariff body,
+			Authentication caller) {
+		TariffPeriod added = tariffs.add(code, body.validFrom(), body.dayRateEurPerKwh(), body.nightRateEurPerKwh(),
+				body.emissionFactorKgPerKwh(), caller.getName());
+		return ResponseEntity.created(URI.create("/api/v1/buildings/" + code + "/tariffs/" + added.validFrom()))
+			.body(added);
+	}
+
+	@PutMapping("/{code}/tariffs/{validFrom}")
+	@PreAuthorize("hasRole('ENERGY_MANAGER')")
+	@Operation(summary = "Correct the rates of the tariff period starting on validFrom")
+	TariffPeriod correctTariff(@PathVariable String code,
+			@PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate validFrom, @RequestBody Tariff body,
+			Authentication caller) {
+		return tariffs.correct(code, validFrom, body.dayRateEurPerKwh(), body.nightRateEurPerKwh(),
+				body.emissionFactorKgPerKwh(), caller.getName());
 	}
 
 	record NewPlannedActivity(OffsetDateTime startsAt, OffsetDateTime endsAt, String note) {

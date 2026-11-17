@@ -41,8 +41,8 @@ erDiagram
     TARIFF {
         uuid id PK
         uuid building_id FK
-        date valid_from
-        date valid_to
+        date valid_from "periods [from, to), no gaps or overlaps"
+        date valid_to "NULL: open-ended"
         numeric day_rate_eur_kwh
         numeric night_rate_eur_kwh
         numeric emission_factor_kg_kwh

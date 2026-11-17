@@ -131,6 +131,9 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
   hours (and days) inside a planned activity, for shading. Days carry no band:
   hourly residuals are autocorrelated, so no valid daily interval follows from the hourly ones. Hourly data is
   for energy and facility managers (their own buildings); viewers get days (threat model T5).
+- Tariffs (BLD-03): `GET|POST /api/v1/buildings/{code}/tariffs`, `PUT …/tariffs/{validFrom}` to correct a period's
+  rates. A tariff from day D ends the period covering D; every consumer (case severity now, savings in Phase 5)
+  prices a day with the version valid on that day.
 - Cases: `GET /api/v1/cases?state&building&mine&cursor&limit` (newest first, keyset cursor) and
   `GET /api/v1/cases/{reference}` (occurrences, history, comments, daily actual vs expected a week either side;
   verification results join in Phase 5). Lifecycle actions are `POST /api/v1/cases/{reference}/{acknowledge |
