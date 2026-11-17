@@ -115,6 +115,29 @@ class CaseSlaIT extends IntegrationTestSupport {
 	}
 
 	@Test
+	void organisationNonWorkingDaysCountWhenWarning() throws Exception {
+		Map<String, Object> c = openCase("CSL-04", "10000001023");
+		LocalDate due = date(c, "resolve_due_on"); // a later date than the acknowledge SLA's, with room before it
+		LocalDate closed = lastWorkingDayBefore(due);
+		LocalDate twoBefore = lastWorkingDayBefore(closed);
+		jdbc.sql("INSERT INTO organisation_non_working_day (day, note, created_at) VALUES (?, 'Office closed', now())")
+			.param(closed).update();
+		try {
+			String reference = (String) c.get("reference");
+			String etag = get("/api/v1/cases/" + reference, userToken("fm.cork")).headers().firstValue("ETag")
+				.orElseThrow();
+			assertThat(post(reference, "acknowledge", etag, null).statusCode()).isEqualTo(200);
+
+			check(twoBefore); // the next working day is the due date now that the day between is closed
+
+			assertThat(notices(c)).containsExactly("APPROACHING RESOLVE " + due);
+		}
+		finally {
+			jdbc.sql("DELETE FROM organisation_non_working_day WHERE day = ?").param(closed).update();
+		}
+	}
+
+	@Test
 	void theScheduledEntryPointRunsThroughTheProxiedBean() throws Exception {
 		Map<String, Object> c = openCase("CSL-03", "10000001022");
 		LocalDate due = date(c, "ack_due_on");

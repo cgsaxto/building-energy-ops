@@ -12,6 +12,7 @@ import java.util.UUID;
 
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.Tariff;
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
 import io.github.cgsaxto.energyops.cases.CaseOccurrenceAdded;
 import io.github.cgsaxto.energyops.cases.CaseOpened;
 import io.github.cgsaxto.energyops.cases.domain.Actor;
@@ -20,7 +21,6 @@ import io.github.cgsaxto.energyops.cases.domain.CaseType;
 import io.github.cgsaxto.energyops.cases.domain.Severity;
 import io.github.cgsaxto.energyops.cases.internal.CaseRepository.Occurrence;
 import io.github.cgsaxto.energyops.cases.internal.CaseRepository.Source;
-import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
@@ -65,10 +65,12 @@ class CaseOpeningService {
 
 	private final Clock clock;
 
-	private final OrganisationCalendar calendar = OrganisationCalendar.irish();
+	private final WorkingCalendar calendar;
 
 	CaseOpeningService(CaseRepository cases, BuildingDirectory buildings, StaffDirectory staff,
-			CasesProperties properties, ApplicationEventPublisher events, Optional<Clock> clock) {
+			CasesProperties properties, ApplicationEventPublisher events, WorkingCalendar calendar,
+			Optional<Clock> clock) {
+		this.calendar = calendar;
 		this.cases = cases;
 		this.buildings = buildings;
 		this.staff = staff;
@@ -114,7 +116,7 @@ class CaseOpeningService {
 		}
 		String reference = cases.nextReference(DublinTime.localDate(now).getYear());
 		AnomalyCase.Opened opened = AnomalyCase.open(Uuids.v7(), reference, d.buildingId(), d.meterId(), d.type(),
-				d.severity(), now, calendar, d.details());
+				d.severity(), now, calendar.current(), d.details());
 		AnomalyCase c = opened.anomalyCase();
 		Optional<String> assignee = autoAssignee(d);
 		var assigned = assignee.map(a -> c.assign(a, Actor.SYSTEM));

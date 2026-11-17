@@ -25,6 +25,7 @@ import io.github.cgsaxto.energyops.buildings.BuildingAccess;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingScope;
 import io.github.cgsaxto.energyops.buildings.MeterDirectory;
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
 import io.github.cgsaxto.energyops.cases.CaseAssigned;
 import io.github.cgsaxto.energyops.cases.CaseResolved;
 import io.github.cgsaxto.energyops.cases.CaseStateChanged;
@@ -83,11 +84,12 @@ class CaseService {
 
 	private final Clock clock;
 
-	private final OrganisationCalendar calendar = OrganisationCalendar.irish();
+	private final WorkingCalendar calendar;
 
 	CaseService(CaseRepository cases, BuildingAccess access, BuildingDirectory buildings, MeterDirectory meters,
 			StaffDirectory staff, ConsumptionQuery consumption, CandidateLabels labels, ApplicationEventPublisher events,
-			JsonMapper json, Optional<Clock> clock) {
+			JsonMapper json, WorkingCalendar calendar, Optional<Clock> clock) {
+		this.calendar = calendar;
 		this.cases = cases;
 		this.access = access;
 		this.buildings = buildings;
@@ -318,6 +320,8 @@ class CaseService {
 
 		private final Map<UUID, String> buildingCodes = new HashMap<>();
 
+		private final OrganisationCalendar organisationCalendar = calendar.current();
+
 		CaseView view(AnomalyCase c) {
 			Snapshot s = c.snapshot();
 			LocalDate today = DublinTime.localDate(clock.instant());
@@ -326,7 +330,7 @@ class CaseService {
 					s.meterId() == null ? null : meters.byId(s.meterId()).map(m -> m.mprn().value()).orElse(null),
 					person(s.assignee()), s.openedAt(),
 					new Sla(s.acknowledgeBy(), s.resolveBy(),
-							SlaStatus.of(s.state(), s.acknowledgeBy(), s.resolveBy(), today, calendar)),
+							SlaStatus.of(s.state(), s.acknowledgeBy(), s.resolveBy(), today, organisationCalendar)),
 					s.acknowledgedAt(),
 					s.rootCause() == null ? null
 							: new Resolution(s.rootCause(), s.rootCauseNote(), s.actionTaken(), s.resolvedAt()),

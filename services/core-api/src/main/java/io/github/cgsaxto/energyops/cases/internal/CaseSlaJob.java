@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
 import io.github.cgsaxto.energyops.cases.CaseSlaApproaching;
 import io.github.cgsaxto.energyops.cases.CaseSlaBreached;
 import io.github.cgsaxto.energyops.cases.domain.AnomalyCase;
@@ -42,12 +43,14 @@ class CaseSlaJob {
 
 	private final ApplicationEventPublisher events;
 
-	private final OrganisationCalendar calendar = OrganisationCalendar.irish();
+	private final WorkingCalendar workingCalendar;
 
-	CaseSlaJob(CaseRepository cases, JdbcClient jdbc, ApplicationEventPublisher events) {
+	CaseSlaJob(CaseRepository cases, JdbcClient jdbc, ApplicationEventPublisher events,
+			WorkingCalendar workingCalendar) {
 		this.cases = cases;
 		this.jdbc = jdbc;
 		this.events = events;
+		this.workingCalendar = workingCalendar;
 	}
 
 	record Result(int approaching, int breached) {
@@ -55,6 +58,7 @@ class CaseSlaJob {
 
 	@Transactional
 	Result check(LocalDate today, Instant now) {
+		OrganisationCalendar calendar = workingCalendar.current();
 		int approaching = 0;
 		int breached = 0;
 		for (AnomalyCase c : cases.runningSla()) {

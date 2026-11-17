@@ -15,7 +15,7 @@ import io.github.cgsaxto.energyops.analysis.internal.ConsumptionSeries.Point;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.BuildingInfo;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
-import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
 import io.github.cgsaxto.energyops.shared.error.NotFoundException;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 
@@ -32,12 +32,13 @@ class ConsumptionService implements ConsumptionQuery {
 
 	private final JdbcClient jdbc;
 
-	private final OrganisationCalendar calendar = OrganisationCalendar.irish(); // as in the extracts (ExtractBuilder)
+	private final WorkingCalendar calendar;
 
-	ConsumptionService(BuildingDirectory buildings, MeterDataQuery data, JdbcClient jdbc) {
+	ConsumptionService(BuildingDirectory buildings, MeterDataQuery data, JdbcClient jdbc, WorkingCalendar calendar) {
 		this.buildings = buildings;
 		this.data = data;
 		this.jdbc = jdbc;
+		this.calendar = calendar;
 	}
 
 	@Override
@@ -56,7 +57,7 @@ class ConsumptionService implements ConsumptionQuery {
 		Instant end = DublinTime.startOfDay(to.plusDays(1));
 		return ConsumptionSeries.hourly(from, to, building.meterIds().size(),
 				building.meterIds().isEmpty() ? Map.of() : data.hourlyConsumption(building.meterIds(), start, end),
-				expected(building.id(), start, end), buildings.plannedActivities(building.id(), start, end), calendar);
+				expected(building.id(), start, end), buildings.plannedActivities(building.id(), start, end), calendar.current());
 	}
 
 	private Map<Instant, Expected> expected(UUID buildingId, Instant start, Instant end) {

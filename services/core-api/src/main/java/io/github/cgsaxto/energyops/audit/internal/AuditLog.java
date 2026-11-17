@@ -4,11 +4,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.github.cgsaxto.energyops.buildings.BuildingConfigChanged;
+import io.github.cgsaxto.energyops.buildings.OrganisationCalendarChanged;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
 
@@ -43,6 +45,18 @@ class AuditLog {
 				ON CONFLICT (source_key) DO NOTHING
 				""").params(Uuids.v7(), e.at().atOffset(ZoneOffset.UTC), e.actor(), e.action(), e.buildingCode(),
 					json.writeValueAsString(e.details()), "BuildingConfigChanged:" + e.id())
+			.update();
+	}
+
+	@ApplicationModuleListener
+	void on(OrganisationCalendarChanged e) {
+		Map<String, String> details = e.note() == null ? Map.of() : Map.of("note", e.note());
+		jdbc.sql("""
+				INSERT INTO audit_entry (id, at, actor_subject, action, entity_type, entity_id, details, source_key)
+				VALUES (?, ?, ?, ?, 'ORGANISATION_CALENDAR', ?, CAST(? AS jsonb), ?)
+				ON CONFLICT (source_key) DO NOTHING
+				""").params(Uuids.v7(), e.at().atOffset(ZoneOffset.UTC), e.actor(), e.action(), e.day().toString(),
+					json.writeValueAsString(details), "OrganisationCalendarChanged:" + e.id())
 			.update();
 	}
 

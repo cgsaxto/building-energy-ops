@@ -102,7 +102,9 @@ without an email address in the staff directory is skipped. Emails are plain tex
 
 - Counted from `opened_at` in `Europe/Dublin`. Day 0 is the opening day.
 - Working days come from the **organisation working calendar**: Saturdays, Sundays, **Irish public
-  holidays** and organisation non-working days are excluded. Building planned activities (e.g. a Saturday
+  holidays** and organisation non-working days are excluded. The energy manager manages the organisation's days
+  at `/api/v1/organisation/non-working-days` (BLD-05, audited). A change applies from then on: SLA dates already
+  set aren't recomputed, so a shutdown is best entered before it starts. Building planned activities (e.g. a Saturday
   event) do **not** change it ([ADR-0010](adr/0010-irish-working-day-calendar.md)).
 - The SLA job (daily 08:00, ShedLock) emits `CaseSlaApproaching` one working day before a due date (or on the
   due date itself, so a case opened after the morning run still gets its warning) and `CaseSlaBreached` after it.

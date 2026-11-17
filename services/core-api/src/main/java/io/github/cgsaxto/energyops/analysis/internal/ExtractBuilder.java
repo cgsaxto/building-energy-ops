@@ -21,6 +21,7 @@ import java.util.zip.GZIPOutputStream;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.BuildingInfo;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.PlannedActivity;
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyConsumption;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyTemperature;
@@ -50,18 +51,21 @@ class ExtractBuilder {
 
 	private final TrainingExclusions exclusions;
 
-	private final OrganisationCalendar calendar = OrganisationCalendar.irish();
+	private final WorkingCalendar workingCalendar;
 
-	ExtractBuilder(MeterDataQuery data, BuildingDirectory buildings, TrainingExclusions exclusions) {
+	ExtractBuilder(MeterDataQuery data, BuildingDirectory buildings, TrainingExclusions exclusions,
+			WorkingCalendar workingCalendar) {
 		this.data = data;
 		this.buildings = buildings;
 		this.exclusions = exclusions;
+		this.workingCalendar = workingCalendar;
 	}
 
 	record Extract(byte[] gzip, String sha256, int rows) {
 	}
 
 	Extract build(BuildingInfo building, LocalDate from, LocalDate to) {
+		OrganisationCalendar calendar = workingCalendar.current();
 		Instant start = DublinTime.startOfDay(from);
 		Instant end = DublinTime.startOfDay(to.plusDays(1));
 		Map<Instant, HourlyConsumption> consumption = data.hourlyConsumption(building.meterIds(), start, end);
