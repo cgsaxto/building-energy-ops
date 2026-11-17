@@ -66,6 +66,24 @@ class Building {
 		this.closingTime = LocalTime.of(18, 0);
 	}
 
+	/** BLD-01: every field but the code. Operating hours drive occupancy in analysis extracts. */
+	void update(String name, String eircode, BigDecimal floorAreaM2, BigDecimal latitude, BigDecimal longitude,
+			String stationId, LocalTime openingTime, LocalTime closingTime) {
+		this.name = name;
+		this.eircode = eircode;
+		this.floorAreaM2 = floorAreaM2;
+		this.latitude = latitude;
+		this.longitude = longitude;
+		this.stationId = stationId;
+		this.openingTime = openingTime;
+		this.closingTime = closingTime;
+	}
+
+	void operatingHours(LocalTime openingTime, LocalTime closingTime) {
+		this.openingTime = openingTime;
+		this.closingTime = closingTime;
+	}
+
 	UUID id() {
 		return id;
 	}

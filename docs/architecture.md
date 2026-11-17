@@ -131,6 +131,10 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
   hours (and days) inside a planned activity, for shading. Days carry no band:
   hourly residuals are autocorrelated, so no valid daily interval follows from the hourly ones. Hourly data is
   for energy and facility managers (their own buildings); viewers get days (threat model T5).
+- Buildings and meters (BLD-01, BLD-02): `PUT /api/v1/buildings/{code}` changes every field but the code, including
+  operating hours, which set occupancy in later extracts. `DELETE` removes only a building or meter registered by
+  mistake: one with no meters (for a building), and nothing in other modules (readings, analyses, cases) that
+  refers to it, which the database's foreign keys enforce (409 otherwise). All changes are audited.
 - Tariffs (BLD-03): `GET|POST /api/v1/buildings/{code}/tariffs`, `PUT …/tariffs/{validFrom}` to correct a period's
   rates. A tariff from day D ends the period covering D; every consumer (case severity now, savings in Phase 5)
   prices a day with the version valid on that day.

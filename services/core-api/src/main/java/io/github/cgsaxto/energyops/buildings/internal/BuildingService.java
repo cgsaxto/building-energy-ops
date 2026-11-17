@@ -276,7 +276,10 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 
 	@Transactional
 	BuildingView create(String code, String name, String eircode, BigDecimal floorAreaM2, BigDecimal latitude,
-			BigDecimal longitude, String stationId, String actor) {
+			BigDecimal longitude, String stationId, LocalTime openingTime, LocalTime closingTime, String actor) {
+		LocalTime opens = openingTime != null ? openingTime : LocalTime.of(8, 0);
+		LocalTime closes = closingTime != null ? closingTime : LocalTime.of(18, 0);
+		requireHours(opens, closes);
 		if (buildings.existsByCode(code)) {
 			throw new ConflictException("Building " + code + " already exists");
 		}
@@ -285,9 +288,116 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 		if (!stationExists) {
 			throw new NotFoundException("No weather station " + stationId);
 		}
-		Building building = buildings.save(new Building(code, name, eircode, floorAreaM2, latitude, longitude, stationId));
-		changed("BUILDING_CREATED", building, actor, Map.of("name", name, "stationId", stationId));
+		Building created = new Building(code, name, eircode, floorAreaM2, latitude, longitude, stationId);
+		created.operatingHours(opens, closes);
+		Building building = buildings.save(created);
+		changed("BUILDING_CREATED", building, actor, Map.of("name", name, "stationId", stationId, "operatingHours",
+				opens + "-" + closes));
 		return view(building, List.of(), List.of());
+	}
+
+	/** BLD-01: replaces every field but the code; the audit records what changed. */
+	@Transactional
+	BuildingView update(String code, String name, String eircode, BigDecimal floorAreaM2, BigDecimal latitude,
+			BigDecimal longitude, String stationId, LocalTime openingTime, LocalTime closingTime, String actor) {
+		Building building = find(code);
+		requireHours(openingTime, closingTime);
+		requireStation(stationId);
+		Map<String, String> changes = new java.util.TreeMap<>();
+		diff(changes, "name", building.name(), name);
+		diff(changes, "eircode", building.eircode(), eircode);
+		diff(changes, "floorAreaM2", building.floorAreaM2(), floorAreaM2);
+		diff(changes, "latitude", building.latitude(), latitude);
+		diff(changes, "longitude", building.longitude(), longitude);
+		diff(changes, "stationId", building.stationId(), stationId);
+		diff(changes, "openingTime", building.openingTime(), openingTime);
+		diff(changes, "closingTime", building.closingTime(), closingTime);
+		building.update(name, eircode, floorAreaM2, latitude, longitude, stationId, openingTime, closingTime);
+		buildings.saveAndFlush(building);
+		if (!changes.isEmpty()) {
+			changed("BUILDING_UPDATED", building, actor, changes);
+		}
+		return view(building, meters.findByBuildingIdOrderByMprn(building.id()),
+				facilityManagers(List.of(building.id())).getOrDefault(building.id(), List.of()));
+	}
+
+	/**
+	 * Only a building registered by mistake can go: no meters, and nothing in other modules (analyses, cases)
+	 * refers to it. Its own tariffs, assignments and planned activities go with it.
+	 */
+	@Transactional
+	void delete(String code, String actor) {
+		Building building = find(code);
+		if (!meters.findByBuildingIdOrderByMprn(building.id()).isEmpty()) {
+			throw new ConflictException("Building " + code + " still has meters; remove them first");
+		}
+		try {
+			for (String table : new String[] { "tariff", "building_assignment", "planned_activity" }) {
+				jdbc.sql("DELETE FROM " + table + " WHERE building_id = ?").param(building.id()).update();
+			}
+			jdbc.sql("DELETE FROM building WHERE id = ?").param(building.id()).update();
+		}
+		catch (org.springframework.dao.DataIntegrityViolationException e) {
+			throw new ConflictException("Building " + code + " has analyses or cases and can't be deleted");
+		}
+		changed("BUILDING_DELETED", building, actor, Map.of());
+	}
+
+	@Transactional
+	BuildingView updateMeter(String code, Mprn mprn, String serialNumber, String actor) {
+		Building building = find(code);
+		Meter meter = meterOf(building, mprn);
+		String previous = meter.serialNumber();
+		meter.serialNumber(serialNumber);
+		meters.saveAndFlush(meter);
+		if (!java.util.Objects.equals(previous, serialNumber)) {
+			Map<String, String> details = new java.util.TreeMap<>(Map.of("mprn", mprn.value()));
+			details.put("serialNumber", String.valueOf(previous) + " -> " + serialNumber);
+			changed("METER_UPDATED", building, actor, details);
+		}
+		return view(building, meters.findByBuildingIdOrderByMprn(building.id()),
+				facilityManagers(List.of(building.id())).getOrDefault(building.id(), List.of()));
+	}
+
+	/** Only a meter without readings, findings or cases: history must keep its meter. */
+	@Transactional
+	void removeMeter(String code, Mprn mprn, String actor) {
+		Building building = find(code);
+		Meter meter = meterOf(building, mprn);
+		try {
+			jdbc.sql("DELETE FROM meter WHERE id = ?").param(meter.id()).update();
+		}
+		catch (org.springframework.dao.DataIntegrityViolationException e) {
+			throw new ConflictException("Meter " + mprn + " has readings or cases and can't be removed");
+		}
+		changed("METER_REMOVED", building, actor, Map.of("mprn", mprn.value()));
+	}
+
+	private Meter meterOf(Building building, Mprn mprn) {
+		return meters.findByBuildingIdOrderByMprn(building.id()).stream().filter(m -> m.mprn().equals(mprn))
+			.findFirst().orElseThrow(() -> new NotFoundException("No meter " + mprn + " in " + building.code()));
+	}
+
+	private static void requireHours(LocalTime opening, LocalTime closing) {
+		if (opening == null || closing == null || !closing.isAfter(opening)) {
+			throw new IllegalArgumentException("Operating hours need a closing time after the opening time");
+		}
+	}
+
+	private void requireStation(String stationId) {
+		boolean exists = jdbc.sql("SELECT EXISTS (SELECT 1 FROM weather_station WHERE id = ?)").param(stationId)
+			.query(Boolean.class).single();
+		if (!exists) {
+			throw new NotFoundException("No weather station " + stationId);
+		}
+	}
+
+	private static void diff(Map<String, String> changes, String field, Object before, Object after) {
+		boolean same = before instanceof BigDecimal b && after instanceof BigDecimal a ? b.compareTo(a) == 0
+				: java.util.Objects.equals(before, after);
+		if (!same) {
+			changes.put(field, before + " -> " + after);
+		}
 	}
 
 	@Transactional

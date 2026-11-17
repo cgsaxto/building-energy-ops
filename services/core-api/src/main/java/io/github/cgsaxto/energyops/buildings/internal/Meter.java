@@ -41,6 +41,10 @@ class Meter {
 		this.intervalMinutes = 30;
 	}
 
+	void serialNumber(String serialNumber) {
+		this.serialNumber = serialNumber;
+	}
+
 	UUID id() {
 		return id;
 	}

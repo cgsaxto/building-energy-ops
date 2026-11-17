@@ -3,6 +3,7 @@ package io.github.cgsaxto.energyops.buildings.internal;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -91,7 +92,8 @@ class BuildingController {
 	@Operation(summary = "Register a building")
 	ResponseEntity<BuildingView> create(@Valid @RequestBody CreateBuilding request, Authentication caller) {
 		BuildingView created = service.create(request.code(), request.name(), request.eircode(), request.floorAreaM2(),
-				request.latitude(), request.longitude(), request.stationId(), caller.getName());
+				request.latitude(), request.longitude(), request.stationId(), request.openingTime(),
+				request.closingTime(), caller.getName());
 		return ResponseEntity.created(URI.create("/api/v1/buildings/" + created.code())).body(created);
 	}
 
@@ -170,6 +172,7 @@ class BuildingController {
 		service.removePlannedActivity(code, service.scopeOf(caller), id, caller.getName());
 	}
 
+	/** @param openingTime operating hours on working days, local time; default 08:00-18:00 */
 	record CreateBuilding(
 			@NotBlank @Pattern(regexp = "[A-Z]{3}-[0-9]{2}", message = "must look like CRK-01") String code,
 			@NotBlank String name,
@@ -177,7 +180,56 @@ class BuildingController {
 			@Positive BigDecimal floorAreaM2,
 			@NotNull @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
 			@NotNull @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude,
-			@NotBlank String stationId) {
+			@NotBlank String stationId,
+			LocalTime openingTime,
+			LocalTime closingTime) {
+	}
+
+	/** Every field but the code, which never changes. */
+	record UpdateBuilding(
+			@NotBlank String name,
+			String eircode,
+			@Positive BigDecimal floorAreaM2,
+			@NotNull @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
+			@NotNull @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude,
+			@NotBlank String stationId,
+			@NotNull LocalTime openingTime,
+			@NotNull LocalTime closingTime) {
+	}
+
+	@PutMapping("/{code}")
+	@PreAuthorize("hasRole('ENERGY_MANAGER')")
+	@Operation(summary = "Update a building, including its operating hours (BLD-01); the code can't change")
+	BuildingView update(@PathVariable String code, @Valid @RequestBody UpdateBuilding body, Authentication caller) {
+		return service.update(code, body.name(), body.eircode(), body.floorAreaM2(), body.latitude(), body.longitude(),
+				body.stationId(), body.openingTime(), body.closingTime(), caller.getName());
+	}
+
+	@DeleteMapping("/{code}")
+	@PreAuthorize("hasRole('ENERGY_MANAGER')")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Delete a building registered by mistake: no meters, analyses or cases")
+	void delete(@PathVariable String code, Authentication caller) {
+		service.delete(code, caller.getName());
+	}
+
+	record UpdateMeter(String serialNumber) {
+	}
+
+	@PutMapping("/{code}/meters/{mprn}")
+	@PreAuthorize("hasRole('ENERGY_MANAGER')")
+	@Operation(summary = "Update a meter's serial number (BLD-02); MPRN and interval length are fixed")
+	BuildingView updateMeter(@PathVariable String code, @PathVariable String mprn, @RequestBody UpdateMeter body,
+			Authentication caller) {
+		return service.updateMeter(code, new Mprn(mprn), body.serialNumber(), caller.getName());
+	}
+
+	@DeleteMapping("/{code}/meters/{mprn}")
+	@PreAuthorize("hasRole('ENERGY_MANAGER')")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Remove a meter registered by mistake: no readings, findings or cases")
+	void removeMeter(@PathVariable String code, @PathVariable String mprn, Authentication caller) {
+		service.removeMeter(code, new Mprn(mprn), caller.getName());
 	}
 
 	record AddMeter(@NotBlank @Pattern(regexp = "[0-9]{11}", message = "must be 11 digits") String mprn,
