@@ -24,7 +24,7 @@ complete loop from import to verified fix.
 | BLD-03 | Tariff per building with effective dates: day/night rates in €/kWh, emission factor in kgCO₂/kWh (configurable default). | ✅ |
 | BLD-04 | Assign facility managers to buildings. | ✅ |
 | BLD-05 | Organisation non-working days (e.g. Christmas shutdown). They apply to SLAs **and** to every building's expected consumption ([ADR-0010](adr/0010-irish-working-day-calendar.md)). | ✅ |
-| BLD-06 | Building planned activities (time range, note). They raise the expected consumption for those hours (occupied profile) and are excluded from training, but **don't change SLA working days**. | Phase 4 |
+| BLD-06 | Building planned activities (time range, note). They raise the expected consumption for those hours (occupied profile) and are excluded from training, but **don't change SLA working days**. | ✅ |
 
 ### 2.2 Ingestion — `ING`
 

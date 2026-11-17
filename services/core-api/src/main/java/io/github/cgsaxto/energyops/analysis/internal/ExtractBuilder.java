@@ -18,7 +18,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.BuildingInfo;
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory.PlannedActivity;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyConsumption;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyTemperature;
@@ -31,9 +33,9 @@ import org.springframework.stereotype.Component;
  * Builds {@code extract.csv.gz} for one building and local date range (ADR-0004, ADR-0021). Columns follow
  * contracts/analysis/extract-columns.json; a test compares {@link #COLUMNS} with that file.
  *
- * <p>Day types come from Java only (ADR-0010). Until Phase 4 adds planned activities and confirmed cases,
- * {@code planned_activity} and {@code excluded} are always false and occupancy is the building's operating hours
- * on organisation working days.
+ * <p>Day types come from Java only (ADR-0010). An hour is occupied during operating hours on organisation working
+ * days, or inside a planned activity (BLD-06). {@code excluded} marks hours never to train on (ANA-05): planned
+ * activities, and the days of anomaly candidates unless labelled false positives ({@link TrainingExclusions}).
  */
 @Component
 class ExtractBuilder {
@@ -44,10 +46,16 @@ class ExtractBuilder {
 
 	private final MeterDataQuery data;
 
+	private final BuildingDirectory buildings;
+
+	private final TrainingExclusions exclusions;
+
 	private final OrganisationCalendar calendar = OrganisationCalendar.irish();
 
-	ExtractBuilder(MeterDataQuery data) {
+	ExtractBuilder(MeterDataQuery data, BuildingDirectory buildings, TrainingExclusions exclusions) {
 		this.data = data;
+		this.buildings = buildings;
+		this.exclusions = exclusions;
 	}
 
 	record Extract(byte[] gzip, String sha256, int rows) {
@@ -59,6 +67,8 @@ class ExtractBuilder {
 		Map<Instant, HourlyConsumption> consumption = data.hourlyConsumption(building.meterIds(), start, end);
 		Map<Instant, HourlyTemperature> weather = data.hourlyTemperature(building.stationId(), start, end);
 		Set<Instant> flagged = data.flaggedHours(building.meterIds(), start, end);
+		List<PlannedActivity> activities = buildings.plannedActivities(building.id(), start, end);
+		Set<LocalDate> excludedDays = exclusions.excludedDays(building.id(), from, to);
 		int expected = 2 * building.meterIds().size();
 
 		StringBuilder csv = new StringBuilder(String.join(",", COLUMNS)).append('\n');
@@ -68,7 +78,10 @@ class ExtractBuilder {
 			LocalDate date = local.toLocalDate();
 			boolean working = calendar.isWorkingDay(date);
 			LocalTime time = local.toLocalTime();
-			boolean occupied = working && !time.isBefore(building.openingTime()) && time.isBefore(building.closingTime());
+			boolean planned = covered(activities, hour);
+			boolean occupied = planned
+					|| working && !time.isBefore(building.openingTime()) && time.isBefore(building.closingTime());
+			boolean excluded = planned || excludedDays.contains(date);
 			HourlyConsumption c = consumption.get(hour);
 			HourlyTemperature t = weather.get(hour);
 			csv.append(hour).append(',')
@@ -81,14 +94,23 @@ class ExtractBuilder {
 				.append(flagged.contains(hour)).append(',')
 				.append(working ? "WORKING" : "NON_WORKING").append(',')
 				.append(occupied).append(',')
-				.append(false).append(',')
+				.append(planned).append(',')
 				.append(t == null ? "" : plain(t.airTempC())).append(',')
 				.append(t == null ? "" : t.source()).append(',')
-				.append(false).append('\n');
+				.append(excluded).append('\n');
 			rows++;
 		}
 		byte[] gzip = gzip(csv.toString().getBytes(StandardCharsets.UTF_8));
 		return new Extract(gzip, sha256(gzip), rows);
+	}
+
+	private static boolean covered(List<PlannedActivity> activities, Instant hour) {
+		for (PlannedActivity activity : activities) {
+			if (activity.covers(hour)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Plain decimal notation without trailing zeros, as the contract requires ({@code -?\d+(\.\d+)?}). */

@@ -71,7 +71,13 @@ class BuildingAccessIT extends IntegrationTestSupport {
 	void buildingListIsScopedToTheCaller() {
 		assertThat(codes(token("energy.manager"))).contains("CRK-01", "DUB-01", "GWY-01");
 		assertThat(codes(token("viewer"))).contains("CRK-01", "DUB-01", "GWY-01");
-		assertThat(codes(token("fm.cork"))).containsExactly("CRK-01");
+		// Other test classes assign fm.cork to buildings of their own, so check the rule rather than a fixed list.
+		var response = get("/api/v1/buildings", token("fm.cork"));
+		List<JsonNode> visible = JSON.readTree(response.body()).valueStream().toList();
+		assertThat(visible).extracting(b -> b.get("code").asString()).contains("CRK-01").doesNotContain("DUB-01",
+				"GWY-01");
+		assertThat(visible).allSatisfy(b -> assertThat(b.get("facilityManagers").valueStream().map(JsonNode::asString))
+			.contains("fm.cork"));
 		assertThat(get("/api/v1/buildings", token("ingestion")).statusCode()).isEqualTo(403);
 	}
 
@@ -88,7 +94,7 @@ class BuildingAccessIT extends IntegrationTestSupport {
 		assertThat(put("/api/v1/buildings/ASG-01/assignments/fm.galway", manager).statusCode()).isEqualTo(204); // idempotent
 
 		assertThat(get("/api/v1/buildings/ASG-01", galway).statusCode()).isEqualTo(200);
-		assertThat(codes(galway)).containsExactly("ASG-01", "GWY-01");
+		assertThat(codes(galway)).contains("ASG-01", "GWY-01").doesNotContain("CRK-01", "DUB-01");
 		assertThat(JSON.readTree(get("/api/v1/buildings/ASG-01", manager).body()).get("facilityManagers")
 			.valueStream().map(JsonNode::asString)).containsExactly("fm.galway");
 

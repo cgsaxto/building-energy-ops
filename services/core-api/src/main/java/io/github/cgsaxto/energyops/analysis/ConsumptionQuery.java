@@ -14,12 +14,13 @@ public interface ConsumptionQuery {
 	List<DailyConsumption> daily(UUID buildingId, LocalDate from, LocalDate to);
 
 	/**
-	 * @param dayType     WORKING or NON_WORKING
+	 * @param dayType         WORKING or NON_WORKING
+	 * @param plannedActivity a planned activity (BLD-06) covers part of the day
 	 * @param actualKwh   null if nothing was read that day
 	 * @param complete    every meter-interval of the day was read
 	 * @param expectedKwh null unless an analysis covered every hour of the day
 	 */
-	record DailyConsumption(LocalDate date, String dayType, BigDecimal actualKwh, boolean complete,
-			BigDecimal expectedKwh) {
+	record DailyConsumption(LocalDate date, String dayType, boolean plannedActivity, BigDecimal actualKwh,
+			boolean complete, BigDecimal expectedKwh) {
 	}
 }

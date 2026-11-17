@@ -24,8 +24,12 @@ core-api sends an **extract** per job: one row per building-hour, as gzipped CSV
 | `air_temp_c`, `weather_source` | Hourly temperature for the building's station, and whether it's a Met Éireann measurement or an Open-Meteo model value ([ADR-0018](adr/0018-weather-sources.md)) |
 | `excluded` | `true` inside confirmed anomaly periods or planned activities (training only) |
 
-Until Phase 4 adds planned activities and cases, core-api writes `planned_activity` and `excluded` as `false`, and
-`occupied` is the building's operating hours on organisation working days.
+`excluded` covers planned activities (BLD-06) and the days of every anomaly candidate, whether or not its case has
+been confirmed yet, so a fault never becomes part of the "normal" it is judged against: if Aoife hasn't acknowledged
+a faulty weekend before the next one, the next one's baseline still doesn't learn it. Only a dismissal as
+`FALSE_POSITIVE` (the consumption was normal after all) labels the candidate so that its days return to training;
+`EXPECTED_ACTIVITY` and `DATA_ISSUE` keep them out (ANA-05, CASE-07). Labels apply to extracts built from then on;
+past jobs aren't recomputed.
 
 **Usage rules**
 - An hour is **complete** if `intervals_present = intervals_expected` and `dq_flagged = false`. Incomplete

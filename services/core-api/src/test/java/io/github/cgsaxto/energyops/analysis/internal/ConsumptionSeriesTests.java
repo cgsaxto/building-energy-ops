@@ -30,7 +30,7 @@ class ConsumptionSeriesTests {
 
 	@Test
 	void hoursFollowLocalDaysIncludingTheClockChange() {
-		List<Point> hours = ConsumptionSeries.hourly(SAT, SUN, 1, Map.of(), Map.of(), CALENDAR);
+		List<Point> hours = ConsumptionSeries.hourly(SAT, SUN, 1, Map.of(), Map.of(), List.of(), CALENDAR);
 
 		assertThat(hours).hasSize(24 + 25);
 		assertThat(hours.getFirst().start()).isEqualTo(Instant.parse("2026-10-23T23:00:00Z")); // 00:00 IST
@@ -46,7 +46,7 @@ class ConsumptionSeriesTests {
 		Map<Instant, HourlyConsumption> actual = Map.of(first, new HourlyConsumption(new BigDecimal("4.000"), 4, 0),
 				second, new HourlyConsumption(new BigDecimal("1.500"), 3, 0));
 
-		List<Point> hours = ConsumptionSeries.hourly(SAT, SAT, 2, actual, Map.of(), CALENDAR);
+		List<Point> hours = ConsumptionSeries.hourly(SAT, SAT, 2, actual, Map.of(), List.of(), CALENDAR);
 
 		assertThat(hours.get(0).complete()).isTrue();
 		assertThat(hours.get(1).complete()).isFalse();
@@ -60,7 +60,7 @@ class ConsumptionSeriesTests {
 		Instant hour = DublinTime.startOfDay(SAT);
 		Map<Instant, Expected> expected = Map.of(hour, expected("2.0", false));
 
-		List<Point> hours = ConsumptionSeries.hourly(SAT, SAT, 1, Map.of(), expected, CALENDAR);
+		List<Point> hours = ConsumptionSeries.hourly(SAT, SAT, 1, Map.of(), expected, List.of(), CALENDAR);
 
 		assertThat(hours.get(0).expectedKwh()).isEqualByComparingTo("2.0");
 		assertThat(hours.get(0).lowerKwh()).isEqualByComparingTo("1.0");
@@ -73,7 +73,7 @@ class ConsumptionSeriesTests {
 	void daysSumTheirHoursAndNeedEveryHourForAnExpectation() {
 		Map<Instant, HourlyConsumption> actual = new HashMap<>();
 		Map<Instant, Expected> expected = new HashMap<>();
-		for (Point h : ConsumptionSeries.hourly(SAT, SUN, 1, Map.of(), Map.of(), CALENDAR)) {
+		for (Point h : ConsumptionSeries.hourly(SAT, SUN, 1, Map.of(), Map.of(), List.of(), CALENDAR)) {
 			actual.put(h.start(), new HourlyConsumption(BigDecimal.ONE, 2, 0));
 			if (h.localDate().equals(SUN)) {
 				expected.put(h.start(), expected("2.0", h.localHour() == 3));
@@ -81,7 +81,7 @@ class ConsumptionSeriesTests {
 		}
 		expected.put(DublinTime.startOfDay(SAT), expected("2.0", false)); // one hour of Saturday only
 
-		List<Point> days = ConsumptionSeries.daily(ConsumptionSeries.hourly(SAT, SUN, 1, actual, expected, CALENDAR));
+		List<Point> days = ConsumptionSeries.daily(ConsumptionSeries.hourly(SAT, SUN, 1, actual, expected, List.of(), CALENDAR));
 
 		assertThat(days).extracting(Point::localDate).containsExactly(SAT, SUN);
 		Point sat = days.get(0);
@@ -103,13 +103,13 @@ class ConsumptionSeriesTests {
 	@Test
 	void aDayWithAMissingHourIsIncompleteAndADayWithoutReadingsHasNoActual() {
 		Map<Instant, HourlyConsumption> actual = new HashMap<>();
-		for (Point h : ConsumptionSeries.hourly(SAT, SAT, 1, Map.of(), Map.of(), CALENDAR)) {
+		for (Point h : ConsumptionSeries.hourly(SAT, SAT, 1, Map.of(), Map.of(), List.of(), CALENDAR)) {
 			if (h.localHour() != 5) {
 				actual.put(h.start(), new HourlyConsumption(BigDecimal.ONE, 2, 0));
 			}
 		}
 
-		List<Point> days = ConsumptionSeries.daily(ConsumptionSeries.hourly(SAT, SUN, 1, actual, Map.of(), CALENDAR));
+		List<Point> days = ConsumptionSeries.daily(ConsumptionSeries.hourly(SAT, SUN, 1, actual, Map.of(), List.of(), CALENDAR));
 
 		assertThat(days.get(0).actualKwh()).isEqualByComparingTo("23");
 		assertThat(days.get(0).complete()).isFalse();

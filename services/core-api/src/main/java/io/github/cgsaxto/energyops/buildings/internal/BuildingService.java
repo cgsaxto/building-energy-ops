@@ -2,8 +2,15 @@ package io.github.cgsaxto.energyops.buildings.internal;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -89,23 +96,23 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 	}
 
 	@Override
-	public java.util.Optional<MeterRef> byId(UUID meterId) {
+	public Optional<MeterRef> byId(UUID meterId) {
 		return meters.findById(meterId).map(m -> new MeterRef(m.id(), m.buildingId(),
 				buildings.findById(m.buildingId()).map(Building::code).orElseThrow(), m.mprn()));
 	}
 
 	@Override
-	public java.util.Optional<BuildingInfo> building(UUID buildingId) {
+	public Optional<BuildingInfo> building(UUID buildingId) {
 		return buildings.findById(buildingId).map(this::info);
 	}
 
 	@Override
-	public java.util.Optional<BuildingInfo> building(String code, BuildingScope scope) {
+	public Optional<BuildingInfo> building(String code, BuildingScope scope) {
 		return buildings.findByCode(code).map(b -> info(inScope(b, scope)));
 	}
 
 	@Override
-	public java.util.Optional<Tariff> tariffOn(UUID buildingId, java.time.LocalDate day) {
+	public Optional<Tariff> tariffOn(UUID buildingId, LocalDate day) {
 		return jdbc.sql("""
 				SELECT day_rate_eur_kwh, night_rate_eur_kwh, emission_factor_kg_kwh FROM tariff
 				WHERE building_id = ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)
@@ -126,14 +133,70 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 		if (buildingIds.isEmpty()) {
 			return Map.of();
 		}
-		Map<UUID, List<String>> byBuilding = new java.util.HashMap<>();
+		Map<UUID, List<String>> byBuilding = new HashMap<>();
 		jdbc.sql("SELECT building_id, subject FROM building_assignment WHERE building_id = ANY (?) ORDER BY subject")
 			.param(buildingIds.toArray(UUID[]::new))
 			.query(rs -> {
-				byBuilding.computeIfAbsent(rs.getObject("building_id", UUID.class), id -> new java.util.ArrayList<>())
+				byBuilding.computeIfAbsent(rs.getObject("building_id", UUID.class), id -> new ArrayList<>())
 					.add(rs.getString("subject"));
 			});
 		return byBuilding;
+	}
+
+	@Override
+	public List<PlannedActivity> plannedActivities(UUID buildingId, Instant from, Instant to) {
+		return jdbc.sql("""
+				SELECT id, starts_at, ends_at, note FROM planned_activity
+				WHERE building_id = ? AND starts_at < ? AND ends_at > ? ORDER BY starts_at
+				""").params(buildingId, to.atOffset(ZoneOffset.UTC), from.atOffset(ZoneOffset.UTC))
+			.query((rs, n) -> new PlannedActivity(rs.getObject("id", UUID.class),
+					rs.getObject("starts_at", OffsetDateTime.class).toInstant(),
+					rs.getObject("ends_at", OffsetDateTime.class).toInstant(), rs.getString("note")))
+			.list();
+	}
+
+	/** Planned activities of a building the caller may see, overlapping {@code [from, to)}. */
+	List<PlannedActivity> plannedActivities(String code, BuildingScope scope, Instant from,
+			Instant to) {
+		return plannedActivities(inScope(find(code), scope).id(), from, to);
+	}
+
+	/** BLD-06. At most 14 days long; facility managers for their own buildings. */
+	@Transactional
+	PlannedActivity addPlannedActivity(String code, BuildingScope scope, Instant startsAt,
+			Instant endsAt, String note, String actor) {
+		Building building = inScope(find(code), scope);
+		if (startsAt == null || endsAt == null || !endsAt.isAfter(startsAt)) {
+			throw new IllegalArgumentException("endsAt must be after startsAt");
+		}
+		if (Duration.between(startsAt, endsAt).compareTo(Duration.ofDays(14)) > 0) {
+			throw new IllegalArgumentException("A planned activity lasts at most 14 days");
+		}
+		if (note == null || note.isBlank() || note.length() > 500) {
+			throw new IllegalArgumentException("A note of 1 to 500 characters is required");
+		}
+		PlannedActivity activity = new PlannedActivity(Uuids.v7(), startsAt, endsAt, note.strip());
+		jdbc.sql("""
+				INSERT INTO planned_activity (id, building_id, starts_at, ends_at, note, created_by, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				""").params(activity.id(), building.id(), startsAt.atOffset(ZoneOffset.UTC),
+					endsAt.atOffset(ZoneOffset.UTC), activity.note(), actor,
+					clock.instant().atOffset(ZoneOffset.UTC))
+			.update();
+		changed("PLANNED_ACTIVITY_ADDED", building, actor, Map.of("id", activity.id().toString(), "startsAt",
+				startsAt.toString(), "endsAt", endsAt.toString(), "note", activity.note()));
+		return activity;
+	}
+
+	@Transactional
+	void removePlannedActivity(String code, BuildingScope scope, UUID id, String actor) {
+		Building building = inScope(find(code), scope);
+		int removed = jdbc.sql("DELETE FROM planned_activity WHERE id = ? AND building_id = ?")
+			.params(id, building.id()).update();
+		if (removed == 0) {
+			throw new NotFoundException("No planned activity " + id + " for " + code);
+		}
+		changed("PLANNED_ACTIVITY_REMOVED", building, actor, Map.of("id", id.toString()));
 	}
 
 	private static Building inScope(Building building, BuildingScope scope) {
@@ -205,7 +268,7 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 
 	/** Usernames of the facility managers assigned to each building. */
 	private Map<UUID, List<String>> facilityManagers(List<UUID> buildingIds) {
-		Map<UUID, List<String>> usernames = new java.util.HashMap<>();
+		Map<UUID, List<String>> usernames = new HashMap<>();
 		assignedSubjects(buildingIds).forEach((building, subjects) -> usernames.put(building, subjects.stream()
 			.map(subject -> staff.bySubject(subject).map(StaffMember::username).orElse(subject)).sorted().toList()));
 		return usernames;

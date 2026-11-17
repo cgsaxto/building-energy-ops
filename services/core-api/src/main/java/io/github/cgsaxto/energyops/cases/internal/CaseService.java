@@ -18,6 +18,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.github.cgsaxto.energyops.analysis.CandidateLabels;
 import io.github.cgsaxto.energyops.analysis.ConsumptionQuery;
 import io.github.cgsaxto.energyops.analysis.ConsumptionQuery.DailyConsumption;
 import io.github.cgsaxto.energyops.buildings.BuildingAccess;
@@ -74,6 +75,8 @@ class CaseService {
 
 	private final ConsumptionQuery consumption;
 
+	private final CandidateLabels labels;
+
 	private final ApplicationEventPublisher events;
 
 	private final JsonMapper json;
@@ -83,14 +86,15 @@ class CaseService {
 	private final OrganisationCalendar calendar = OrganisationCalendar.irish();
 
 	CaseService(CaseRepository cases, BuildingAccess access, BuildingDirectory buildings, MeterDirectory meters,
-			StaffDirectory staff, ConsumptionQuery consumption, ApplicationEventPublisher events, JsonMapper json,
-			Optional<Clock> clock) {
+			StaffDirectory staff, ConsumptionQuery consumption, CandidateLabels labels, ApplicationEventPublisher events,
+			JsonMapper json, Optional<Clock> clock) {
 		this.cases = cases;
 		this.access = access;
 		this.buildings = buildings;
 		this.meters = meters;
 		this.staff = staff;
 		this.consumption = consumption;
+		this.labels = labels;
 		this.events = events;
 		this.json = json;
 		this.clock = clock.orElse(Clock.systemUTC());
@@ -209,9 +213,17 @@ class CaseService {
 		return view;
 	}
 
+	/**
+	 * CASE-07: the reason also labels the case's anomaly candidates in analysis, as evaluation data and for training
+	 * exclusion (ANA-05: a FALSE_POSITIVE's days return to baseline training).
+	 */
 	@Transactional
 	CaseView dismiss(Authentication caller, String reference, long version, DismissReason reason, String note) {
-		return change(caller, reference, version, (c, actor) -> c.dismiss(actor, reason, note));
+		CaseView view = change(caller, reference, version, (c, actor) -> c.dismiss(actor, reason, note));
+		UUID id = cases.findByReference(reference).orElseThrow().snapshot().id();
+		labels.label(cases.occurrences(id).stream().filter(o -> o.source().equals("ANOMALY_CANDIDATE"))
+			.map(OccurrenceRow::sourceId).toList(), reason.name());
+		return view;
 	}
 
 	@Transactional

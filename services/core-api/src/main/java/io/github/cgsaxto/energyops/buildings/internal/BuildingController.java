@@ -2,7 +2,9 @@ package io.github.cgsaxto.energyops.buildings.internal;
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -13,6 +15,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory.PlannedActivity;
 import io.github.cgsaxto.energyops.buildings.Mprn;
 import io.github.cgsaxto.energyops.buildings.internal.BuildingService.BuildingView;
 
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -93,6 +97,39 @@ class BuildingController {
 		BuildingView updated = service.addMeter(code, new Mprn(request.mprn()), request.serialNumber(),
 				caller.getName());
 		return ResponseEntity.created(URI.create("/api/v1/buildings/" + code)).body(updated);
+	}
+
+	record NewPlannedActivity(OffsetDateTime startsAt, OffsetDateTime endsAt, String note) {
+	}
+
+	@GetMapping("/{code}/planned-activities")
+	@PreAuthorize(READERS)
+	@Operation(summary = "Planned activities overlapping [from, to) (BLD-06)")
+	List<PlannedActivity> plannedActivities(
+			@PathVariable String code, @RequestParam OffsetDateTime from,
+			@RequestParam OffsetDateTime to, Authentication caller) {
+		return service.plannedActivities(code, service.scopeOf(caller), from.toInstant(), to.toInstant());
+	}
+
+	@PostMapping("/{code}/planned-activities")
+	@PreAuthorize("hasAnyRole('ENERGY_MANAGER', 'FACILITY_MANAGER')")
+	@Operation(summary = "Register a planned activity: its hours are expected to look occupied and are kept out of "
+			+ "baseline training")
+	ResponseEntity<PlannedActivity> addPlannedActivity(
+			@PathVariable String code, @RequestBody NewPlannedActivity body, Authentication caller) {
+		var activity = service.addPlannedActivity(code, service.scopeOf(caller),
+				body.startsAt() == null ? null : body.startsAt().toInstant(),
+				body.endsAt() == null ? null : body.endsAt().toInstant(), body.note(), caller.getName());
+		return ResponseEntity.created(URI.create("/api/v1/buildings/" + code + "/planned-activities/" + activity.id()))
+			.body(activity);
+	}
+
+	@DeleteMapping("/{code}/planned-activities/{id}")
+	@PreAuthorize("hasAnyRole('ENERGY_MANAGER', 'FACILITY_MANAGER')")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Remove a planned activity")
+	void removePlannedActivity(@PathVariable String code, @PathVariable UUID id, Authentication caller) {
+		service.removePlannedActivity(code, service.scopeOf(caller), id, caller.getName());
 	}
 
 	record CreateBuilding(

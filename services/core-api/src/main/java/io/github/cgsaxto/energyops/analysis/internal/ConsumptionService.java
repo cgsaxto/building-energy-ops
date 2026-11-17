@@ -45,7 +45,8 @@ class ConsumptionService implements ConsumptionQuery {
 		BuildingInfo building = buildings.building(buildingId)
 			.orElseThrow(() -> new NotFoundException("No building " + buildingId));
 		return ConsumptionSeries.daily(hourly(building, from, to)).stream()
-			.map(d -> new DailyConsumption(d.localDate(), d.dayType().name(), d.actualKwh(), d.complete(),
+			.map(d -> new DailyConsumption(d.localDate(), d.dayType().name(), d.plannedActivity(), d.actualKwh(),
+					d.complete(),
 					d.expectedKwh()))
 			.toList();
 	}
@@ -55,7 +56,7 @@ class ConsumptionService implements ConsumptionQuery {
 		Instant end = DublinTime.startOfDay(to.plusDays(1));
 		return ConsumptionSeries.hourly(from, to, building.meterIds().size(),
 				building.meterIds().isEmpty() ? Map.of() : data.hourlyConsumption(building.meterIds(), start, end),
-				expected(building.id(), start, end), calendar);
+				expected(building.id(), start, end), buildings.plannedActivities(building.id(), start, end), calendar);
 	}
 
 	private Map<Instant, Expected> expected(UUID buildingId, Instant start, Instant end) {

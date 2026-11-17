@@ -1,6 +1,7 @@
 package io.github.cgsaxto.energyops.buildings;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -30,6 +31,16 @@ public interface BuildingDirectory {
 	List<String> facilityManagers(UUID buildingId);
 
 	record Tariff(BigDecimal dayRateEurPerKwh, BigDecimal nightRateEurPerKwh, BigDecimal emissionFactorKgPerKwh) {
+	}
+
+	/** BLD-06: planned activities overlapping {@code [from, to)}. Not scoped: for system processes. */
+	List<PlannedActivity> plannedActivities(UUID buildingId, Instant from, Instant to);
+
+	record PlannedActivity(UUID id, Instant startsAt, Instant endsAt, String note) {
+
+		public boolean covers(Instant hourStart) {
+			return hourStart.isBefore(endsAt) && hourStart.plusSeconds(3600).isAfter(startsAt);
+		}
 	}
 
 	/**

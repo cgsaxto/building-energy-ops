@@ -127,7 +127,8 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
 - `GET /api/v1/buildings/{code}/consumption?from&to&granularity=hour|day` returns actual, expected and
   band, ready for charting. `from`/`to` are inclusive Europe/Dublin dates (hours: ≤ 31 days, days: ≤ 366).
   Expected values come from `expected_consumption`, the newest applied analysis per building-hour; they are
-  null where no analysis covered the hour (detection evaluates non-working days only). Days carry no band:
+  null where no analysis covered the hour (detection evaluates non-working days only). `plannedActivity` marks
+  hours (and days) inside a planned activity, for shading. Days carry no band:
   hourly residuals are autocorrelated, so no valid daily interval follows from the hourly ones. Hourly data is
   for energy and facility managers (their own buildings); viewers get days (threat model T5).
 - Cases: `GET /api/v1/cases?state&building&mine&cursor&limit` (newest first, keyset cursor) and

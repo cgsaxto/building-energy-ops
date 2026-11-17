@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory.PlannedActivity;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyConsumption;
 import io.github.cgsaxto.energyops.shared.calendar.DayType;
 import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
@@ -22,6 +23,7 @@ import io.github.cgsaxto.energyops.shared.time.DublinTime;
  * <ul>
  * <li>An hour is {@code complete} when every meter-interval has a reading. {@code actualKwh} is the sum of what
  * arrived, so a partial hour is shown but marked.</li>
+ * <li>{@code plannedActivity} marks hours inside a planned activity (BLD-06), and days with any, for shading.</li>
  * <li>Expected values and the 95 % band come from the newest analysis that covered the hour, and are null where
  * none did (detection evaluates non-working days only).</li>
  * <li>A day sums its hours (23 or 25 on clock-change days). Its expected value needs every hour of the day.
@@ -52,15 +54,16 @@ final class ConsumptionSeries {
 	 * @param localHour  Europe/Dublin hour of day (0-23); null for days
 	 * @param lowerKwh   null for days, and where there is no expectation
 	 */
-	record Point(Instant start, LocalDate localDate, Integer localHour, DayType dayType, BigDecimal actualKwh,
-			boolean complete, BigDecimal expectedKwh, BigDecimal lowerKwh, BigDecimal upperKwh, Boolean lowConfidence) {
+	record Point(Instant start, LocalDate localDate, Integer localHour, DayType dayType, boolean plannedActivity,
+			BigDecimal actualKwh, boolean complete, BigDecimal expectedKwh, BigDecimal lowerKwh, BigDecimal upperKwh,
+			Boolean lowConfidence) {
 	}
 
 	private ConsumptionSeries() {
 	}
 
 	static List<Point> hourly(LocalDate from, LocalDate to, int meters, Map<Instant, HourlyConsumption> actual,
-			Map<Instant, Expected> expected, OrganisationCalendar calendar) {
+			Map<Instant, Expected> expected, List<PlannedActivity> activities, OrganisationCalendar calendar) {
 		Instant end = DublinTime.startOfDay(to.plusDays(1));
 		int intervalsExpected = 2 * meters;
 		List<Point> points = new ArrayList<>();
@@ -68,8 +71,9 @@ final class ConsumptionSeries {
 			ZonedDateTime local = hour.atZone(DublinTime.ZONE);
 			HourlyConsumption a = actual.get(hour);
 			Expected e = expected.get(hour);
+			Instant h = hour;
 			points.add(new Point(hour, local.toLocalDate(), local.getHour(), calendar.dayType(local.toLocalDate()),
-					a == null ? null : a.kwh(), meters > 0 && a != null && a.intervalsPresent() == intervalsExpected,
+					activities.stream().anyMatch(p -> p.covers(h)), a == null ? null : a.kwh(), meters > 0 && a != null && a.intervalsPresent() == intervalsExpected,
 					e == null ? null : e.kwh(), e == null ? null : e.lower(), e == null ? null : e.upper(),
 					e == null ? null : e.lowConfidence()));
 		}
@@ -87,12 +91,14 @@ final class ConsumptionSeries {
 			boolean complete = true;
 			boolean allExpected = true;
 			boolean lowConfidence = false;
+			boolean planned = false;
 			for (; i < hours.size() && hours.get(i).localDate().equals(date); i++) {
 				Point h = hours.get(i);
 				if (h.actualKwh() != null) {
 					actual = actual == null ? h.actualKwh() : actual.add(h.actualKwh());
 				}
 				complete &= h.complete();
+				planned |= h.plannedActivity();
 				if (h.expectedKwh() == null) {
 					allExpected = false;
 				}
@@ -101,7 +107,7 @@ final class ConsumptionSeries {
 					lowConfidence |= h.lowConfidence();
 				}
 			}
-			days.add(new Point(start, date, null, hours.get(i - 1).dayType(), actual, complete,
+			days.add(new Point(start, date, null, hours.get(i - 1).dayType(), planned, actual, complete,
 					allExpected ? expected : null, null, null, allExpected ? lowConfidence : null));
 		}
 		return days;

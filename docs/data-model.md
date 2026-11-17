@@ -134,6 +134,7 @@ erDiagram
         numeric excess_kwh
         numeric est_cost_eur
         real score
+        text label "FALSE_POSITIVE|EXPECTED_ACTIVITY|DATA_ISSUE, from a dismissal"
     }
     CASE_OCCURRENCE {
         uuid id PK
