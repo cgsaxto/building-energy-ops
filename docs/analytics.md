@@ -127,14 +127,29 @@ values, ≥ 3 consecutive days of estimated reads ([requirements DQ](requirement
 - `E_f` = mean excess per fault-state affected day.
 - `E_r` = mean excess per reporting affected day, with a 90 % CI from a day-block bootstrap.
 - `band_share` = share of reporting affected hours inside the normal 95 % band.
+- `F`, the **fault reference**: what the fault would add per reporting affected day had it persisted. A fault's
+  excess depends on the weather (an HVAC fault heats more on colder days), so `E_f` from warmer fault days isn't
+  a fair yardstick for colder reporting days:
+  1. **Enough fault days for a temperature term** (≥ 8, as for savings): `F` = the fault excess profile (hour of
+     day + temperature, §4.3) predicted at the reporting period's own complete hours, i.e. the same times of
+     day and temperatures, averaged per day. Only then can `WORSENED` be claimed.
+  2. **Too few fault days** to correct for weather reliably: `F` = `E_f`, `RECOVERED` and `PARTIALLY_RECOVERED`
+     keep their rules, and `WORSENED` isn't claimed: a reporting excess above `E_f` can't be told apart from
+     colder weather, so it is `NOT_RECOVERED`.
 
 | `recovery_outcome` | Rule (evaluated top to bottom) |
 |---|---|
 | `INSUFFICIENT_DATA` | Reporting period < 90 % complete hours, or < 4 complete affected days |
-| `RECOVERED` | `band_share ≥ 0.8` **and** upper CI of `E_r` ≤ max(0.1 × `E_f`, `abs_threshold`) |
-| `WORSENED` | lower CI of `E_r` > `E_f` |
-| `PARTIALLY_RECOVERED` | `E_r` ≤ 0.5 × `E_f` |
+| `RECOVERED` | `band_share ≥ 0.8` **and** upper CI of `E_r` ≤ max(0.1 × `F`, `abs_threshold`) |
+| `WORSENED` | only with a weather-adjusted `F` (case 1): lower CI of `E_r` > `F` |
+| `PARTIALLY_RECOVERED` | `E_r` ≤ 0.5 × `F` |
 | `NOT_RECOVERED` | otherwise |
+
+The result reports `F` (`reporting.fault_reference_kwh`) and whether it is weather-adjusted
+(`reporting.weather_adjusted`). Tests check both cases against the simulator: Cork's fix that didn't work (2 fault
+days; colder mid-October weather really raised the fault's daily effect from 170 to 203 kWh) stays
+`NOT_RECOVERED`; with 8 fault days, the same fault continuing in colder weather is `NOT_RECOVERED`, while lights
+also left on after the "fix" make the adjusted excess clearly larger: `WORSENED`.
 
 ### 4.3 Savings estimate
 

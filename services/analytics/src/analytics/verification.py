@@ -71,7 +71,7 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
         result.update(
             recovery_outcome="INSUFFICIENT_DATA",
             fault=_fault_summary(fault_days),
-            reporting=_reporting_summary(reporting, report_days, None, None),
+            reporting=_reporting_summary(reporting, report_days, None, None, None, False),
             savings=_not_estimable(),
             naive=_naive(fault_days, report_days, resolved_on, p),
             days=_day_rows(fault_days, "FAULT") + _day_rows(report_days, "REPORTING"),
@@ -97,10 +97,12 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
     report_days = _days(reporting, model, p)
     rng = np.random.default_rng(p["seed"])
 
-    recovery, e_r, ci = _recovery(fault_days, report_days, reporting, p, rng)
+    persisting = _persisting_excess(fault, reporting, fault_days, report_days, p)
+    recovery, e_r, ci, reference = _recovery(fault_days, report_days, reporting, persisting, p, rng)
     result["recovery_outcome"] = recovery
     result["fault"] = _fault_summary(fault_days)
-    result["reporting"] = _reporting_summary(reporting, report_days, e_r, ci)
+    adjusted = persisting is not None
+    result["reporting"] = _reporting_summary(reporting, report_days, e_r, ci, reference, adjusted)
 
     savings, avoided_by_day = _savings(
         model,
@@ -162,30 +164,51 @@ def _complete(days: list[dict]) -> list[dict]:
 # --- Recovery (§4.2) ------------------------------------------------------------------------------
 
 
-def _recovery(fault_days, report_days, reporting, p, rng):
+def _recovery(fault_days, report_days, reporting, persisting, p, rng):
+    """§4.2. The fault reference F is what the fault would add per reporting day: with enough fault days for a
+    temperature term, its profile predicted at the reporting hours' times and temperatures (``persisting``);
+    otherwise the mean fault-day excess E_f, which can't separate a worse fault from colder weather, so
+    WORSENED is only ever claimed against the weather-adjusted reference."""
     used = _complete(report_days)
     hours = len(reporting)
     complete_share = float(reporting["complete"].sum()) / hours if hours else 0.0
     if complete_share < p["min_complete_share"] or len(used) < p["min_reporting_days"]:
-        return "INSUFFICIENT_DATA", None, None
+        return "INSUFFICIENT_DATA", None, None, None
     excess = np.array([d["excess_kwh"] for d in used])
     e_r = float(excess.mean())
     means = excess[rng.integers(0, len(excess), size=(p["bootstrap_iterations"], len(excess)))].mean(axis=1)
     ci = (float(np.percentile(means, 5)), float(np.percentile(means, 95)))
     fault_used = _complete(fault_days)
     e_f = float(np.mean([d["excess_kwh"] for d in fault_used])) if fault_used else None
+    reference = persisting if persisting is not None else e_f
     band = _band_share(reporting)
 
     limit = p["abs_threshold_kwh"]
-    if e_f is not None:
-        limit = max(p["recovered_rel_excess"] * e_f, limit)
+    if reference is not None:
+        limit = max(p["recovered_rel_excess"] * reference, limit)
     if band >= p["recovered_band_share"] and ci[1] <= limit:
-        return "RECOVERED", e_r, ci
-    if e_f is not None and ci[0] > e_f:
-        return "WORSENED", e_r, ci
-    if e_f is not None and e_r <= p["partial_rel_excess"] * e_f:
-        return "PARTIALLY_RECOVERED", e_r, ci
-    return "NOT_RECOVERED", e_r, ci
+        return "RECOVERED", e_r, ci, reference
+    if persisting is not None and ci[0] > persisting:
+        return "WORSENED", e_r, ci, reference
+    if reference is not None and e_r <= p["partial_rel_excess"] * reference:
+        return "PARTIALLY_RECOVERED", e_r, ci, reference
+    return "NOT_RECOVERED", e_r, ci, reference
+
+
+def _persisting_excess(fault, reporting, fault_days, report_days, p) -> float | None:
+    """Mean excess per complete reporting day that the fault would have added had it persisted, from its
+    profile with a temperature term at the reporting hours' times and temperatures; None with too few fault
+    days for a reliable temperature term."""
+    fault_used = _complete(fault_days)
+    report_used = _complete(report_days)
+    if len(fault_used) < p["temperature_term_min_fault_days"] or not report_used:
+        return None
+    profile = _profile([_arrays(fault, d["date"]) for d in fault_used], with_temperature=True)
+    per_day = []
+    for d in report_used:
+        hour, temp, _, _ = _arrays(reporting, d["date"])
+        per_day.append(float(profile(hour, temp).sum()))
+    return float(np.mean(per_day))
 
 
 # --- Savings (§4.3) -------------------------------------------------------------------------------
@@ -304,7 +327,7 @@ def _fault_summary(fault_days: list[dict]) -> dict:
     }
 
 
-def _reporting_summary(reporting: pd.DataFrame, report_days, e_r, ci) -> dict:
+def _reporting_summary(reporting: pd.DataFrame, report_days, e_r, ci, reference, weather_adjusted) -> dict:
     hours = len(reporting)
     present = float(reporting["intervals_present"].sum())
     return {
@@ -315,6 +338,8 @@ def _reporting_summary(reporting: pd.DataFrame, report_days, e_r, ci) -> dict:
         "ci_low_kwh": None if ci is None else round(ci[0], 3),
         "ci_high_kwh": None if ci is None else round(ci[1], 3),
         "band_share": None if e_r is None else round(_band_share(reporting), 4),
+        "fault_reference_kwh": None if reference is None else round(reference, 3),
+        "weather_adjusted": weather_adjusted,
         "estimated_read_share": (
             round(float(reporting["intervals_estimated"].sum()) / present, 4) if present else 0.0
         ),

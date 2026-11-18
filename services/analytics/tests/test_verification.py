@@ -9,11 +9,14 @@ import csv
 import dataclasses
 import datetime as dt
 import json
+import tempfile
 import uuid
+from functools import cache
 from pathlib import Path
 
 import pytest
 from simulator import extract as sim_extract
+from simulator import model, output, presets
 from test_detection import _generated, _rows, _weather
 
 from analytics import extract, towt, verification, worker
@@ -125,6 +128,76 @@ def test_galway_three_faulty_weekends_give_an_estimate_whose_ci_contains_the_tru
     assert savings["ci_low_kwh"] <= truth <= savings["ci_high_kwh"]
     assert savings["ci_low_kwh"] <= savings["avoided_kwh"] <= savings["ci_high_kwh"]
     assert result["reporting"]["band_share"] >= 0.8
+
+
+# --- Not recovered vs worsened (§4.2): weather must not pass for a worse fault ----------------------------
+
+
+def test_cork_fix_that_didnt_work_is_not_recovered_even_though_colder_weather_raised_the_excess():
+    # Same fault, never fixed. Mid-October is colder, so it really adds more per day than on 3-4 Oct, but two
+    # fault days allow no temperature term: the excess can't tell a worse fault from colder weather.
+    effect = true_effect("brightwater-oct-2026-not-fixed", "CRK-01")
+    reporting_days = ["2026-10-10", "2026-10-11", "2026-10-17", "2026-10-18"]
+    assert sum(effect[d] for d in reporting_days) / 4 > (effect["2026-10-03"] + effect["2026-10-04"]) / 2
+
+    result = run("brightwater-oct-2026-not-fixed", *CORK[1:])
+
+    assert result["reporting"]["weather_adjusted"] is False
+    assert result["reporting"]["mean_excess_kwh"] > result["fault"]["mean_excess_kwh"]
+    assert result["recovery_outcome"] == "NOT_RECOVERED"  # docs/demo-scenario.md, secondary scenario 3
+
+
+LONG_FAULT = ("GWY-01", "2026-08-29", "2026-09-22T10:00:00Z", "2026-09-23", "2026-10-06")
+
+
+def test_with_enough_fault_days_the_same_fault_in_colder_weather_is_still_not_recovered():
+    # Four faulty weekends (8 days) before a "fix" that didn't work: the profile gets a temperature term.
+    result = run_custom("long-fault-continues", worse_after_fix_kw=0.0)
+
+    assert result["fault"]["complete_days"] == 8
+    assert result["reporting"]["weather_adjusted"] is True
+    # The reporting excess matches what the same fault adds in that weather: not worse.
+    assert result["reporting"]["ci_low_kwh"] <= result["reporting"]["fault_reference_kwh"]
+    assert result["recovery_outcome"] == "NOT_RECOVERED"
+
+
+def test_with_enough_fault_days_a_clearly_larger_adjusted_excess_is_worsened():
+    # As above, and from the "fix" on, lights are also left on whenever the office is unoccupied (+3 kW).
+    result = run_custom("long-fault-worsens", worse_after_fix_kw=3.0)
+
+    assert result["reporting"]["weather_adjusted"] is True
+    assert result["reporting"]["ci_low_kwh"] > result["reporting"]["fault_reference_kwh"]
+    assert result["recovery_outcome"] == "WORSENED"
+
+
+def run_custom(name: str, worse_after_fix_kw: float) -> dict:
+    data = _custom_extract(name, worse_after_fix_kw)
+    m, data = manifest("custom", *LONG_FAULT, data=data)
+    return verification.run(m, data, "test")
+
+
+@cache
+def _custom_extract(name: str, worse_after_fix_kw: float) -> bytes:
+    """Galway's HVAC weekend fault from Fri 28 Aug, never fixed; optionally lights left on from the "fix"."""
+
+    def local(text):
+        return dt.datetime.fromisoformat(text).replace(tzinfo=model.DUBLIN)
+
+    events = [model.HvacWeekendSchedule("GWY-01", model.Window(local("2026-08-28T18:00"), None))]
+    if worse_after_fix_kw:
+        events.append(
+            model.LightingLeftOn("GWY-01", model.Window(local("2026-09-22T11:00"), None), worse_after_fix_kw)
+        )
+    scenario = model.Scenario(
+        name=name,
+        first_day=presets.FIRST_DAY,
+        last_day=dt.date(2026, 10, 15),
+        buildings=presets.BUILDINGS,
+        events=events,
+    )
+    folder = Path(tempfile.mkdtemp(prefix=f"sim-{name}-"))
+    output.generate(scenario, _weather(), folder)
+    return sim_extract.write(sim_extract.build(folder, "GWY-01", _weather()), folder / "GWY-01.csv.gz")
 
 
 # --- Data sufficiency ------------------------------------------------------------------------------------
