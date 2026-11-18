@@ -26,11 +26,12 @@ import subprocess
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from types import ModuleType
 from typing import Protocol
 
 import jsonschema
 
-from analytics import __version__, contracts, detection
+from analytics import __version__, contracts, detection, verification
 
 log = logging.getLogger("analytics.worker")
 
@@ -71,6 +72,27 @@ class SimulatedCrash(RuntimeError):  # noqa: N818 (a crash, not an error the cod
     pass
 
 
+@dataclass(frozen=True)
+class Kind:
+    """What a request's ``kind`` means: its contracts and the module whose ``run`` computes it (looked up
+    at call time, so tests can replace it)."""
+
+    manifest_schema: str
+    result_schema: str
+    module: ModuleType
+
+    def run(self, manifest: dict, data: bytes, model_version: str) -> dict:
+        return self.module.run(manifest, data, model_version)
+
+
+KINDS = {
+    "DETECTION": Kind("manifest.schema.json", "result.schema.json", detection),
+    "VERIFICATION": Kind(
+        "verification-manifest.schema.json", "verification-result.schema.json", verification
+    ),
+}
+
+
 class Outcome(Enum):
     COMPUTED = "computed"
     REUSED = "reused"
@@ -97,19 +119,20 @@ def handle(
     if manifest_bytes is None:
         raise FileNotFoundError(request["manifest_key"])
     manifest = json.loads(manifest_bytes)
-    contracts.validate(manifest, "manifest.schema.json")
+    kind = KINDS[request["kind"]]
+    contracts.validate(manifest, kind.manifest_schema)
     if manifest["job_id"] != request["job_id"]:
         raise ValueError("manifest belongs to another job")
 
     key = result_key(request["job_id"])
     existing = store.get(key)
-    if existing is not None and _matches(existing, manifest):
+    if existing is not None and _matches(existing, manifest, kind):
         body, outcome = existing, Outcome.REUSED
     else:
         data = store.get(manifest["extract"]["object_key"])
         if data is None:
             raise FileNotFoundError(manifest["extract"]["object_key"])
-        result = detection.run(manifest, data, model_version)
+        result = kind.run(manifest, data, model_version)
         body = encode(result)
         store.put(key, body, "application/json")
         outcome = Outcome.COMPUTED
@@ -140,11 +163,11 @@ def _reject_constant(name: str) -> float:
     raise ValueError(f"non-standard JSON number {name}")
 
 
-def _matches(existing: bytes, manifest: dict) -> bool:
+def _matches(existing: bytes, manifest: dict, kind: Kind) -> bool:
     """Reuses only a result core-api would accept; others (e.g. from an older version) are recomputed."""
     try:
         stored = json.loads(existing, parse_constant=_reject_constant)
-        contracts.validate(stored, "result.schema.json")
+        contracts.validate(stored, kind.result_schema)
     except (ValueError, jsonschema.ValidationError):
         return False
     return (

@@ -5,7 +5,7 @@
   "required": ["job_id", "kind", "manifest_key"],
   "properties": {
     "job_id": {"type": "string", "format": "uuid"},
-    "kind": {"enum": ["DETECTION"]},
+    "kind": {"enum": ["DETECTION", "VERIFICATION"], "description": "Which manifest and result schemas apply: manifest/result.schema.json or verification-manifest/result.schema.json"},
     "manifest_key": {"type": "string"}
   }
 }

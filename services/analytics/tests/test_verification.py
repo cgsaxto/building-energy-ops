@@ -1,0 +1,257 @@
+"""Verification judged against the simulator's ground truth (docs/analytics.md §4, ADR-0014).
+
+Truth comes from the simulator's daily totals with and without its events: on a fault day, the difference is
+the fault's real effect. Under the persistence assumption the true saving over the reporting period is the
+mean fault-day effect times the reporting period's affected days.
+"""
+
+import csv
+import dataclasses
+import datetime as dt
+import json
+import uuid
+from pathlib import Path
+
+import pytest
+from simulator import extract as sim_extract
+from test_detection import _generated, _rows, _weather
+
+from analytics import extract, towt, verification, worker
+from analytics.worker import Message, Outcome
+
+CORK = ("brightwater-oct-2026", "CRK-01", "2026-10-03", "2026-10-08T13:10:00Z", "2026-10-09", "2026-10-22")
+GALWAY = ("gwy-sep-2026", "GWY-01", "2026-09-05", "2026-09-22T10:00:00Z", "2026-09-23", "2026-10-06")
+
+PARAMETERS = {
+    "min_training_weeks": 4,
+    "min_complete_share": 0.9,
+    "abs_threshold_kwh": 15.0,
+    "recovered_band_share": 0.8,
+    "recovered_rel_excess": 0.1,
+    "partial_rel_excess": 0.5,
+    "min_reporting_days": 4,
+    "estimated_min_fault_days": 4,
+    "estimated_min_fault_weeks": 2,
+    "estimated_max_estimated_share": 0.25,
+    "temperature_term_min_fault_days": 8,
+    "bootstrap_iterations": 1000,
+    "seed": 42,
+    "naive_window_days": 14,
+}
+
+
+def extract_bytes(preset: str, building: str, shutdown: tuple[str, ...] = ()) -> bytes:
+    """The simulator's extract; ``shutdown`` days become organisation non-working days, as core-api would mark
+    them (BLD-05): NON_WORKING and unoccupied."""
+    rows = sim_extract.build(_generated(preset), building, _weather())
+    for row in rows:
+        if row["local_date"] in shutdown:
+            row["day_type"], row["occupied"] = "NON_WORKING", "false"
+    folder = Path(_generated(preset))
+    return sim_extract.write(rows, folder / f"{building}-verification-{len(shutdown)}.csv.gz")
+
+
+def manifest(preset, building, fault_from, resolved_at, reporting_from, reporting_to, data=None, **overrides):
+    data = data if data is not None else extract_bytes(preset, building)
+    start = dt.date.fromisoformat(fault_from)
+    return {
+        "schema_version": 1,
+        "job_id": str(uuid.uuid4()),
+        "kind": "VERIFICATION",
+        "building": {"code": building, "timezone": "Europe/Dublin"},
+        "case": {"reference": "EN-2026-0001", "type": "NON_WORKING_DAY_HIGH_USAGE"},
+        "training": {
+            "from": (start - dt.timedelta(weeks=8)).isoformat(),
+            "to": (start - dt.timedelta(days=1)).isoformat(),
+        },
+        "fault": {"from": fault_from, "to": resolved_at[:10]},
+        "resolved_at": resolved_at,
+        "reporting": {"from": reporting_from, "to": reporting_to},
+        "parameters": {**PARAMETERS, **overrides},
+        "extract": {"object_key": "x", "sha256": extract.sha256(data), "rows": _rows(data)},
+    }, data
+
+
+def run(*scenario, **overrides) -> dict:
+    m, data = manifest(*scenario, **overrides)
+    return verification.run(m, data, "test")
+
+
+def true_effect(preset: str, building: str) -> dict[str, float]:
+    with (_generated(preset) / "daily_totals.csv").open() as f:
+        return {
+            r["day"]: float(r["kwh"]) - float(r["kwh_without_events"])
+            for r in csv.DictReader(f)
+            if r["building"] == building
+        }
+
+
+def days(result: dict, period: str) -> list[dict]:
+    return [d for d in result["days"] if d["period"] == period]
+
+
+# --- Recovery and savings against the truth --------------------------------------------------------------
+
+
+def test_cork_recovers_with_an_indicative_saving_close_to_the_truth():
+    result = run(*CORK)
+
+    assert result["recovery_outcome"] == "RECOVERED"
+    assert result["fault"]["complete_days"] == 2
+    effect = true_effect("brightwater-oct-2026", "CRK-01")
+    true_fault_excess = (effect["2026-10-03"] + effect["2026-10-04"]) / 2
+    assert result["fault"]["mean_excess_kwh"] == pytest.approx(true_fault_excess, rel=0.1)
+
+    savings = result["savings"]
+    assert savings["status"] == "INDICATIVE"  # one faulty weekend: no CI is claimed
+    assert savings["fault_days_used"] == 2 and savings["fault_weeks"] == 1
+    assert savings["ci_low_kwh"] is None and savings["ci_high_kwh"] is None
+    reporting_days = [d["date"] for d in days(result, "REPORTING")]
+    assert reporting_days == ["2026-10-10", "2026-10-11", "2026-10-17", "2026-10-18"]
+    assert savings["avoided_kwh"] == pytest.approx(true_fault_excess * 4, rel=0.1)  # docs: "≈ 680 kWh"
+    assert result["naive"]["before_mean_kwh"] > 3 * result["naive"]["after_mean_kwh"]
+
+
+def test_galway_three_faulty_weekends_give_an_estimate_whose_ci_contains_the_truth():
+    result = run(*GALWAY)
+
+    assert result["recovery_outcome"] == "RECOVERED"
+    savings = result["savings"]
+    assert savings["status"] == "ESTIMATED"
+    assert savings["fault_days_used"] == 6 and savings["fault_weeks"] == 3
+    effect = true_effect("gwy-sep-2026", "GWY-01")
+    fault_dates = [d["date"] for d in days(result, "FAULT")]
+    truth = sum(effect[d] for d in fault_dates) / len(fault_dates) * len(days(result, "REPORTING"))
+    assert savings["ci_low_kwh"] <= truth <= savings["ci_high_kwh"]
+    assert savings["ci_low_kwh"] <= savings["avoided_kwh"] <= savings["ci_high_kwh"]
+    assert result["reporting"]["band_share"] >= 0.8
+
+
+# --- Data sufficiency ------------------------------------------------------------------------------------
+
+
+def test_four_fault_days_in_one_week_are_not_enough_for_an_estimate():
+    # Monday to Thursday of one week are an organisation shutdown: 4 complete fault days, but 1 distinct week.
+    shutdown = ("2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17")
+    data = extract_bytes("gwy-sep-2026", "GWY-01", shutdown=shutdown)
+    fault_and_reporting = ("2026-09-14", "2026-09-18T10:00:00Z", "2026-09-19", "2026-10-02")
+    m, data = manifest(*GALWAY[:2], *fault_and_reporting, data=data)
+
+    savings = verification.run(m, data, "test")["savings"]
+
+    assert savings["fault_days_used"] == 4 and savings["fault_weeks"] == 1
+    assert savings["status"] == "INDICATIVE"
+
+
+def test_too_few_reporting_days_is_insufficient_and_savings_not_estimable():
+    result = run(*CORK[:4], "2026-10-09", "2026-10-11")  # one weekend: 2 affected days < 4
+
+    assert result["recovery_outcome"] == "INSUFFICIENT_DATA"
+    assert result["reporting"]["affected_days"] == 2
+    assert result["savings"]["status"] == "NOT_ESTIMABLE"
+    assert result["savings"]["avoided_kwh"] is None
+
+
+def test_without_enough_normal_history_nothing_is_claimed():
+    result = run(*CORK, min_training_weeks=20)  # 8 weeks extracted
+
+    assert result["model"]["status"] == "INSUFFICIENT_TRAINING_DATA"
+    assert result["low_confidence"] is True
+    assert result["recovery_outcome"] == "INSUFFICIENT_DATA"
+    assert result["savings"]["status"] == "NOT_ESTIMABLE"
+
+
+def test_a_baseline_failing_ashrae_still_answers_recovery_but_not_savings(monkeypatch):
+    original = towt.fit
+    monkeypatch.setattr(verification.towt, "fit", lambda t: dataclasses.replace(original(t), cv_rmse=0.5))
+
+    result = run(*CORK)
+
+    assert result["low_confidence"] is True
+    assert result["recovery_outcome"] == "RECOVERED"
+    assert result["savings"]["status"] == "NOT_ESTIMABLE"
+
+
+# --- Which days count --------------------------------------------------------------------------------------
+
+
+def test_an_organisation_shutdown_weekday_counts_as_an_affected_day():
+    data = extract_bytes("brightwater-oct-2026", "CRK-01", shutdown=("2026-10-12",))
+    m, data = manifest(*CORK, data=data)
+
+    result = verification.run(m, data, "test")
+
+    assert [d["date"] for d in days(result, "REPORTING")] == [
+        "2026-10-10",
+        "2026-10-11",
+        "2026-10-12",
+        "2026-10-17",
+        "2026-10-18",
+    ]
+    assert result["reporting"]["affected_days"] == 5
+
+
+def test_the_day_of_resolution_belongs_to_neither_period():
+    # Resolved on Sunday morning: that Sunday is half faulty, half fixed.
+    result = run(*CORK[:3], "2026-10-04T11:00:00Z", "2026-10-05", "2026-10-25")
+
+    assert [d["date"] for d in days(result, "FAULT")] == ["2026-10-03"]
+    assert "2026-10-04" not in [d["date"] for d in result["days"]]
+    assert days(result, "REPORTING")[0]["date"] == "2026-10-10"
+
+
+# --- Reproducibility and the contract ---------------------------------------------------------------------
+
+
+def test_results_are_reproducible_from_the_seed():
+    m, data = manifest(*GALWAY)
+    first = verification.run(m, data, "test")
+    again = verification.run(m, data, "test")
+    other = verification.run({**m, "parameters": {**m["parameters"], "seed": 7}}, data, "test")
+
+    assert worker.encode(first) == worker.encode(again)
+    assert first["seed"] == 42
+    assert (other["savings"]["ci_low_kwh"], other["savings"]["ci_high_kwh"]) != (
+        first["savings"]["ci_low_kwh"],
+        first["savings"]["ci_high_kwh"],
+    )
+
+
+def test_the_worker_runs_verification_requests():
+    m, data = manifest(*CORK)
+    job = m["job_id"]
+    store = _Store({f"jobs/{job}/manifest.json": json.dumps(m).encode(), "x": data})
+    requests, results = _Queue(), _Queue()
+    request = {"job_id": job, "kind": "VERIFICATION", "manifest_key": f"jobs/{job}/manifest.json"}
+    message = Message(json.dumps(request), "r-1")
+
+    assert worker.handle(message, store, requests, results, "test") is Outcome.COMPUTED
+    stored = json.loads(store.objects[f"jobs/{job}/results.json"])
+    assert stored["kind"] == "VERIFICATION" and stored["recovery_outcome"] == "RECOVERED"
+    assert worker.handle(message, store, requests, results, "test") is Outcome.REUSED  # redelivery
+    assert len(results.sent) == 2 and requests.deleted == ["r-1", "r-1"]
+
+
+class _Store:
+    def __init__(self, objects):
+        self.objects = dict(objects)
+
+    def get(self, key):
+        return self.objects.get(key)
+
+    def put(self, key, data, content_type):
+        self.objects[key] = data
+
+
+class _Queue:
+    def __init__(self):
+        self.sent, self.deleted = [], []
+
+    def send(self, body):
+        self.sent.append(body)
+
+    def delete(self, receipt):
+        self.deleted.append(receipt)
+
+    def extend_visibility(self, receipt, seconds):
+        pass

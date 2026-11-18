@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cgsaxto/building-energy-ops/contracts/analysis/verification-manifest.schema.json",
+  "title": "Verification job manifest (manifest.json of a VERIFICATION job)",
+  "description": "docs/analytics.md §4, ADR-0014. One extract covers training.from to reporting.to. The day of resolved_at belongs to neither the fault period nor the reporting period.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id", "kind", "building", "case", "training", "fault", "resolved_at", "reporting", "parameters", "extract"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "job_id": {"type": "string", "format": "uuid"},
+    "kind": {"const": "VERIFICATION"},
+    "building": {
+      "type": "object", "additionalProperties": false, "required": ["code", "timezone"],
+      "properties": {"code": {"type": "string", "pattern": "^[A-Z]{3}-[0-9]{2}$"}, "timezone": {"const": "Europe/Dublin"}}
+    },
+    "case": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "type"],
+      "properties": {
+        "reference": {"type": "string", "pattern": "^EN-[0-9]{4}-[0-9]{4,}$"},
+        "type": {"enum": ["NON_WORKING_DAY_HIGH_USAGE"], "description": "Decides the affected days: non-working days (extract day_type)"}
+      }
+    },
+    "training": {"$ref": "#/$defs/dateRange", "description": "Normal baseline: up to 8 weeks before the anomaly started"},
+    "fault": {"$ref": "#/$defs/dateRange", "description": "First occurrence's first day to the day of resolved_at"},
+    "resolved_at": {"type": "string", "format": "date-time"},
+    "reporting": {"$ref": "#/$defs/dateRange", "description": "From the day after resolution; long enough for the minimum affected days, and extended after INSUFFICIENT_DATA"},
+    "parameters": {
+      "type": "object", "additionalProperties": false,
+      "required": ["min_training_weeks", "min_complete_share", "abs_threshold_kwh", "recovered_band_share", "recovered_rel_excess",
+                   "partial_rel_excess", "min_reporting_days", "estimated_min_fault_days", "estimated_min_fault_weeks",
+                   "estimated_max_estimated_share", "temperature_term_min_fault_days", "bootstrap_iterations", "seed", "naive_window_days"],
+      "properties": {
+        "min_training_weeks": {"type": "integer", "minimum": 1},
+        "min_complete_share": {"type": "number", "minimum": 0, "maximum": 1, "description": "A day counts when at least this share of its hours is complete (0.9)"},
+        "abs_threshold_kwh": {"type": "number", "minimum": 0, "description": "Recovered when the reporting excess' upper CI is at most max(rel x fault excess, this), kWh per day"},
+        "recovered_band_share": {"type": "number", "minimum": 0, "maximum": 1},
+        "recovered_rel_excess": {"type": "number", "minimum": 0},
+        "partial_rel_excess": {"type": "number", "minimum": 0},
+        "min_reporting_days": {"type": "integer", "minimum": 1},
+        "estimated_min_fault_days": {"type": "integer", "minimum": 1},
+        "estimated_min_fault_weeks": {"type": "integer", "minimum": 1},
+        "estimated_max_estimated_share": {"type": "number", "minimum": 0, "maximum": 1},
+        "temperature_term_min_fault_days": {"type": "integer", "minimum": 1},
+        "bootstrap_iterations": {"type": "integer", "minimum": 100},
+        "seed": {"type": "integer", "minimum": 0},
+        "naive_window_days": {"type": "integer", "minimum": 1}
+      }
+    },
+    "extract": {
+      "type": "object", "additionalProperties": false, "required": ["object_key", "sha256", "rows"],
+      "properties": {
+        "object_key": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "rows": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "dateRange": {
+      "type": "object", "additionalProperties": false, "required": ["from", "to"],
+      "properties": {"from": {"type": "string", "format": "date"}, "to": {"type": "string", "format": "date"}}
+    }
+  }
+}

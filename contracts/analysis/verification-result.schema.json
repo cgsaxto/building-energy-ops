@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cgsaxto/building-energy-ops/contracts/analysis/verification-result.schema.json",
+  "title": "Verification job result (results.json of a VERIFICATION job)",
+  "description": "docs/analytics.md §4.2-4.3, ADR-0014: recovery and savings reported separately. Energy only: core-api prices it with the tariff valid on each day (BLD-03).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id", "kind", "extract_sha256", "model_version", "seed", "model", "low_confidence",
+               "recovery_outcome", "fault", "reporting", "savings", "naive", "days"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "job_id": {"type": "string", "format": "uuid"},
+    "kind": {"const": "VERIFICATION"},
+    "extract_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "model_version": {"type": "string"},
+    "seed": {"type": "integer"},
+    "model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "status", "training_hours", "parameters", "cv_rmse", "nmbe", "passes_ashrae_g14"],
+      "properties": {
+        "type": {"const": "TOWT"},
+        "status": {"enum": ["FITTED", "INSUFFICIENT_TRAINING_DATA"]},
+        "training_hours": {"type": "integer", "minimum": 0},
+        "parameters": {"type": "integer", "minimum": 0},
+        "cv_rmse": {"type": ["number", "null"]},
+        "nmbe": {"type": ["number", "null"]},
+        "passes_ashrae_g14": {"type": "boolean"}
+      }
+    },
+    "low_confidence": {"type": "boolean", "description": "The normal baseline fails ASHRAE Guideline 14 (VER-05)"},
+    "recovery_outcome": {"enum": ["RECOVERED", "PARTIALLY_RECOVERED", "NOT_RECOVERED", "WORSENED", "INSUFFICIENT_DATA"]},
+    "fault": {
+      "type": "object", "additionalProperties": false, "required": ["affected_days", "complete_days", "mean_excess_kwh"],
+      "properties": {
+        "affected_days": {"type": "integer", "minimum": 0},
+        "complete_days": {"type": "integer", "minimum": 0},
+        "mean_excess_kwh": {"type": ["number", "null"], "description": "E_f, per complete fault-state affected day"}
+      }
+    },
+    "reporting": {
+      "type": "object", "additionalProperties": false,
+      "required": ["affected_days", "complete_days", "complete_share", "mean_excess_kwh", "ci_low_kwh", "ci_high_kwh", "band_share", "estimated_read_share"],
+      "properties": {
+        "affected_days": {"type": "integer", "minimum": 0},
+        "complete_days": {"type": "integer", "minimum": 0},
+        "complete_share": {"type": "number", "minimum": 0, "maximum": 1, "description": "Complete hours / hours of the affected days"},
+        "mean_excess_kwh": {"type": ["number", "null"], "description": "E_r"},
+        "ci_low_kwh": {"type": ["number", "null"], "description": "90 % day-block bootstrap CI of E_r"},
+        "ci_high_kwh": {"type": ["number", "null"]},
+        "band_share": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Complete affected hours inside the normal 95 % band"},
+        "estimated_read_share": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "savings": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "fault_days_used", "fault_weeks", "temperature_term", "avoided_kwh", "ci_low_kwh", "ci_high_kwh", "avoided_kwh_per_affected_day"],
+      "properties": {
+        "status": {"enum": ["ESTIMATED", "INDICATIVE", "NOT_ESTIMABLE"]},
+        "fault_days_used": {"type": "integer", "minimum": 0},
+        "fault_weeks": {"type": "integer", "minimum": 0, "description": "Distinct ISO weeks of the fault days used"},
+        "temperature_term": {"type": "boolean"},
+        "avoided_kwh": {"type": ["number", "null"], "description": "Over the reporting period's complete affected days; null when NOT_ESTIMABLE"},
+        "ci_low_kwh": {"type": ["number", "null"], "description": "ESTIMATED only"},
+        "ci_high_kwh": {"type": ["number", "null"]},
+        "avoided_kwh_per_affected_day": {"type": ["number", "null"]}
+      }
+    },
+    "naive": {
+      "type": "object", "additionalProperties": false, "required": ["before_mean_kwh", "after_mean_kwh", "before_days", "after_days"],
+      "description": "Mean affected-day kWh before vs after the fix, no weather adjustment (VER-05)",
+      "properties": {
+        "before_mean_kwh": {"type": ["number", "null"]},
+        "after_mean_kwh": {"type": ["number", "null"]},
+        "before_days": {"type": "integer", "minimum": 0},
+        "after_days": {"type": "integer", "minimum": 0}
+      }
+    },
+    "days": {
+      "type": "array",
+      "description": "Every affected day of the fault and reporting periods",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["date", "period", "complete", "actual_kwh", "expected_kwh", "excess_kwh", "avoided_kwh"],
+        "properties": {
+          "date": {"type": "string", "format": "date"},
+          "period": {"enum": ["FAULT", "REPORTING"]},
+          "complete": {"type": "boolean"},
+          "actual_kwh": {"type": ["number", "null"]},
+          "expected_kwh": {"type": ["number", "null"], "description": "Normal baseline over the day's complete hours"},
+          "excess_kwh": {"type": ["number", "null"]},
+          "avoided_kwh": {"type": ["number", "null"], "description": "Reporting days with a savings estimate: adjusted baseline minus actual"}
+        }
+      }
+    }
+  }
+}

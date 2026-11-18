@@ -113,7 +113,14 @@ values, ≥ 3 consecutive days of estimated reads ([requirements DQ](requirement
   that the anomaly type affects (non-working days for `NON_WORKING_DAY_HIGH_USAGE`) with ≥ 90 % complete
   hours.
 - **Reporting period:** 14 days from `resolved_at`, with ≥ 4 affected days.
-- Per affected day *d*: `excess(d) = actual(d) − normal_expected(d)`.
+- The **day of `resolved_at` belongs to neither period**: the fault may have been fixed half-way through it.
+- **Affected days come from the extract's `day_type`**, which core-api derives from the organisation calendar
+  (BLD-05), so a shutdown weekday counts like a weekend. Python never recomputes the calendar.
+- Per affected day *d*: `excess(d) = actual(d) − normal_expected(d)`, over the day's complete hours. A day is
+  used when ≥ 90 % of its hours are complete.
+- Contracts: `verification-manifest.schema.json` and `verification-result.schema.json` (the request's `kind`
+  is `VERIFICATION`). Results are energy only; core-api prices them with the tariff valid on each day (BLD-03),
+  at the day rate, as for case severity.
 
 ### 4.2 Recovery check
 
