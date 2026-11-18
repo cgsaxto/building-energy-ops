@@ -1,0 +1,53 @@
+-- Verifications of resolved cases (module: verification, VER-01..05, ADR-0014). One running verification per
+-- case; a re-run after an extension or a revision (Phase 5c) is a new row, so history is kept.
+CREATE TABLE verification (
+    id                       UUID PRIMARY KEY,
+    case_id                  UUID NOT NULL REFERENCES anomaly_case (id),
+    case_reference           TEXT NOT NULL,
+    building_id              UUID NOT NULL REFERENCES building (id),
+    case_type                TEXT NOT NULL,
+    first_affected_day       DATE NOT NULL,
+    resolved_at              TIMESTAMPTZ NOT NULL,
+    baseline_from            DATE NOT NULL,
+    baseline_to              DATE NOT NULL,
+    reporting_from           DATE NOT NULL,
+    reporting_to             DATE NOT NULL,
+    extensions               INT NOT NULL DEFAULT 0 CHECK (extensions BETWEEN 0 AND 2),
+    status                   TEXT NOT NULL CHECK (status IN ('SCHEDULED', 'RUNNING', 'COMPLETED', 'STALE', 'FAILED')),
+    seed                     BIGINT NOT NULL CHECK (seed >= 0),
+    job_id                   UUID REFERENCES analysis_job (id),
+    requested_at             TIMESTAMPTZ,
+    completed_at             TIMESTAMPTZ,
+    failure_reason           TEXT,
+    -- From the analysis result (docs/analytics.md §4); priced figures follow in Phase 5b-2.
+    model_version            TEXT,
+    result_key               TEXT,
+    recovery_outcome         TEXT CHECK (recovery_outcome IN ('RECOVERED', 'PARTIALLY_RECOVERED', 'NOT_RECOVERED',
+                                                              'WORSENED', 'INSUFFICIENT_DATA')),
+    savings_status           TEXT CHECK (savings_status IN ('ESTIMATED', 'INDICATIVE', 'NOT_ESTIMABLE')),
+    fault_days_used          INT,
+    fault_excess_kwh_per_day NUMERIC(14, 3),
+    reporting_excess_kwh_per_day NUMERIC(14, 3),
+    reporting_ci_low_kwh     NUMERIC(14, 3),
+    reporting_ci_high_kwh    NUMERIC(14, 3),
+    fault_reference_kwh      NUMERIC(14, 3),
+    weather_adjusted         BOOLEAN,
+    band_share               NUMERIC(6, 4),
+    avoided_kwh              NUMERIC(14, 3),
+    avoided_ci_low_kwh       NUMERIC(14, 3),
+    avoided_ci_high_kwh      NUMERIC(14, 3),
+    avoided_kwh_per_affected_day NUMERIC(14, 3),
+    estimated_read_share     NUMERIC(6, 4),
+    cv_rmse                  NUMERIC(8, 4),
+    nmbe                     NUMERIC(8, 4),
+    low_confidence           BOOLEAN,
+    naive_before_kwh         NUMERIC(14, 3),
+    naive_after_kwh          NUMERIC(14, 3),
+    created_at               TIMESTAMPTZ NOT NULL,
+    CHECK (baseline_to < reporting_from AND reporting_from <= reporting_to),
+    CHECK ((status = 'SCHEDULED') = (job_id IS NULL)),
+    CHECK (status <> 'COMPLETED' OR recovery_outcome IS NOT NULL)
+);
+CREATE UNIQUE INDEX verification_one_running_per_case ON verification (case_id) WHERE status IN ('SCHEDULED', 'RUNNING');
+CREATE INDEX verification_scheduled_idx ON verification (building_id, reporting_to) WHERE status = 'SCHEDULED';
+CREATE UNIQUE INDEX verification_job_idx ON verification (job_id);

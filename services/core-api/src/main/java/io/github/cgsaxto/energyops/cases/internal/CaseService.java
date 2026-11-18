@@ -43,6 +43,7 @@ import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
 import io.github.cgsaxto.energyops.shared.error.NotFoundException;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
+import io.github.cgsaxto.energyops.verification.VerificationScheduler;
 import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -78,6 +79,8 @@ class CaseService {
 
 	private final CandidateLabels labels;
 
+	private final VerificationScheduler verifications;
+
 	private final ApplicationEventPublisher events;
 
 	private final JsonMapper json;
@@ -87,7 +90,8 @@ class CaseService {
 	private final WorkingCalendar calendar;
 
 	CaseService(CaseRepository cases, BuildingAccess access, BuildingDirectory buildings, MeterDirectory meters,
-			StaffDirectory staff, ConsumptionQuery consumption, CandidateLabels labels, ApplicationEventPublisher events,
+			StaffDirectory staff, ConsumptionQuery consumption, CandidateLabels labels, VerificationScheduler verifications,
+			ApplicationEventPublisher events,
 			JsonMapper json, WorkingCalendar calendar, Optional<Clock> clock) {
 		this.calendar = calendar;
 		this.cases = cases;
@@ -97,6 +101,7 @@ class CaseService {
 		this.staff = staff;
 		this.consumption = consumption;
 		this.labels = labels;
+		this.verifications = verifications;
 		this.events = events;
 		this.json = json;
 		this.clock = clock.orElse(Clock.systemUTC());
@@ -212,6 +217,12 @@ class CaseService {
 				s.rootCause().name(), s.resolvedAt(),
 				occurrences.stream().map(OccurrenceRow::firstDay).min(Comparator.naturalOrder()).orElse(null),
 				occurrences.stream().map(OccurrenceRow::lastDay).max(Comparator.naturalOrder()).orElse(null)));
+		// VER-01, in this transaction: a resolved case always has its verification scheduled.
+		verifications.schedule(new VerificationScheduler.ResolvedCase(s.id(), s.reference(), s.buildingId(),
+				s.meterId(), s.type().name(),
+				occurrences.stream().map(OccurrenceRow::firstDay).min(Comparator.naturalOrder())
+					.orElse(DublinTime.localDate(s.openedAt())),
+				s.resolvedAt()));
 		return view;
 	}
 

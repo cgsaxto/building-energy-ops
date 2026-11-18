@@ -41,19 +41,19 @@ class AnalysisWatchdog {
 		this.properties = properties;
 	}
 
-	record Stuck(UUID id, UUID buildingId, int attempts, String manifestKey) {
+	record Stuck(UUID id, UUID buildingId, int attempts, String manifestKey, String kind) {
 	}
 
 	/** @return how many stuck jobs were handled (re-requested or failed) */
 	@Transactional
 	int check(Instant now) {
 		var stuck = jdbc.sql("""
-				SELECT id, building_id, attempts, manifest_key FROM analysis_job
+				SELECT id, building_id, attempts, manifest_key, kind FROM analysis_job
 				WHERE status = 'QUEUED' AND last_requested_at < ?
 				ORDER BY last_requested_at FOR UPDATE SKIP LOCKED
 				""").param(now.minus(properties.watchdogTimeout()).atOffset(ZoneOffset.UTC))
 			.query((rs, n) -> new Stuck(rs.getObject("id", UUID.class), rs.getObject("building_id", UUID.class),
-					rs.getInt("attempts"), rs.getString("manifest_key")))
+					rs.getInt("attempts"), rs.getString("manifest_key"), rs.getString("kind")))
 			.list();
 		for (Stuck job : stuck) {
 			if (job.attempts() >= properties.maxAttempts()) {
@@ -67,7 +67,7 @@ class AnalysisWatchdog {
 			else {
 				jdbc.sql("UPDATE analysis_job SET attempts = attempts + 1, last_requested_at = ? WHERE id = ?")
 					.params(now.atOffset(ZoneOffset.UTC), job.id()).update();
-				events.publishEvent(new AnalysisRequested(job.id(), "DETECTION", job.manifestKey()));
+				events.publishEvent(new AnalysisRequested(job.id(), job.kind(), job.manifestKey()));
 			}
 		}
 		return stuck.size();

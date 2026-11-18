@@ -4,6 +4,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import io.github.cgsaxto.energyops.analysis.VerificationJobs;
+import io.github.cgsaxto.energyops.shared.time.DublinTime;
+
 import tools.jackson.databind.json.JsonMapper;
 
 import io.github.cgsaxto.energyops.analysis.internal.DetectionWindows.Window;
@@ -32,6 +35,48 @@ final class Manifest {
 		e.put("rows", extract.rows());
 		m.put("extract", e);
 		return json.writerWithDefaultPrettyPrinter().writeValueAsBytes(m);
+	}
+
+	/** manifest.json of a VERIFICATION job (contracts/analysis/verification-manifest.schema.json). */
+	static byte[] verification(JsonMapper json, UUID jobId, String buildingCode, VerificationJobs.Spec spec,
+			VerificationProperties properties, String extractKey, ExtractBuilder.Extract extract) {
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("schema_version", SCHEMA_VERSION);
+		m.put("job_id", jobId.toString());
+		m.put("kind", "VERIFICATION");
+		m.put("building", pair("code", buildingCode, "timezone", "Europe/Dublin"));
+		m.put("case", pair("reference", spec.caseReference(), "type", spec.caseType()));
+		m.put("training", pair("from", spec.trainingFrom().toString(), "to", spec.trainingTo().toString()));
+		m.put("fault", pair("from", spec.faultFrom().toString(), "to",
+				DublinTime.localDate(spec.resolvedAt()).toString()));
+		m.put("resolved_at", spec.resolvedAt().toString());
+		m.put("reporting", pair("from", spec.reportingFrom().toString(), "to", spec.reportingTo().toString()));
+		m.put("parameters", verificationParameters(properties, spec.seed()));
+		Map<String, Object> e = new LinkedHashMap<>();
+		e.put("object_key", extractKey);
+		e.put("sha256", extract.sha256());
+		e.put("rows", extract.rows());
+		m.put("extract", e);
+		return json.writerWithDefaultPrettyPrinter().writeValueAsBytes(m);
+	}
+
+	static Map<String, Object> verificationParameters(VerificationProperties p, long seed) {
+		Map<String, Object> parameters = new LinkedHashMap<>();
+		parameters.put("min_training_weeks", p.minTrainingWeeks());
+		parameters.put("min_complete_share", p.minCompleteShare());
+		parameters.put("abs_threshold_kwh", p.absThresholdKwh());
+		parameters.put("recovered_band_share", p.recoveredBandShare());
+		parameters.put("recovered_rel_excess", p.recoveredRelExcess());
+		parameters.put("partial_rel_excess", p.partialRelExcess());
+		parameters.put("min_reporting_days", p.minReportingDays());
+		parameters.put("estimated_min_fault_days", p.estimatedMinFaultDays());
+		parameters.put("estimated_min_fault_weeks", p.estimatedMinFaultWeeks());
+		parameters.put("estimated_max_estimated_share", p.estimatedMaxEstimatedShare());
+		parameters.put("temperature_term_min_fault_days", p.temperatureTermMinFaultDays());
+		parameters.put("bootstrap_iterations", p.bootstrapIterations());
+		parameters.put("seed", seed);
+		parameters.put("naive_window_days", p.naiveWindowDays());
+		return parameters;
 	}
 
 	/** The detection parameters, as sent in the manifest and stored on the job. */

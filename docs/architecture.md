@@ -34,8 +34,10 @@ flowchart LR
     ingestion -. ReadingsRevised .-> verification
     ingestion -. DataQualityIssueFound .-> cases
     analysis -. AnomalyDetected .-> cases
-    cases -. CaseResolved .-> verification
+    cases -- "VerificationScheduler (on resolve)" --> verification
     verification -. VerificationCompleted .-> cases
+    verification -- VerificationJobs --> analysis
+    analysis -. VerificationAnalysed .-> verification
     cases --> notification
     ingestion & analysis & verification --> buildings
     buildings & cases & notification --> staff
@@ -52,7 +54,7 @@ flowchart LR
 | `ingestion` | Import batches and worker, revisioned readings and effective-reading rule, weather observations, file parsing (HDF / generic), **data-quality checks per meter × 30 min** | `ReadingsImported`, `ReadingsRevised`, `DataQualityIssueFound`, `ImportFailed` |
 | `analysis` | Analysis jobs, S3 extracts (hourly + quality columns), result application (once per `job_id`), stuck-job watchdog, anomaly candidates | `AnomalyDetected` |
 | `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseOccurrenceAdded` (4b); `CaseAssigned`, `CaseStateChanged`, `CaseResolved` (4c); `CaseSlaApproaching`, `CaseSlaBreached` (4d) |
-| `verification` | Reporting-period scheduling, verification jobs and results, staleness | `VerificationCompleted` |
+| `verification` | Reporting-period scheduling (on the organisation calendar), running verifications once their data has arrived, results, staleness. `cases` calls its `VerificationScheduler` when a case is resolved and listens for `VerificationCompleted`, so the dependency runs one way only (Modulith forbids cycles) | `VerificationCompleted` |
 | `staff` | Directory of people to assign and notify, provisioned from access tokens, newer tokens winning ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | `StaffRolesRevoked` (and the query API `StaffDirectory`) |
 | `notification` | Who is emailed about what, grouping, plain-text emails, retried delivery ([case-lifecycle.md](case-lifecycle.md#notifications-not-01)) | — |
 | `audit` | Append-only configuration audit from `BuildingConfigChanged` (`GET /api/v1/audit`, energy managers) | — |
@@ -102,13 +104,13 @@ sequenceDiagram
     participant Q as SQS
     participant PY as analytics
     FM->>C: resolve (root cause, action)
-    C-->>V: CaseResolved
-    V->>V: schedule reporting period (14 d, ≥ 4 non-working days)
-    Note over V: each ReadingsImported → is the period complete?
-    V->>Q: VerificationRequested (extract in S3)
+    C->>V: VerificationScheduler.schedule (same transaction)
+    V->>V: schedule reporting period (14 d, ≥ 4 affected days of the organisation calendar)
+    Note over V: each ReadingsImported → has the period's last day arrived for every meter?<br/>daily 07:00 fallback 3 days after the period
+    V->>Q: VerificationJobs.request → analysis job (kind VERIFICATION, extract in S3)
     Q->>PY: fit normal baseline; recovery check; savings estimate (if enough fault days)
     PY->>Q: VerificationCompleted {recovery_outcome, savings_status, avoided_kwh, ci, metrics}
-    Q->>V: store result (once per job_id)
+    Q->>V: analysis applies the result once per job_id → VerificationAnalysed → stored
     V-->>C: VerificationCompleted → VERIFIED or reopen (by recovery_outcome)
 ```
 

@@ -187,7 +187,11 @@ erDiagram
     VERIFICATION {
         uuid id PK
         uuid case_id FK
-        uuid job_id FK
+        text case_reference
+        date first_affected_day
+        timestamptz resolved_at
+        bigint seed "bootstrap, reproducible"
+        uuid job_id FK "analysis_job of kind VERIFICATION"
         date baseline_from
         date baseline_to
         date reporting_from

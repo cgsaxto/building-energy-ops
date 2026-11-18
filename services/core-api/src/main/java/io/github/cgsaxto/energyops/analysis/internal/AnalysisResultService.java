@@ -18,6 +18,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.github.cgsaxto.energyops.analysis.AnomalyDetected;
+import io.github.cgsaxto.energyops.analysis.VerificationAnalysed;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import org.slf4j.Logger;
@@ -82,7 +83,7 @@ class AnalysisResultService {
 
 	Outcome apply(Completion completion) {
 		Optional<Map<String, Object>> job = jdbc.sql("""
-				SELECT id, building_id, status, extract_sha256, evaluation_from, evaluation_to, triggered_by_batch
+				SELECT id, kind, building_id, status, extract_sha256, evaluation_from, evaluation_to, triggered_by_batch
 				 FROM analysis_job WHERE id = ?
 				""").param(completion.jobId()).query().listOfRows().stream().findFirst();
 		if (job.isEmpty()) {
@@ -113,12 +114,16 @@ class AnalysisResultService {
 		catch (JacksonException e) { // e.g. NaN, which Python's json writes unless told not to
 			throw new InvalidAnalysisResultException("result is not strict JSON: " + e.getOriginalMessage());
 		}
-		contracts.require(result, "result.schema.json");
+		boolean verification = "VERIFICATION".equals(job.get().get("kind"));
+		contracts.require(result, verification ? "verification-result.schema.json" : "result.schema.json");
 		if (!completion.jobId().toString().equals(result.get("job_id").asString())) {
 			throw new InvalidAnalysisResultException("result belongs to job " + result.get("job_id").asString());
 		}
 		if (!job.get().get("extract_sha256").equals(result.get("extract_sha256").asString())) {
 			throw new InvalidAnalysisResultException("result was computed from a different extract");
+		}
+		if (verification) {
+			return tx.execute(status -> applyVerificationOnce(completion, result));
 		}
 		List<Expected> expected = expectedHours(result, ((Date) job.get().get("evaluation_from")).toLocalDate(),
 				((Date) job.get().get("evaluation_to")).toLocalDate());
@@ -129,12 +134,65 @@ class AnalysisResultService {
 
 	private Outcome applyOnce(Completion completion, UUID buildingId, UUID batchId, JsonNode result,
 			List<Expected> expected) {
-		boolean first = jdbc.sql("""
-				INSERT INTO applied_job_result (job_id) VALUES (?) ON CONFLICT DO NOTHING RETURNING job_id
-				""").param(completion.jobId()).query(UUID.class).optional().isPresent();
-		if (!first) {
+		if (!firstApplication(completion)) {
 			return Outcome.ALREADY_APPLIED;
 		}
+		completeJob(completion, result);
+		for (JsonNode candidate : result.get("candidates")) {
+			storeCandidate(completion.jobId(), buildingId, batchId, candidate);
+		}
+		storeExpected(completion.jobId(), buildingId, result.get("low_confidence").asBoolean(), expected);
+		return Outcome.APPLIED;
+	}
+
+	/** Records the result once and announces it for the verification module, which prices and acts on it. */
+	private Outcome applyVerificationOnce(Completion completion, JsonNode r) {
+		if (!firstApplication(completion)) {
+			return Outcome.ALREADY_APPLIED;
+		}
+		completeJob(completion, r);
+		JsonNode m = r.get("model");
+		JsonNode f = r.get("fault");
+		JsonNode rep = r.get("reporting");
+		JsonNode s = r.get("savings");
+		JsonNode n = r.get("naive");
+		List<VerificationAnalysed.Day> days = new ArrayList<>();
+		for (JsonNode d : r.get("days")) {
+			days.add(new VerificationAnalysed.Day(LocalDate.parse(d.get("date").asString()), d.get("period").asString(),
+					d.get("complete").asBoolean(), decimalOrNull(d.get("actual_kwh")),
+					decimalOrNull(d.get("expected_kwh")), decimalOrNull(d.get("excess_kwh")),
+					decimalOrNull(d.get("avoided_kwh"))));
+		}
+		events.publishEvent(new VerificationAnalysed(completion.jobId(), completion.resultKey(),
+				r.get("model_version").asString(), r.get("seed").asLong(),
+				new VerificationAnalysed.Model(m.get("status").asString(), decimalOrNull(m.get("cv_rmse")),
+						decimalOrNull(m.get("nmbe")), m.get("passes_ashrae_g14").asBoolean(),
+						r.get("low_confidence").asBoolean()),
+				r.get("recovery_outcome").asString(),
+				new VerificationAnalysed.Fault(f.get("affected_days").asInt(), f.get("complete_days").asInt(),
+						decimalOrNull(f.get("mean_excess_kwh"))),
+				new VerificationAnalysed.Reporting(rep.get("affected_days").asInt(), rep.get("complete_days").asInt(),
+						decimalOrNull(rep.get("complete_share")), decimalOrNull(rep.get("mean_excess_kwh")),
+						decimalOrNull(rep.get("ci_low_kwh")), decimalOrNull(rep.get("ci_high_kwh")),
+						decimalOrNull(rep.get("band_share")), decimalOrNull(rep.get("fault_reference_kwh")),
+						rep.get("weather_adjusted").asBoolean(), decimalOrNull(rep.get("estimated_read_share"))),
+				new VerificationAnalysed.Savings(s.get("status").asString(), s.get("fault_days_used").asInt(),
+						s.get("fault_weeks").asInt(), s.get("temperature_term").asBoolean(),
+						decimalOrNull(s.get("avoided_kwh")), decimalOrNull(s.get("ci_low_kwh")),
+						decimalOrNull(s.get("ci_high_kwh")), decimalOrNull(s.get("avoided_kwh_per_affected_day"))),
+				new VerificationAnalysed.Naive(decimalOrNull(n.get("before_mean_kwh")),
+						decimalOrNull(n.get("after_mean_kwh")), n.get("before_days").asInt(), n.get("after_days").asInt()),
+				days));
+		return Outcome.APPLIED;
+	}
+
+	private boolean firstApplication(Completion completion) {
+		return jdbc.sql("""
+				INSERT INTO applied_job_result (job_id) VALUES (?) ON CONFLICT DO NOTHING RETURNING job_id
+				""").param(completion.jobId()).query(UUID.class).optional().isPresent();
+	}
+
+	private void completeJob(Completion completion, JsonNode result) {
 		JsonNode model = result.get("model");
 		jdbc.sql("""
 				UPDATE analysis_job SET status = 'COMPLETED', completed_at = now(), result_key = ?, result_sha256 = ?,
@@ -144,11 +202,6 @@ class AnalysisResultService {
 					model.get("status").asString(), decimalOrNull(model.get("cv_rmse")), decimalOrNull(model.get("nmbe")),
 					result.get("low_confidence").asBoolean(), completion.jobId())
 			.update();
-		for (JsonNode candidate : result.get("candidates")) {
-			storeCandidate(completion.jobId(), buildingId, batchId, candidate);
-		}
-		storeExpected(completion.jobId(), buildingId, result.get("low_confidence").asBoolean(), expected);
-		return Outcome.APPLIED;
 	}
 
 	record Expected(Instant hourStart, BigDecimal kwh, BigDecimal lower, BigDecimal upper) {

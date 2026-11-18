@@ -1,0 +1,220 @@
+package io.github.cgsaxto.energyops.verification.internal;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import io.github.cgsaxto.energyops.analysis.AnalysisJobFailed;
+import io.github.cgsaxto.energyops.analysis.VerificationAnalysed;
+import io.github.cgsaxto.energyops.analysis.VerificationJobs;
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
+import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
+import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyConsumption;
+import io.github.cgsaxto.energyops.ingestion.ReadingsImported;
+import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
+import io.github.cgsaxto.energyops.shared.id.Uuids;
+import io.github.cgsaxto.energyops.shared.time.DublinTime;
+import io.github.cgsaxto.energyops.verification.VerificationScheduler;
+import io.github.cgsaxto.energyops.verification.internal.ReportingPeriods.Period;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Schedules a verification when a case is resolved, runs it once the reporting period's data has arrived, and
+ * records the analysis result (VER-01, docs/analytics.md §4). The affected days of the reporting period come
+ * from the organisation calendar (BLD-05), as do those the analysis evaluates.
+ */
+@Service
+class VerificationService implements VerificationScheduler {
+
+	private static final Logger log = LoggerFactory.getLogger(VerificationService.class);
+
+	/** Types verified by the analysis service; DATA_QUALITY cases are verified on their meter (Phase 5c). */
+	static final Set<String> ANALYSED_TYPES = Set.of("NON_WORKING_DAY_HIGH_USAGE");
+
+	/** The share of a day's meter-intervals that must have arrived before its data counts as delivered. */
+	static final double ARRIVED_SHARE = 0.9;
+
+	private final JdbcClient jdbc;
+
+	private final VerificationJobs jobs;
+
+	private final BuildingDirectory buildings;
+
+	private final MeterDataQuery data;
+
+	private final WorkingCalendar calendar;
+
+	private final Clock clock;
+
+	VerificationService(JdbcClient jdbc, VerificationJobs jobs, BuildingDirectory buildings, MeterDataQuery data,
+			WorkingCalendar calendar, Optional<Clock> clock) {
+		this.jdbc = jdbc;
+		this.jobs = jobs;
+		this.buildings = buildings;
+		this.data = data;
+		this.calendar = calendar;
+		this.clock = clock.orElse(Clock.systemUTC());
+	}
+
+	record Scheduled(UUID id, UUID caseId, String reference, UUID buildingId, String type, LocalDate firstAffectedDay,
+			Instant resolvedAt, Period baseline, Period reporting, long seed) {
+	}
+
+	@Override
+	@Transactional
+	public void schedule(ResolvedCase resolved) {
+		if (!ANALYSED_TYPES.contains(resolved.type())) {
+			log.info("No analysis verification for {} ({})", resolved.reference(), resolved.type());
+			return;
+		}
+		OrganisationCalendar organisation = calendar.current();
+		Period reporting = ReportingPeriods.reporting(DublinTime.localDate(resolved.resolvedAt()),
+				day -> !organisation.isWorkingDay(day));
+		Period baseline = ReportingPeriods.baseline(resolved.firstAffectedDay());
+		UUID id = Uuids.v7();
+		long seed = id.getLeastSignificantBits() & Long.MAX_VALUE;
+		jdbc.sql("""
+				INSERT INTO verification (id, case_id, case_reference, building_id, case_type, first_affected_day,
+				                          resolved_at, baseline_from, baseline_to, reporting_from, reporting_to, status,
+				                          seed, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)
+				""").params(id, resolved.caseId(), resolved.reference(), resolved.buildingId(), resolved.type(),
+					resolved.firstAffectedDay(), utc(resolved.resolvedAt()), baseline.from(), baseline.to(),
+					reporting.from(), reporting.to(), seed, utc(clock.instant()))
+			.update();
+		log.info("Verification of {} scheduled: reporting {} to {}", resolved.reference(), reporting.from(),
+				reporting.to());
+		Scheduled scheduled = new Scheduled(id, resolved.caseId(), resolved.reference(), resolved.buildingId(),
+				resolved.type(), resolved.firstAffectedDay(), resolved.resolvedAt(), baseline, reporting, seed);
+		if (arrived(scheduled)) {
+			start(scheduled); // the data was already there, e.g. a case resolved after the fact
+		}
+	}
+
+	/** After each import: run the scheduled verifications of the buildings whose reporting data is now in. */
+	@ApplicationModuleListener
+	void on(ReadingsImported event) {
+		Map<UUID, LocalDate> lastDayByBuilding = event.meters().stream().collect(Collectors.toMap(
+				ReadingsImported.AffectedMeter::buildingId, ReadingsImported.AffectedMeter::lastDay,
+				(a, b) -> a.isAfter(b) ? a : b));
+		lastDayByBuilding.forEach((building, lastDay) -> {
+			for (Scheduled s : scheduled(building, lastDay)) {
+				if (arrived(s)) {
+					start(s);
+				}
+			}
+		});
+	}
+
+	/**
+	 * Safety net for data that never fully arrives: a verification still waiting {@code graceDays} after its
+	 * reporting period runs anyway, and the analysis judges what data there is (INSUFFICIENT_DATA if too little).
+	 *
+	 * @return how many were started
+	 */
+	@Transactional
+	int runOverdue(LocalDate today, int graceDays) {
+		List<Scheduled> overdue = jdbc.sql("SELECT * FROM verification WHERE status = 'SCHEDULED' AND reporting_to < ?")
+			.param(today.minusDays(graceDays)).query((rs, n) -> row(rs)).list();
+		overdue.forEach(this::start);
+		return overdue.size();
+	}
+
+	@ApplicationModuleListener
+	void on(VerificationAnalysed e) {
+		int rows = jdbc.sql("""
+				UPDATE verification SET status = 'COMPLETED', completed_at = ?, model_version = ?, result_key = ?,
+				       recovery_outcome = ?, savings_status = ?, fault_days_used = ?, fault_excess_kwh_per_day = ?,
+				       reporting_excess_kwh_per_day = ?, reporting_ci_low_kwh = ?, reporting_ci_high_kwh = ?,
+				       fault_reference_kwh = ?, weather_adjusted = ?, band_share = ?, avoided_kwh = ?,
+				       avoided_ci_low_kwh = ?, avoided_ci_high_kwh = ?, avoided_kwh_per_affected_day = ?,
+				       estimated_read_share = ?, cv_rmse = ?, nmbe = ?, low_confidence = ?, naive_before_kwh = ?,
+				       naive_after_kwh = ?
+				WHERE job_id = ? AND status = 'RUNNING'
+				""").params(utc(clock.instant()), e.modelVersion(), e.resultKey(), e.recoveryOutcome(),
+					e.savings().status(), e.savings().faultDaysUsed(), e.fault().meanExcessKwh(),
+					e.reporting().meanExcessKwh(), e.reporting().ciLowKwh(), e.reporting().ciHighKwh(),
+					e.reporting().faultReferenceKwh(), e.reporting().weatherAdjusted(), e.reporting().bandShare(),
+					e.savings().avoidedKwh(), e.savings().ciLowKwh(), e.savings().ciHighKwh(),
+					e.savings().avoidedKwhPerAffectedDay(), e.reporting().estimatedReadShare(), e.model().cvRmse(),
+					e.model().nmbe(), e.model().lowConfidence(), e.naive().beforeMeanKwh(), e.naive().afterMeanKwh(),
+					e.jobId())
+			.update();
+		if (rows == 1) {
+			log.info("Verification job {}: {} / savings {}", e.jobId(), e.recoveryOutcome(), e.savings().status());
+		}
+	}
+
+	/** The watchdog gave up on the job (ADR-0005). */
+	@ApplicationModuleListener
+	void on(AnalysisJobFailed e) {
+		jdbc.sql("""
+				UPDATE verification SET status = 'FAILED', completed_at = ?, failure_reason = ?
+				WHERE job_id = ? AND status = 'RUNNING'
+				""").params(utc(clock.instant()), e.reason(), e.jobId()).update();
+	}
+
+	// --- Internals -----------------------------------------------------------------------------------
+
+	private List<Scheduled> scheduled(UUID buildingId, LocalDate importedUpTo) {
+		return jdbc.sql("""
+				SELECT * FROM verification WHERE status = 'SCHEDULED' AND building_id = ? AND reporting_to <= ?
+				FOR UPDATE SKIP LOCKED
+				""").params(buildingId, importedUpTo).query((rs, n) -> row(rs)).list();
+	}
+
+	/** Has the last day of the reporting period arrived for every meter of the building? */
+	private boolean arrived(Scheduled s) {
+		var building = buildings.building(s.buildingId()).orElseThrow();
+		if (building.meterIds().isEmpty()) {
+			return false;
+		}
+		LocalDate last = s.reporting().to();
+		Instant start = DublinTime.startOfDay(last);
+		Instant end = DublinTime.startOfDay(last.plusDays(1));
+		int present = data.hourlyConsumption(building.meterIds(), start, end).values().stream()
+			.mapToInt(HourlyConsumption::intervalsPresent).sum();
+		int expected = building.meterIds().size() * DublinTime.intervalsInDay(last, Duration.ofMinutes(30));
+		return present >= ARRIVED_SHARE * expected;
+	}
+
+	private void start(Scheduled s) {
+		UUID jobId = jobs.request(new VerificationJobs.Spec(s.buildingId(), s.reference(), s.type(),
+				s.baseline().from(), s.baseline().to(), s.firstAffectedDay(), s.resolvedAt(), s.reporting().from(),
+				s.reporting().to(), s.seed()));
+		jdbc.sql("UPDATE verification SET status = 'RUNNING', job_id = ?, requested_at = ? WHERE id = ?")
+			.params(jobId, utc(clock.instant()), s.id()).update();
+		log.info("Verification of {} requested as job {}", s.reference(), jobId);
+	}
+
+	private static Scheduled row(java.sql.ResultSet rs) throws java.sql.SQLException {
+		return new Scheduled(rs.getObject("id", UUID.class), rs.getObject("case_id", UUID.class),
+				rs.getString("case_reference"), rs.getObject("building_id", UUID.class), rs.getString("case_type"),
+				rs.getObject("first_affected_day", LocalDate.class),
+				rs.getObject("resolved_at", OffsetDateTime.class).toInstant(),
+				new Period(rs.getObject("baseline_from", LocalDate.class), rs.getObject("baseline_to", LocalDate.class)),
+				new Period(rs.getObject("reporting_from", LocalDate.class),
+						rs.getObject("reporting_to", LocalDate.class)),
+				rs.getLong("seed"));
+	}
+
+	private static OffsetDateTime utc(Instant t) {
+		return t.atOffset(ZoneOffset.UTC);
+	}
+}
