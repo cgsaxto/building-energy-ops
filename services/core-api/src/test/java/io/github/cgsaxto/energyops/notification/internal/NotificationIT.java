@@ -20,6 +20,7 @@ import io.github.cgsaxto.energyops.cases.CaseAssigned;
 import io.github.cgsaxto.energyops.cases.CaseSlaBreached;
 import io.github.cgsaxto.energyops.ingestion.DataQualityIssueFound;
 import io.github.cgsaxto.energyops.ingestion.ImportFailed;
+import io.github.cgsaxto.energyops.verification.VerificationCompleted;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -110,6 +111,41 @@ class NotificationIT extends IntegrationTestSupport {
 			assertThat(mail.get("Subject").asString()).isEqualTo("[EN-2026-9001] Acknowledgement overdue since Tue 17 Nov 2026");
 		}
 		assertThat(rows("NTC-01")).isEqualTo(2);
+	}
+
+	@Test
+	void verificationResultsSaySeparatelyWhetherItRecoveredAndWhatItSaved() throws Exception {
+		UUID building = building("NTH-01", "10000001035", "fm.cork");
+		publish(completed(building, "EN-2026-9003", "RECOVERED", "INDICATIVE", false));
+		publish(completed(building, "EN-2026-9004", "RECOVERED", "ESTIMATED", false));
+		publish(completed(building, "EN-2026-9005", "INSUFFICIENT_DATA", "NOT_ESTIMABLE", true));
+		awaitRows("NTH-01", 6); // each to Aoife and the energy manager
+		sendLater();
+
+		JsonNode indicative = awaitMail("EN-2026-9003", "fm.cork@brightwater.example");
+		assertThat(indicative.get("Subject").asString()).isEqualTo("[EN-2026-9003] Verified: back to normal");
+		assertThat(text(indicative)).contains("consumption is back to normal. The case is verified.")
+			.contains("Indicative saving, based on 2 fault days: about 706.834 kWh")
+			.contains("About 19210.0 kWh a year (EUR 4802.50), 4802.5 kg CO2.")
+			.contains("No confidence interval is claimed.");
+		assertThat(text(awaitMail("EN-2026-9004", "energy.manager@brightwater.example")))
+			.contains("Estimated saving over the reporting period: 706.834 kWh (90 % CI 650.0 to 760.0).");
+		JsonNode insufficient = awaitMail("EN-2026-9005", "fm.cork@brightwater.example");
+		assertThat(insufficient.get("Subject").asString()).isEqualTo("[EN-2026-9005] Verification: not enough data yet");
+		assertThat(text(insufficient)).contains("The reporting period is extended by a week.")
+			.contains("No savings estimate");
+	}
+
+	private static VerificationCompleted completed(UUID building, String reference, String outcome, String savings,
+			boolean extension) {
+		boolean estimable = !savings.equals("NOT_ESTIMABLE");
+		boolean estimated = savings.equals("ESTIMATED");
+		return new VerificationCompleted(UUID.randomUUID(), UUID.randomUUID(), reference, building, AOIFE,
+				LocalDate.of(2026, 10, 9), LocalDate.of(2026, 10, 22), outcome, savings, 2,
+				estimable ? new BigDecimal("706.834") : null, estimated ? new BigDecimal("650.0") : null,
+				estimated ? new BigDecimal("760.0") : null, estimable ? new BigDecimal("176.71") : null,
+				estimable ? new BigDecimal("19210.0") : null, estimable ? new BigDecimal("4802.50") : null,
+				estimable ? new BigDecimal("4802.5") : null, false, extension);
 	}
 
 	@Test

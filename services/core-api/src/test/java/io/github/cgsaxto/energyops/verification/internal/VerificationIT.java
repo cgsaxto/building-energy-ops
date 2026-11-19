@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 import io.github.cgsaxto.energyops.IntegrationTestSupport;
 import io.github.cgsaxto.energyops.analysis.AnalysisJobFailed;
@@ -155,6 +156,81 @@ class VerificationIT extends IntegrationTestSupport {
 			.query(Long.class).single()).isZero();
 	}
 
+	// --- Results move the case (VER-04) ------------------------------------------------------------
+
+	@Test
+	void recoveredVerifiesTheCaseAndPricesTheSavingWithTheTariffOfEachDay() throws Exception {
+		Fixture f = resolvedCase("VFH-01", "10000001087");
+		postJson("/api/v1/buildings/VFH-01/tariffs", userToken("energy.manager"),
+				"{\"validFrom\":\"2026-01-01\",\"dayRateEurPerKwh\":0.25,\"nightRateEurPerKwh\":0.15}");
+		postJson("/api/v1/buildings/VFH-01/tariffs", userToken("energy.manager"),
+				"{\"validFrom\":\"2026-10-15\",\"dayRateEurPerKwh\":0.30,\"nightRateEurPerKwh\":0.18}");
+		UUID job = running(f, REPORTING_END);
+
+		publish(result(job, "RECOVERED", reportingDays()));
+
+		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
+		Map<String, Object> v = verification(f.building());
+		assertThat((BigDecimal) v.get("avoided_eur")).isEqualByComparingTo("187.00"); // 340 x 0.25 + 340 x 0.30
+		assertThat((BigDecimal) v.get("annual_kwh")).isEqualByComparingTo("19210.0");
+		assertThat((BigDecimal) v.get("annual_eur")).isEqualByComparingTo("5763.00"); // at the latest tariff
+		assertThat(history(f)).endsWith("RESOLVE", "VERIFY");
+
+		JsonNode detail = JSON.readTree(get("/api/v1/cases/" + f.reference(), userToken("fm.cork")).body());
+		JsonNode shown = detail.get("verifications").get(0);
+		assertThat(shown.get("recoveryOutcome").asString()).isEqualTo("RECOVERED");
+		assertThat(shown.get("savingsStatus").asString()).isEqualTo("INDICATIVE");
+		assertThat(shown.get("annualEur").decimalValue()).isEqualByComparingTo("5763.00");
+
+		await(() -> notifications(f.reference()).size() == 2, "result emails");
+		assertThat(notifications(f.reference())).containsExactlyInAnyOrder("0192a000-0000-7000-8000-000000020003",
+				"0192a000-0000-7000-8000-000000020001"); // Aoife and the energy manager
+	}
+
+	@Test
+	void notRecoveredReopensTheCase() throws Exception {
+		Fixture f = resolvedCase("VFI-01", "10000001088");
+		UUID job = running(f, REPORTING_END);
+
+		publish(result(job, "NOT_RECOVERED", List.of()));
+
+		await(() -> "INVESTIGATING".equals(caseRow(f).get("state")), "the case to reopen");
+		assertThat(caseRow(f).get("reopen_count")).isEqualTo(1);
+		assertThat(history(f)).endsWith("RESOLVE", "REOPEN");
+	}
+
+	@Test
+	void insufficientDataExtendsTheReportingPeriodTwiceThenStops() throws Exception {
+		Fixture f = resolvedCase("VFJ-01", "10000001089");
+
+		publish(result(running(f, REPORTING_END), "INSUFFICIENT_DATA", List.of()));
+		await(() -> scheduledUntil(f).equals(List.of("2026-10-29")), "a first extension");
+		assertThat(caseRow(f).get("state")).isEqualTo("MONITORING");
+		assertThat(caseRow(f).get("extensions")).isEqualTo(1);
+
+		publish(result(running(f, LocalDate.of(2026, 10, 29)), "INSUFFICIENT_DATA", List.of()));
+		await(() -> scheduledUntil(f).equals(List.of("2026-11-05")), "a second extension");
+
+		publish(result(running(f, LocalDate.of(2026, 11, 5)), "INSUFFICIENT_DATA", List.of()));
+		await(() -> history(f).contains("EXTENSIONS_EXHAUSTED"), "the extensions to run out");
+		assertThat(scheduledUntil(f)).isEmpty(); // no third extension
+		assertThat(caseRow(f).get("extensions")).isEqualTo(2);
+		assertThat(caseRow(f).get("state")).isEqualTo("MONITORING"); // for the energy manager to close as unverified
+		assertThat(jdbc.sql("SELECT extensions FROM verification WHERE building_id = ? ORDER BY created_at")
+			.param(f.building()).query(Integer.class).list()).containsExactly(0, 1, 2);
+	}
+
+	private List<String> scheduledUntil(Fixture f) {
+		return jdbc.sql("SELECT reporting_to FROM verification WHERE building_id = ? AND status = 'SCHEDULED'")
+			.param(f.building()).query(String.class).list();
+	}
+
+	private List<String> notifications(String reference) {
+		return jdbc.sql("""
+				SELECT recipient_subject FROM notification WHERE kind = 'VERIFICATION_RESULT' AND payload::text LIKE ?
+				""").param("%" + reference + "%").query(String.class).list();
+	}
+
 	// --- Fixtures -----------------------------------------------------------------------------------
 
 	record Fixture(UUID building, String mprn, String reference) {
@@ -207,15 +283,50 @@ class VerificationIT extends IntegrationTestSupport {
 	}
 
 	private static VerificationAnalysed result(UUID job) {
+		return result(job, "RECOVERED", List.of());
+	}
+
+	/** Cork's figures; four reporting days of 170 kWh avoided each when {@code days} lists them. */
+	private static VerificationAnalysed result(UUID job, String outcome, List<VerificationAnalysed.Day> days) {
+		boolean insufficient = outcome.equals("INSUFFICIENT_DATA");
 		return new VerificationAnalysed(job, "jobs/" + job + "/results.json", "fake", 42,
 				new VerificationAnalysed.Model("FITTED", new BigDecimal("0.06"), BigDecimal.ZERO, true, false),
-				"RECOVERED", new VerificationAnalysed.Fault(2, 2, new BigDecimal("167.674")),
-				new VerificationAnalysed.Reporting(4, 4, BigDecimal.ONE, new BigDecimal("-9.034"),
+				outcome, new VerificationAnalysed.Fault(2, 2, new BigDecimal("167.674")),
+				new VerificationAnalysed.Reporting(4, insufficient ? 1 : 4, BigDecimal.ONE, new BigDecimal("-9.034"),
 						new BigDecimal("-13.066"), new BigDecimal("-5.08"), BigDecimal.ONE, new BigDecimal("167.674"),
 						false, BigDecimal.ZERO),
-				new VerificationAnalysed.Savings("INDICATIVE", 2, 1, false, new BigDecimal("706.834"), null, null,
-						new BigDecimal("176.709")),
-				new VerificationAnalysed.Naive(new BigDecimal("230.211"), new BigDecimal("59.752"), 2, 4), List.of());
+				insufficient
+						? new VerificationAnalysed.Savings("NOT_ESTIMABLE", 2, 0, false, null, null, null, null)
+						: new VerificationAnalysed.Savings("INDICATIVE", 2, 1, false, new BigDecimal("706.834"), null,
+								null, new BigDecimal("170")),
+				new VerificationAnalysed.Naive(new BigDecimal("230.211"), new BigDecimal("59.752"), 2, 4), days);
+	}
+
+	private static List<VerificationAnalysed.Day> reportingDays() {
+		return List.of("2026-10-10", "2026-10-11", "2026-10-17", "2026-10-18").stream()
+			.map(d -> new VerificationAnalysed.Day(LocalDate.parse(d), "REPORTING", true, null, null, null,
+					new BigDecimal("170")))
+			.toList();
+	}
+
+	/** Imports the last reporting day and waits for the verification to run; returns its job. */
+	private UUID running(Fixture f, LocalDate reportingEnd) throws Exception {
+		importDay(f, reportingEnd, 48);
+		await(() -> jdbc.sql("SELECT count(*) FROM verification WHERE building_id = ? AND status = 'RUNNING'")
+			.param(f.building()).query(Long.class).single() == 1, "a running verification");
+		return jdbc.sql("SELECT job_id FROM verification WHERE building_id = ? AND status = 'RUNNING'")
+			.param(f.building()).query(UUID.class).single();
+	}
+
+	private Map<String, Object> caseRow(Fixture f) {
+		return jdbc.sql("SELECT * FROM anomaly_case WHERE building_id = ?").param(f.building()).query().singleRow();
+	}
+
+	private List<String> history(Fixture f) {
+		return jdbc.sql("""
+				SELECT e.kind FROM case_event e JOIN anomaly_case c ON c.id = e.case_id WHERE c.building_id = ?
+				ORDER BY e.seq
+				""").param(f.building()).query(String.class).list();
 	}
 
 	private void publish(Object event) {

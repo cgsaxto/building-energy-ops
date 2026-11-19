@@ -18,6 +18,7 @@ import io.github.cgsaxto.energyops.ingestion.ImportFailed;
 import io.github.cgsaxto.energyops.notification.internal.NotificationStore.Item;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
 import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
+import io.github.cgsaxto.energyops.verification.VerificationCompleted;
 
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
@@ -87,6 +88,40 @@ class NotificationListener {
 		}
 		to.addAll(energyManagers());
 		add("SLA_BREACHED", to, "sla:" + e.caseId() + ":" + e.sla() + ":" + e.dueOn() + ":breached", null, p);
+	}
+
+	/** NOT-01: the assignee who resolved the case and every energy manager. */
+	@ApplicationModuleListener
+	void on(VerificationCompleted e) {
+		Map<String, Object> p = new HashMap<>();
+		p.put("reference", e.caseReference());
+		p.put("building", code(e.buildingId()));
+		p.put("outcome", e.recoveryOutcome());
+		p.put("savingsStatus", e.savingsStatus());
+		p.put("faultDays", e.faultDaysUsed());
+		p.put("reportingFrom", e.reportingFrom().toString());
+		p.put("reportingTo", e.reportingTo().toString());
+		p.put("extension", e.extension());
+		p.put("lowConfidence", e.lowConfidence());
+		putIfPresent(p, "avoidedKwh", e.avoidedKwh());
+		putIfPresent(p, "avoidedCiLowKwh", e.avoidedCiLowKwh());
+		putIfPresent(p, "avoidedCiHighKwh", e.avoidedCiHighKwh());
+		putIfPresent(p, "avoidedEur", e.avoidedEur());
+		putIfPresent(p, "annualKwh", e.annualKwh());
+		putIfPresent(p, "annualEur", e.annualEur());
+		putIfPresent(p, "annualKgCo2", e.annualKgCo2());
+		Set<String> to = new LinkedHashSet<>();
+		if (e.assignee() != null) {
+			to.add(e.assignee());
+		}
+		to.addAll(energyManagers());
+		add("VERIFICATION_RESULT", to, "verification:" + e.verificationId(), null, p);
+	}
+
+	private static void putIfPresent(Map<String, Object> p, String key, java.math.BigDecimal value) {
+		if (value != null) {
+			p.put(key, value.toPlainString());
+		}
 	}
 
 	@ApplicationModuleListener

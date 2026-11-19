@@ -169,6 +169,12 @@ also left on after the "fix" make the adjusted excess clearly larger: `WORSENED`
 **Annualising:** avoided kWh per affected day × affected days per year (from the occupancy calendar) →
 kWh/yr, then × tariff → €/yr and × emission factor → kgCO₂/yr.
 
+**Pricing (core-api, BLD-03):** analytics reports energy only. core-api prices each reporting day's avoided kWh
+at the day rate and emission factor valid on that day, as case severity prices excess; the annual figures use the
+affected days of the organisation calendar in the year after the reporting period and the tariff valid on its
+last day. Without a tariff, money and CO₂ stay empty rather than being guessed. Cork: 170 kWh per affected day ×
+113 affected days ≈ 19,200 kWh/yr ≈ €4,800 ≈ 4.8 t CO₂ at the demo's €0.25 and 0.25 kgCO₂/kWh.
+
 **Naive comparison**, always shown: mean affected-day kWh in the 2 weeks before vs after the fix, without
 weather adjustment.
 

@@ -43,6 +43,7 @@ import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
 import io.github.cgsaxto.energyops.shared.error.NotFoundException;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
+import io.github.cgsaxto.energyops.verification.VerificationResults;
 import io.github.cgsaxto.energyops.verification.VerificationScheduler;
 import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
 
@@ -81,6 +82,8 @@ class CaseService {
 
 	private final VerificationScheduler verifications;
 
+	private final VerificationResults verificationResults;
+
 	private final ApplicationEventPublisher events;
 
 	private final JsonMapper json;
@@ -91,7 +94,7 @@ class CaseService {
 
 	CaseService(CaseRepository cases, BuildingAccess access, BuildingDirectory buildings, MeterDirectory meters,
 			StaffDirectory staff, ConsumptionQuery consumption, CandidateLabels labels, VerificationScheduler verifications,
-			ApplicationEventPublisher events,
+			VerificationResults verificationResults, ApplicationEventPublisher events,
 			JsonMapper json, WorkingCalendar calendar, Optional<Clock> clock) {
 		this.calendar = calendar;
 		this.cases = cases;
@@ -102,6 +105,7 @@ class CaseService {
 		this.consumption = consumption;
 		this.labels = labels;
 		this.verifications = verifications;
+		this.verificationResults = verificationResults;
 		this.events = events;
 		this.json = json;
 		this.clock = clock.orElse(Clock.systemUTC());
@@ -137,8 +141,10 @@ class CaseService {
 	record Comment(UUID id, Person author, String body, Instant at) {
 	}
 
+	/** @param verifications newest first (CASE-08, VER-05) */
 	record CaseDetail(@JsonUnwrapped CaseView summary, List<Occurrence> occurrences, List<HistoryEntry> history,
-			List<Comment> comments, List<DailyConsumption> consumption) {
+			List<Comment> comments, List<DailyConsumption> consumption,
+			List<VerificationResults.Summary> verifications) {
 	}
 
 	record CasePage(List<CaseView> items, String nextCursor) {
@@ -192,7 +198,7 @@ class CaseService {
 						views.person(e.actor()), json.readTree(e.details()), e.at())).toList(),
 				cases.comments(s.id()).stream().map(m -> new Comment(m.id(), views.person(m.author()), m.body(), m.at()))
 					.toList(),
-				consumption.daily(s.buildingId(), from, to));
+				consumption.daily(s.buildingId(), from, to), verificationResults.forCase(s.id()));
 	}
 
 	// --- Commands ------------------------------------------------------------------------------------
@@ -222,7 +228,7 @@ class CaseService {
 				s.meterId(), s.type().name(),
 				occurrences.stream().map(OccurrenceRow::firstDay).min(Comparator.naturalOrder())
 					.orElse(DublinTime.localDate(s.openedAt())),
-				s.resolvedAt()));
+				s.resolvedAt(), s.assignee()));
 		return view;
 	}
 

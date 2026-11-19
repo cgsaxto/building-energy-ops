@@ -61,6 +61,23 @@ final class Mails {
 					.append(properties.linkTo(p.get("reference").asString())).append('\n');
 				yield "[" + p.get("reference").asString() + "] " + noun(p) + " overdue since " + day(p, "dueOn");
 			}
+			case "VERIFICATION_RESULT" -> {
+				String ref = p.get("reference").asString();
+				String outcome = p.get("outcome").asString();
+				body.append("The verification of case ").append(ref).append(" (").append(p.get("building").asString())
+					.append(") over ").append(day(p, "reportingFrom")).append(" to ").append(day(p, "reportingTo"))
+					.append(" found: ").append(recovery(outcome, p.get("extension").asBoolean())).append("\n\n")
+					.append(savings(p)).append('\n');
+				if (p.get("lowConfidence").asBoolean()) {
+					body.append("\nThe normal baseline doesn't meet ASHRAE Guideline 14, so treat the figures with care.\n");
+				}
+				body.append('\n').append(properties.linkTo(ref)).append('\n');
+				yield "[" + ref + "] " + switch (outcome) {
+					case "RECOVERED" -> "Verified: back to normal";
+					case "INSUFFICIENT_DATA" -> "Verification: not enough data yet";
+					default -> "Verification: not recovered, case reopened";
+				};
+			}
 			case "IMPORT_FAILED" -> {
 				body.append("The meter file ").append(p.get("filename").asString())
 					.append(" was rejected as a whole and nothing from it was imported.\n\nReason: ")
@@ -77,6 +94,34 @@ final class Mails {
 		};
 		body.append("\n-- \nBuilding Energy Ops\n");
 		return new Mail(first.email(), subject, body.toString());
+	}
+
+	private static String recovery(String outcome, boolean extension) {
+		return switch (outcome) {
+			case "RECOVERED" -> "consumption is back to normal. The case is verified.";
+			case "PARTIALLY_RECOVERED" -> "consumption improved but isn't back to normal. The case is reopened.";
+			case "NOT_RECOVERED" -> "consumption isn't back to normal. The case is reopened.";
+			case "WORSENED" -> "after adjusting for the weather, the excess is larger than before. The case is reopened.";
+			default -> extension ? "too little complete data. The reporting period is extended by a week."
+					: "too little complete data, and no extensions are left. The energy manager can close the case "
+							+ "as unverified.";
+		};
+	}
+
+	/** ADR-0014: savings are reported separately from recovery, and never claim more than the data supports. */
+	private static String savings(JsonNode p) {
+		String annual = p.has("annualKwh") ? " About " + p.get("annualKwh").asString() + " kWh a year"
+				+ (p.has("annualEur") ? " (EUR " + p.get("annualEur").asString() + ")" : "")
+				+ (p.has("annualKgCo2") ? ", " + p.get("annualKgCo2").asString() + " kg CO2" : "") + "." : "";
+		return switch (p.get("savingsStatus").asString()) {
+			case "ESTIMATED" -> "Estimated saving over the reporting period: " + p.get("avoidedKwh").asString()
+					+ " kWh (90 % CI " + p.get("avoidedCiLowKwh").asString() + " to " + p.get("avoidedCiHighKwh").asString()
+					+ ")." + annual;
+			case "INDICATIVE" -> "Indicative saving, based on " + p.get("faultDays").asInt() + " fault day"
+					+ (p.get("faultDays").asInt() == 1 ? "" : "s") + ": about " + p.get("avoidedKwh").asString()
+					+ " kWh over the reporting period." + annual + " No confidence interval is claimed.";
+			default -> "No savings estimate: the data doesn't support one.";
+		};
 	}
 
 	private static String verb(JsonNode p) {

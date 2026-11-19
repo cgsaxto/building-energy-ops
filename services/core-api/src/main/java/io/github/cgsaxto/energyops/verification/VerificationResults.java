@@ -1,0 +1,24 @@
+package io.github.cgsaxto.energyops.verification;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/** Published query API: a case's verifications, newest first, for the case detail (CASE-08, VER-05). */
+public interface VerificationResults {
+
+	List<Summary> forCase(UUID caseId);
+
+	/** Null fields: not run yet, or not applicable (e.g. money without a tariff). */
+	record Summary(UUID id, String status, LocalDate reportingFrom, LocalDate reportingTo, int extensions,
+			Instant completedAt, String recoveryOutcome, String savingsStatus, Integer faultDaysUsed,
+			BigDecimal faultExcessKwhPerDay, BigDecimal reportingExcessKwhPerDay, BigDecimal reportingCiLowKwh,
+			BigDecimal reportingCiHighKwh, BigDecimal bandShare, Boolean weatherAdjusted, BigDecimal avoidedKwh,
+			BigDecimal avoidedCiLowKwh, BigDecimal avoidedCiHighKwh, BigDecimal avoidedEur, BigDecimal avoidedKgCo2,
+			BigDecimal annualKwh, BigDecimal annualEur, BigDecimal annualKgCo2, BigDecimal estimatedReadShare,
+			BigDecimal cvRmse, BigDecimal nmbe, Boolean lowConfidence, BigDecimal naiveBeforeKwh,
+			BigDecimal naiveAfterKwh, String failureReason) {
+	}
+}

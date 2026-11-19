@@ -31,7 +31,7 @@ stateDiagram-v2
 | INVESTIGATING → MONITORING | Assignee | `root_cause` ∈ taxonomy, `action_taken` non-empty, `resolved_at` ≤ now. Schedules a verification ([VER-01](requirements.md#26-verification--ver)) |
 | MONITORING → VERIFIED | System | `recovery_outcome = RECOVERED`. The savings status (`ESTIMATED`, `INDICATIVE`, `NOT_ESTIMABLE`) is recorded but **doesn't gate** the transition ([ADR-0014](adr/0014-verification-recovery-and-savings.md)) |
 | MONITORING → INVESTIGATING | System | `recovery_outcome` ∈ {`NOT_RECOVERED`, `PARTIALLY_RECOVERED`, `WORSENED`}; `reopen_count += 1`; assignee notified; resolve SLA restarts |
-| MONITORING → MONITORING | System | `recovery_outcome = INSUFFICIENT_DATA`; reporting period extended by 7 days (max 2 times) |
+| MONITORING → MONITORING | System | `recovery_outcome = INSUFFICIENT_DATA`; reporting period extended by 7 days (max 2 times): the verification module schedules the longer period itself, and after the second extension the case waits for the energy manager |
 | VERIFIED → CLOSED | Energy Manager | — |
 | MONITORING → CLOSED | Energy Manager | Only after 2 extensions; `verification_outcome = UNVERIFIED`, note required |
 | OPEN / ASSIGNED / INVESTIGATING → DISMISSED | Assignee or Energy Manager | `dismiss_reason` ∈ {`FALSE_POSITIVE`, `EXPECTED_ACTIVITY`, `DATA_ISSUE`}; note required |
@@ -73,7 +73,7 @@ How detections become cases (Phase 4b). Values marked *configurable* live under 
 | SLA breached | The assignee and every energy manager | One per case, SLA and due date |
 | Import failed (whole file rejected) | Every energy manager | One per batch |
 | Analysis job failed (watchdog gave up) | Every energy manager | One per job |
-| Verification result | The assignee and the energy manager | Phase 5 |
+| Verification result | The assignee who resolved the case and every energy manager | One per verification; recovery and savings stated separately (ADR-0014), an indicative saving with its number of fault days and no CI |
 
 Listeners add one row per item and recipient to `notification`; a redelivered event adds nothing. A sender runs
 every 30 s and emails each group once its newest item is a minute old, so a group isn't split while an import is

@@ -206,6 +206,9 @@ erDiagram
         numeric avoided_kwh
         numeric ci_low_kwh "ESTIMATED only"
         numeric ci_high_kwh "ESTIMATED only"
+        numeric avoided_eur "per day at that day's tariff"
+        numeric avoided_kg_co2
+        int affected_days_per_year
         numeric annual_kwh
         numeric annual_eur
         numeric annual_kg_co2

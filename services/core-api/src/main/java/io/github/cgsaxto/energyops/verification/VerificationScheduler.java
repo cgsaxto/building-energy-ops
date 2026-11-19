@@ -17,8 +17,9 @@ public interface VerificationScheduler {
 	 * @param meterId          data-quality cases only
 	 * @param type             the case type, e.g. NON_WORKING_DAY_HIGH_USAGE
 	 * @param firstAffectedDay first day of the earliest occurrence: the anomaly started then
+	 * @param assignee         staff subject of who resolved it, told the result
 	 */
 	record ResolvedCase(UUID caseId, String reference, UUID buildingId, UUID meterId, String type,
-			LocalDate firstAffectedDay, Instant resolvedAt) {
+			LocalDate firstAffectedDay, Instant resolvedAt, String assignee) {
 	}
 }

@@ -74,6 +74,11 @@ class CaseRepository {
 				""").params(buildingId, type.name(), meterId).query(CaseRepository::row).optional();
 	}
 
+	Optional<AnomalyCase> findForUpdate(UUID id) {
+		return jdbc.sql("SELECT * FROM anomaly_case WHERE id = ? FOR UPDATE").param(id).query(CaseRepository::row)
+			.optional();
+	}
+
 	Optional<AnomalyCase> find(UUID id) {
 		return jdbc.sql("SELECT * FROM anomaly_case WHERE id = ?").param(id).query(CaseRepository::row).optional();
 	}
