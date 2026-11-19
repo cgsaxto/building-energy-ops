@@ -40,6 +40,26 @@ public holidays and a Christmas shutdown (24 Dec – 1 Jan) are non-working.
 The headline message for this case is honest: "**confirmed fixed**; the saving is roughly 19 MWh/year,
 **indicative**, based on one faulty weekend."
 
+## Checking the story
+
+`make demo-check` plays this story against a fresh stack (`make clean && make up` first) and checks every outcome
+it states, with the real analytics worker doing the maths. It replays the files up to each checkpoint, acts as
+the people in the story through the public API, and waits for the platform before going on:
+
+1. up to Mon 5 Oct: case `EN-2026-0001`, `NON_WORKING_DAY_HIGH_USAGE`, High, assigned to Aoife, who acknowledges;
+2. up to Thu 8 Oct 14:10: Aoife records the fix in a comment and resolves it (`HVAC_SCHEDULE`);
+3. up to Fri 23 Oct: the verification is `RECOVERED` with an `INDICATIVE` saving within 15 % of the simulator's
+   true 680 kWh, the case `VERIFIED`; Ciarán closes it;
+4. the rest: Galway's registered workshop raised no case, and Dublin's meter 2 has one `DATA_QUALITY` case.
+
+`STORY=brightwater-oct-2026-not-fixed` checks secondary scenario 3 (`NOT_RECOVERED`, reopened once) and
+`STORY=gwy-sep-2026` secondary scenario 4 (`RECOVERED`, `ESTIMATED` with a 90 % CI containing the true saving);
+each needs its own fresh stack. Times the platform takes from its own clock (case opening, SLA dates, emails)
+are the day you run it, not the story's.
+
+This replaces the `DemoScenarioIT` first planned in Java: the story's point is the real analytics worker computing
+real results, which a Java integration test would have to fake.
+
 ## Secondary scenarios (also covered by tests)
 
 1. **Data gap on one of two meters.** `DUB-01` meter 2 misses 10 hours on Tue 13 Oct. The ingestion

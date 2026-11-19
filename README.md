@@ -78,6 +78,7 @@ make up       # build and start the stack, wait until everything is healthy
 make smoke    # end-to-end checks: health, tokens, queues, bucket
 make test     # core-api (Testcontainers), analytics and simulator tests
 make demo     # generate the demo scenario and replay its 493 meter files into the stack
+make demo-check   # on a fresh stack: play the demo story end to end and check every outcome
 make help     # all targets
 ```
 

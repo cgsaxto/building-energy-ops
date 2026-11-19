@@ -4,7 +4,7 @@ ANALYTICS := services/analytics
 SIMULATOR := tools/simulator
 DEMO := $(CURDIR)/.demo/brightwater
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator lint run-core token demo demo-data demo-weather
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator lint run-core token demo demo-data demo-weather demo-check
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -65,3 +65,10 @@ demo-weather: ## Import Met Éireann station data into the running stack (needs 
 # Weather first: each detection job snapshots temperatures into its extract when the job is created.
 demo: demo-data demo-weather ## Replay the demo into the running stack (UNTIL=2026-10-23T05:00:00Z to stop early, INTERVAL=1 to slow down)
 	cd $(SIMULATOR) && uv run simulator replay --from $(DEMO) $(if $(UNTIL),--until $(UNTIL)) $(if $(INTERVAL),--interval $(INTERVAL))
+
+STORY ?= brightwater-oct-2026
+
+# A story needs a fresh stack (make clean && make up): its case numbers assume no earlier cases.
+demo-check: demo-weather ## Play a demo story end to end and check every outcome (STORY=brightwater-oct-2026 | brightwater-oct-2026-not-fixed | gwy-sep-2026)
+	cd $(SIMULATOR) && uv run simulator generate --preset $(STORY) --out $(CURDIR)/.demo/$(STORY)
+	cd $(SIMULATOR) && uv run simulator play-story --from $(CURDIR)/.demo/$(STORY) --story $(STORY)

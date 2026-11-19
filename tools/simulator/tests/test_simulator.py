@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from simulator import DEFAULT_WEATHER, calendar, output, presets, replay
+from simulator import DEFAULT_WEATHER, calendar, output, presets, replay, scenario
 from simulator.weather import Weather
 
 
@@ -232,3 +232,37 @@ def test_replay_uploads_in_delivery_order_with_source_as_of_until_the_cutoff(dem
     first = _Recorder.uploads[0][1].decode()
     assert 'name="sourceAsOf"\r\n\r\n2026-07-02T04:00:00Z' in first
     assert "HDF_kW_10000000101_20260701.csv" in first
+
+
+def test_replay_resumes_after_a_checkpoint_without_resending(demo):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _Recorder.uploads.clear()
+        uploader = replay.Uploader(replay.Target(api=base, token_url=f"{base}/token"))
+        first = replay.replay(demo, uploader, until="2026-07-02T04:00:00Z", log=lambda _: None)
+        resumed = replay.replay(
+            demo, uploader, until="2026-07-03T04:00:00Z", after="2026-07-02T04:00:00Z", log=lambda _: None
+        )
+    finally:
+        server.shutdown()
+    assert (first, resumed) == (4, 4)  # 1 July, then 2 July, never 1 July twice
+    names = [body.decode().split('filename="')[1].split('"')[0] for _, body in _Recorder.uploads]
+    assert len(set(names)) == 8
+
+
+def test_the_story_truth_is_the_mean_fault_effect_over_four_reporting_days(demo):
+    story = scenario.STORIES["brightwater-oct-2026"]
+
+    truth = scenario.true_avoided_kwh(demo, story)
+
+    labels = [lb for lb in json.loads((demo / "labels.json").read_text()) if lb["type"] == "hvac_weekend_schedule"]
+    assert labels[0]["affected_days"] == ["2026-10-03", "2026-10-04"]
+    assert truth == pytest.approx(labels[0]["effect_kwh"] / 2 * 4)  # docs: "≈ 680 kWh"
+
+
+def test_every_story_resolves_after_detection_and_verifies_after_resolution():
+    for story in scenario.STORIES.values():
+        assert story.detected_by < story.resolved_at < story.verified_by
+        assert story.preset in presets.PRESETS

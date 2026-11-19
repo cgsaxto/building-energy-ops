@@ -10,6 +10,12 @@ from pathlib import Path
 DEFAULT_WEATHER = Path(__file__).resolve().parents[2] / "data" / "met-eireann-hourly-2026-07-01_2026-10-31.csv"
 
 
+def scenario_names() -> list[str]:
+    from simulator import scenario
+
+    return list(scenario.STORIES)
+
+
 def main(argv: list[str] | None = None) -> int:
     from simulator import output, presets, replay, weather
 
@@ -29,6 +35,13 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--api", default=replay.Target.api)
     rep.add_argument("--token-url", default=replay.Target.token_url)
 
+    story = sub.add_parser("play-story", help="play a demo story against a fresh stack and check its outcomes")
+    story.add_argument("--from", dest="folder", type=Path, required=True)
+    story.add_argument("--story", choices=sorted(scenario_names()), default="brightwater-oct-2026")
+    story.add_argument("--api", default=replay.Target.api)
+    story.add_argument("--token-url", default=replay.Target.token_url)
+    story.add_argument("--timeout", type=float, default=600.0, help="seconds to wait at each checkpoint")
+
     fetch = sub.add_parser("fetch-weather", help="re-create the committed Met Éireann extract")
     fetch.add_argument("--start", type=dt.date.fromisoformat, required=True)
     fetch.add_argument("--end", type=dt.date.fromisoformat, required=True)
@@ -41,6 +54,22 @@ def main(argv: list[str] | None = None) -> int:
             scenario.seed = args.seed
         manifest = output.generate(scenario, weather.Weather.load(args.weather), args.out)
         print(f"{scenario.name}: {len(manifest['files'])} files in {args.out}")
+    elif args.command == "play-story":
+        from simulator import scenario
+
+        target = replay.Target(api=args.api, token_url=args.token_url)
+        try:
+            scenario.play(
+                scenario.STORIES[args.story],
+                args.folder,
+                scenario.Api(target.api, target.token_url),
+                replay.Uploader(target),
+                timeout=args.timeout,
+            )
+        except scenario.StoryMismatchError as e:
+            print(f"FAILED  {e}")
+            return 1
+        print(f"{args.story}: every outcome matched the story")
     elif args.command == "replay":
         uploader = replay.Uploader(replay.Target(api=args.api, token_url=args.token_url))
         sent = replay.replay(args.folder, uploader, until=args.until, interval=args.interval)

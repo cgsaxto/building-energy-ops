@@ -94,11 +94,15 @@ def replay(
     until: str | None = None,
     interval: float = 0.0,
     log: Callable[[str], None] = print,
+    after: str | None = None,
 ) -> int:
-    """Uploads every file delivered at or before ``until`` (ISO instant); returns how many were sent."""
+    """Uploads every file delivered after ``after`` and at or before ``until`` (ISO instants); returns how many
+    were sent. ``after`` resumes a replay that stopped at a checkpoint."""
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     sent = 0
     for f in manifest["files"]:
+        if after and f["deliver_at"] <= after:
+            continue
         if until and f["deliver_at"] > until:
             break
         status, batch = uploader.upload(folder / f["path"], f["deliver_at"])
