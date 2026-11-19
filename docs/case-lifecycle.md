@@ -12,6 +12,7 @@ stateDiagram-v2
     MONITORING --> INVESTIGATING: recovery NOT_RECOVERED / PARTIALLY_RECOVERED / WORSENED (reopen)
     MONITORING --> MONITORING: recovery INSUFFICIENT_DATA (period extended, max 2×)
     VERIFIED --> CLOSED: energy manager accepts
+    VERIFIED --> INVESTIGATING: re-verification after revised readings no longer RECOVERED
     MONITORING --> CLOSED: energy manager closes as UNVERIFIED (after 2 extensions)
 
     OPEN --> DISMISSED
@@ -33,6 +34,7 @@ stateDiagram-v2
 | MONITORING → INVESTIGATING | System | `recovery_outcome` ∈ {`NOT_RECOVERED`, `PARTIALLY_RECOVERED`, `WORSENED`}; `reopen_count += 1`; assignee notified; resolve SLA restarts |
 | MONITORING → MONITORING | System | `recovery_outcome = INSUFFICIENT_DATA`; reporting period extended by 7 days (max 2 times): the verification module schedules the longer period itself, and after the second extension the case waits for the energy manager |
 | VERIFIED → CLOSED | Energy Manager | — |
+| VERIFIED → INVESTIGATING | System | Revised readings inside the verified periods re-ran the verification (VER-06) and it is no longer `RECOVERED` (`INSUFFICIENT_DATA` leaves it `VERIFIED`); `reopen_count += 1`; resolve SLA restarts. A `CLOSED` case stays closed; the people are told |
 | MONITORING → CLOSED | Energy Manager | Only after 2 extensions; `verification_outcome = UNVERIFIED`, note required |
 | OPEN / ASSIGNED / INVESTIGATING → DISMISSED | Assignee or Energy Manager | `dismiss_reason` ∈ {`FALSE_POSITIVE`, `EXPECTED_ACTIVITY`, `DATA_ISSUE`}; note required |
 

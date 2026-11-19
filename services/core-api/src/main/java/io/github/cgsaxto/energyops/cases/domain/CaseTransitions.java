@@ -44,6 +44,7 @@ public final class CaseTransitions {
 		TABLE.get(MONITORING).put(EXTEND, MONITORING);
 		TABLE.get(MONITORING).put(CLOSE_UNVERIFIED, CLOSED);
 		TABLE.get(VERIFIED).put(CLOSE, CLOSED);
+		TABLE.get(VERIFIED).put(REOPEN, INVESTIGATING); // a re-verification after revised data (VER-06)
 		for (CaseState state : new CaseState[] { OPEN, ASSIGNED, INVESTIGATING }) {
 			TABLE.get(state).put(DISMISS, DISMISSED);
 		}

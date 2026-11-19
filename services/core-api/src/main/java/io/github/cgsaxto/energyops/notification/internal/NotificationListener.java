@@ -93,6 +93,9 @@ class NotificationListener {
 	/** NOT-01: the assignee who resolved the case and every energy manager. */
 	@ApplicationModuleListener
 	void on(VerificationCompleted e) {
+		if (e.rerun() && e.previousOutcome().equals(e.recoveryOutcome())) {
+			return; // VER-06: a re-run after revised readings is only news if the outcome changed
+		}
 		Map<String, Object> p = new HashMap<>();
 		p.put("reference", e.caseReference());
 		p.put("building", code(e.buildingId()));
@@ -103,6 +106,9 @@ class NotificationListener {
 		p.put("reportingTo", e.reportingTo().toString());
 		p.put("extension", e.extension());
 		p.put("lowConfidence", e.lowConfidence());
+		if (e.rerun()) {
+			p.put("previousOutcome", e.previousOutcome());
+		}
 		putIfPresent(p, "avoidedKwh", e.avoidedKwh());
 		putIfPresent(p, "avoidedCiLowKwh", e.avoidedCiLowKwh());
 		putIfPresent(p, "avoidedCiHighKwh", e.avoidedCiHighKwh());

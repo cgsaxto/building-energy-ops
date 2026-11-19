@@ -220,6 +220,85 @@ class VerificationIT extends IntegrationTestSupport {
 			.param(f.building()).query(Integer.class).list()).containsExactly(0, 1, 2);
 	}
 
+	// --- Revised readings (VER-06) ------------------------------------------------------------------
+
+	@Test
+	void revisedReadingsReRunAVerifiedCaseWhichIsReopenedIfItNoLongerRecovered() throws Exception {
+		Fixture f = resolvedCase("VFK-01", "10000001090");
+		importDay(f, LocalDate.of(2026, 10, 17), 48);
+		UUID first = running(f, REPORTING_END);
+		publish(result(first, "RECOVERED", List.of()));
+		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
+
+		reviseDay(f, LocalDate.of(2026, 10, 17)); // a reporting day's effective readings change
+
+		await(() -> statuses(f).equals(List.of("STALE", "RUNNING")), "a re-run");
+		assertThat(statuses(f)).containsExactly("STALE", "RUNNING");
+		UUID rerun = runningJob(f);
+		assertThat(rerun).isNotEqualTo(first);
+
+		publish(result(rerun, "NOT_RECOVERED", List.of()));
+
+		await(() -> "INVESTIGATING".equals(caseRow(f).get("state")), "the case to reopen");
+		assertThat(caseRow(f).get("reopen_count")).isEqualTo(1);
+		assertThat(history(f)).endsWith("VERIFY", "REOPEN");
+	}
+
+	@Test
+	void aRunningVerificationsLateResultIsIgnoredOnceRevisedReadingsMadeItStale() throws Exception {
+		Fixture f = resolvedCase("VFL-01", "10000001091");
+		importDay(f, LocalDate.of(2026, 10, 10), 48);
+		UUID first = running(f, REPORTING_END);
+
+		reviseDay(f, LocalDate.of(2026, 10, 10));
+		await(() -> statuses(f).equals(List.of("STALE", "RUNNING")), "a re-run");
+		publish(result(first, "NOT_RECOVERED", List.of())); // the stale job's result arrives after all
+		Thread.sleep(1500);
+
+		assertThat(statuses(f)).containsExactly("STALE", "RUNNING");
+		assertThat(caseRow(f).get("state")).isEqualTo("MONITORING");
+	}
+
+	@Test
+	void revisionsOutsideTheVerifiedPeriodsChangeNothing() throws Exception {
+		Fixture f = resolvedCase("VFM-01", "10000001092");
+		importDay(f, LocalDate.of(2026, 11, 10), 48);
+		publish(result(running(f, REPORTING_END), "RECOVERED", List.of()));
+		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
+
+		reviseDay(f, LocalDate.of(2026, 11, 10)); // after the reporting period
+		Thread.sleep(1500);
+
+		assertThat(statuses(f)).containsExactly("COMPLETED");
+	}
+
+	@Test
+	void aClosedCaseStaysClosedWhenAReRunNoLongerRecovers() throws Exception {
+		Fixture f = resolvedCase("VFN-01", "10000001093");
+		importDay(f, LocalDate.of(2026, 10, 18), 48);
+		publish(result(running(f, REPORTING_END), "RECOVERED", List.of()));
+		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
+		String manager = userToken("energy.manager");
+		assertThat(post(f.reference(), "close", manager, etag(f.reference(), manager), null).statusCode()).isEqualTo(200);
+
+		reviseDay(f, LocalDate.of(2026, 10, 18));
+		await(() -> statuses(f).contains("RUNNING"), "a re-run");
+		publish(result(runningJob(f), "NOT_RECOVERED", List.of()));
+		await(() -> statuses(f).equals(List.of("STALE", "COMPLETED")), "the re-run's result");
+
+		assertThat(caseRow(f).get("state")).isEqualTo("CLOSED");
+	}
+
+	private List<String> statuses(Fixture f) {
+		return jdbc.sql("SELECT status FROM verification WHERE building_id = ? ORDER BY created_at, id")
+			.param(f.building()).query(String.class).list();
+	}
+
+	private UUID runningJob(Fixture f) {
+		return jdbc.sql("SELECT job_id FROM verification WHERE building_id = ? AND status = 'RUNNING'")
+			.param(f.building()).query(UUID.class).single();
+	}
+
 	private List<String> scheduledUntil(Fixture f) {
 		return jdbc.sql("SELECT reporting_to FROM verification WHERE building_id = ? AND status = 'SCHEDULED'")
 			.param(f.building()).query(String.class).list();
@@ -274,10 +353,19 @@ class VerificationIT extends IntegrationTestSupport {
 
 	/** Uploads the first {@code intervals} half-hours of the day (SyntheticHdf lists them newest first). */
 	private void importDay(Fixture f, LocalDate day, int intervals) {
-		List<String> lines = SyntheticHdf.lines(f.mprn(), day, day, "kW", false);
+		importDay(f, day, intervals, "kW");
+	}
+
+	/** In kWh instead of kW the same numbers mean twice the energy: a revision of an imported day. */
+	private void reviseDay(Fixture f, LocalDate day) {
+		importDay(f, day, 48, "kWh");
+	}
+
+	private void importDay(Fixture f, LocalDate day, int intervals, String unit) {
+		List<String> lines = SyntheticHdf.lines(f.mprn(), day, day, unit, false);
 		List<String> part = lines.subList(lines.size() - intervals, lines.size());
 		HttpResponse<String> response = upload("/api/v1/imports", ingestionToken("readings:write"),
-				f.mprn() + "-" + day + "-" + intervals + ".csv", SyntheticHdf.file(part), Map.of());
+				f.mprn() + "-" + day + "-" + intervals + unit + ".csv", SyntheticHdf.file(part), Map.of());
 		assertThat(response.statusCode()).as(response.body()).isEqualTo(202);
 		imports.processPending();
 	}

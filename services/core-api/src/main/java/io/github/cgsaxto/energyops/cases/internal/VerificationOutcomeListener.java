@@ -24,7 +24,8 @@ import org.springframework.stereotype.Component;
 /**
  * VER-04: a verification's recovery outcome moves a MONITORING case (RECOVERED → VERIFIED; NOT_RECOVERED,
  * PARTIALLY_RECOVERED, WORSENED → reopened; INSUFFICIENT_DATA → extended). The savings status never does; it is
- * recorded in the history. A case no longer MONITORING (e.g. closed meanwhile) is left alone.
+ * recorded in the history. A re-run after revised readings (VER-06) can also reopen a VERIFIED case that no
+ * longer recovered. Any other case (e.g. closed meanwhile) is left alone.
  */
 @Component
 class VerificationOutcomeListener {
@@ -50,15 +51,23 @@ class VerificationOutcomeListener {
 	@ApplicationModuleListener
 	void on(VerificationCompleted e) {
 		Optional<AnomalyCase> found = cases.findForUpdate(e.caseId());
-		if (found.isEmpty() || found.get().snapshot().state() != CaseState.MONITORING) {
-			log.info("Verification of {} ignored: the case isn't MONITORING", e.caseReference());
+		CaseState state = found.map(c -> c.snapshot().state()).orElse(null);
+		boolean reverification = e.rerun() && state == CaseState.VERIFIED;
+		if (state != CaseState.MONITORING && !reverification) {
+			log.info("Verification of {} ignored: the case is {}", e.caseReference(), state);
 			return;
 		}
 		AnomalyCase c = found.get();
 		CaseState before = c.snapshot().state();
 		Instant now = clock.instant();
-		CaseChange change = c.recordRecovery(RecoveryOutcome.valueOf(e.recoveryOutcome()), DublinTime.localDate(now),
-				calendar.current());
+		RecoveryOutcome outcome = RecoveryOutcome.valueOf(e.recoveryOutcome());
+		Optional<CaseChange> applied = reverification
+				? c.recordReverification(outcome, DublinTime.localDate(now), calendar.current())
+				: Optional.of(c.recordRecovery(outcome, DublinTime.localDate(now), calendar.current()));
+		if (applied.isEmpty()) {
+			return; // re-verified, still recovered (or too little data to say otherwise)
+		}
+		CaseChange change = applied.get();
 		Map<String, Object> details = new HashMap<>(change.details());
 		details.put("verification", e.verificationId().toString());
 		details.put("savingsStatus", e.savingsStatus());

@@ -21,6 +21,7 @@ import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery.HourlyConsumption;
 import io.github.cgsaxto.energyops.ingestion.ReadingsImported;
+import io.github.cgsaxto.energyops.ingestion.ReadingsRevised;
 import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
@@ -95,22 +96,10 @@ class VerificationService implements VerificationScheduler {
 		Period reporting = ReportingPeriods.reporting(DublinTime.localDate(resolved.resolvedAt()),
 				day -> !organisation.isWorkingDay(day));
 		Period baseline = ReportingPeriods.baseline(resolved.firstAffectedDay());
-		UUID id = Uuids.v7();
-		long seed = id.getLeastSignificantBits() & Long.MAX_VALUE;
-		jdbc.sql("""
-				INSERT INTO verification (id, case_id, case_reference, building_id, case_type, first_affected_day,
-				                          resolved_at, baseline_from, baseline_to, reporting_from, reporting_to, status,
-				                          seed, created_at, assignee_subject)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?, ?)
-				""").params(id, resolved.caseId(), resolved.reference(), resolved.buildingId(), resolved.type(),
-					resolved.firstAffectedDay(), utc(resolved.resolvedAt()), baseline.from(), baseline.to(),
-					reporting.from(), reporting.to(), seed, utc(clock.instant()), resolved.assignee())
-			.update();
+		Scheduled scheduled = insert(resolved.caseId(), resolved.reference(), resolved.buildingId(), resolved.type(),
+				resolved.firstAffectedDay(), resolved.resolvedAt(), baseline, reporting, 0, resolved.assignee(), null);
 		log.info("Verification of {} scheduled: reporting {} to {}", resolved.reference(), reporting.from(),
 				reporting.to());
-		Scheduled scheduled = new Scheduled(id, resolved.caseId(), resolved.reference(), resolved.buildingId(),
-				resolved.type(), resolved.firstAffectedDay(), resolved.resolvedAt(), baseline, reporting, seed, 0,
-				resolved.assignee());
 		if (arrived(scheduled)) {
 			start(scheduled); // the data was already there, e.g. a case resolved after the fact
 		}
@@ -183,13 +172,16 @@ class VerificationService implements VerificationScheduler {
 					priced.annualEur(), priced.annualKgCo2(), v.id())
 			.update();
 		boolean extension = "INSUFFICIENT_DATA".equals(e.recoveryOutcome()) && v.extensions() < MAX_EXTENSIONS;
+		String previousOutcome = jdbc.sql("""
+				SELECT p.recovery_outcome FROM verification v JOIN verification p ON p.id = v.supersedes WHERE v.id = ?
+				""").param(v.id()).query(String.class).optional().orElse(null);
 		log.info("Verification of {}: {} / savings {}{}", v.reference(), e.recoveryOutcome(), e.savings().status(),
 				extension ? "; reporting period extended" : "");
 		events.publishEvent(new VerificationCompleted(v.id(), v.caseId(), v.reference(), v.buildingId(), v.assignee(),
 				v.reporting().from(), v.reporting().to(), e.recoveryOutcome(), e.savings().status(),
 				e.savings().faultDaysUsed(), e.savings().avoidedKwh(), e.savings().ciLowKwh(), e.savings().ciHighKwh(),
 				priced.avoidedEur(), priced.annualKwh(), priced.annualEur(), priced.annualKgCo2(),
-				e.model().lowConfidence(), extension));
+				e.model().lowConfidence(), extension, previousOutcome));
 		if (extension) {
 			extend(v);
 		}
@@ -197,22 +189,39 @@ class VerificationService implements VerificationScheduler {
 
 	/** The same case and baseline, the reporting period one week longer. */
 	private void extend(Scheduled v) {
-		Period reporting = ReportingPeriods.extended(v.reporting());
-		UUID id = Uuids.v7();
-		long seed = id.getLeastSignificantBits() & Long.MAX_VALUE;
-		jdbc.sql("""
-				INSERT INTO verification (id, case_id, case_reference, building_id, case_type, first_affected_day,
-				                          resolved_at, baseline_from, baseline_to, reporting_from, reporting_to,
-				                          extensions, status, seed, created_at, assignee_subject)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?, ?)
-				""").params(id, v.caseId(), v.reference(), v.buildingId(), v.type(), v.firstAffectedDay(),
-					utc(v.resolvedAt()), v.baseline().from(), v.baseline().to(), reporting.from(), reporting.to(),
-					v.extensions() + 1, seed, utc(clock.instant()), v.assignee())
-			.update();
-		Scheduled extended = new Scheduled(id, v.caseId(), v.reference(), v.buildingId(), v.type(),
-				v.firstAffectedDay(), v.resolvedAt(), v.baseline(), reporting, seed, v.extensions() + 1, v.assignee());
+		Scheduled extended = insert(v.caseId(), v.reference(), v.buildingId(), v.type(), v.firstAffectedDay(),
+				v.resolvedAt(), v.baseline(), ReportingPeriods.extended(v.reporting()), v.extensions() + 1, v.assignee(),
+				null);
 		if (arrived(extended)) {
 			start(extended);
+		}
+	}
+
+	/**
+	 * VER-06: revised readings inside a verification's periods (baseline to reporting end) make the case's latest
+	 * verification stale if it completed or is running; it is re-run over the same periods. A running job's late
+	 * result is then ignored, since its verification is no longer RUNNING.
+	 */
+	@ApplicationModuleListener
+	void on(ReadingsRevised event) {
+		for (ReadingsImported.AffectedMeter meter : event.meters()) {
+			List<Scheduled> stale = jdbc.sql("""
+					SELECT v.* FROM verification v
+					WHERE v.building_id = ? AND v.baseline_from <= ? AND v.reporting_to >= ?
+					  AND v.status IN ('COMPLETED', 'RUNNING')
+					  AND v.created_at = (SELECT max(created_at) FROM verification w WHERE w.case_id = v.case_id)
+					FOR UPDATE
+					""").params(meter.buildingId(), meter.lastDay(), meter.firstDay()).query((rs, n) -> row(rs)).list();
+			for (Scheduled v : stale) {
+				jdbc.sql("UPDATE verification SET status = 'STALE' WHERE id = ?").param(v.id()).update();
+				Scheduled rerun = insert(v.caseId(), v.reference(), v.buildingId(), v.type(), v.firstAffectedDay(),
+						v.resolvedAt(), v.baseline(), v.reporting(), v.extensions(), v.assignee(), v.id());
+				log.info("Verification of {} is stale after revised readings ({} to {}); re-running", v.reference(),
+						meter.firstDay(), meter.lastDay());
+				if (arrived(rerun)) {
+					start(rerun);
+				}
+			}
 		}
 	}
 
@@ -226,6 +235,24 @@ class VerificationService implements VerificationScheduler {
 	}
 
 	// --- Internals -----------------------------------------------------------------------------------
+
+	/** A new SCHEDULED verification, with its own id and bootstrap seed. */
+	private Scheduled insert(UUID caseId, String reference, UUID buildingId, String type, LocalDate firstAffectedDay,
+			Instant resolvedAt, Period baseline, Period reporting, int extensions, String assignee, UUID supersedes) {
+		UUID id = Uuids.v7();
+		long seed = id.getLeastSignificantBits() & Long.MAX_VALUE;
+		jdbc.sql("""
+				INSERT INTO verification (id, case_id, case_reference, building_id, case_type, first_affected_day,
+				                          resolved_at, baseline_from, baseline_to, reporting_from, reporting_to,
+				                          extensions, status, seed, created_at, assignee_subject, supersedes)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?, ?, ?)
+				""").params(id, caseId, reference, buildingId, type, firstAffectedDay, utc(resolvedAt), baseline.from(),
+					baseline.to(), reporting.from(), reporting.to(), extensions, seed, utc(clock.instant()), assignee,
+					supersedes)
+			.update();
+		return new Scheduled(id, caseId, reference, buildingId, type, firstAffectedDay, resolvedAt, baseline,
+				reporting, seed, extensions, assignee);
+	}
 
 	private List<Scheduled> scheduled(UUID buildingId, LocalDate importedUpTo) {
 		return jdbc.sql("""

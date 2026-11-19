@@ -164,6 +164,35 @@ class AnomalyCaseTests {
 	}
 
 	@Test
+	void aReverificationReopensAVerifiedCaseOnlyIfItNoLongerRecovered() {
+		AnomalyCase c = monitoring();
+		c.recordRecovery(RecoveryOutcome.RECOVERED, LocalDate.of(2026, 10, 23), CALENDAR);
+
+		assertThat(c.recordReverification(RecoveryOutcome.RECOVERED, LocalDate.of(2026, 10, 27), CALENDAR)).isEmpty();
+		assertThat(c.recordReverification(RecoveryOutcome.INSUFFICIENT_DATA, LocalDate.of(2026, 10, 27), CALENDAR))
+			.isEmpty();
+		assertThat(c.snapshot().state()).isEqualTo(CaseState.VERIFIED);
+
+		CaseChange reopened = c.recordReverification(RecoveryOutcome.NOT_RECOVERED, LocalDate.of(2026, 10, 27), CALENDAR)
+			.orElseThrow();
+
+		assertThat(reopened.from()).isEqualTo(CaseState.VERIFIED);
+		assertThat(reopened.to()).isEqualTo(CaseState.INVESTIGATING);
+		assertThat(reopened.details()).containsEntry("reverification", true);
+		assertThat(c.snapshot().reopenCount()).isOne();
+		assertThat(c.snapshot().resolveBy()).isEqualTo(LocalDate.of(2026, 11, 3)); // High: 5 working days from 27 Oct
+	}
+
+	@Test
+	void aClosedCaseIsNotReopenedByAReverification() {
+		AnomalyCase c = monitoring();
+		c.recordRecovery(RecoveryOutcome.RECOVERED, LocalDate.of(2026, 10, 23), CALENDAR);
+		c.close(MANAGER);
+
+		conflict(() -> c.recordReverification(RecoveryOutcome.NOT_RECOVERED, LocalDate.of(2026, 10, 27), CALENDAR));
+	}
+
+	@Test
 	void restoringASnapshotGivesTheSameCase() {
 		AnomalyCase.Snapshot s = monitoring().snapshot();
 		assertThat(AnomalyCase.restore(s).snapshot()).isEqualTo(s);

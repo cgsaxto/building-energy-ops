@@ -138,6 +138,11 @@ class NotificationIT extends IntegrationTestSupport {
 
 	private static VerificationCompleted completed(UUID building, String reference, String outcome, String savings,
 			boolean extension) {
+		return completed(building, reference, outcome, savings, extension, null);
+	}
+
+	private static VerificationCompleted completed(UUID building, String reference, String outcome, String savings,
+			boolean extension, String previousOutcome) {
 		boolean estimable = !savings.equals("NOT_ESTIMABLE");
 		boolean estimated = savings.equals("ESTIMATED");
 		return new VerificationCompleted(UUID.randomUUID(), UUID.randomUUID(), reference, building, AOIFE,
@@ -145,7 +150,22 @@ class NotificationIT extends IntegrationTestSupport {
 				estimable ? new BigDecimal("706.834") : null, estimated ? new BigDecimal("650.0") : null,
 				estimated ? new BigDecimal("760.0") : null, estimable ? new BigDecimal("176.71") : null,
 				estimable ? new BigDecimal("19210.0") : null, estimable ? new BigDecimal("4802.50") : null,
-				estimable ? new BigDecimal("4802.5") : null, false, extension);
+				estimable ? new BigDecimal("4802.5") : null, false, extension, previousOutcome);
+	}
+
+	@Test
+	void aReRunAfterRevisedReadingsIsOnlyNewsIfTheOutcomeChanged() throws Exception {
+		UUID building = building("NTI-01", "10000001036", "fm.cork");
+		publish(completed(building, "EN-2026-9006", "RECOVERED", "INDICATIVE", false, "RECOVERED"));
+		publish(completed(building, "EN-2026-9007", "NOT_RECOVERED", "INDICATIVE", false, "RECOVERED"));
+		awaitRows("EN-2026-9007", 2);
+		Thread.sleep(1000);
+		assertThat(rows("EN-2026-9006")).isZero(); // same outcome: nothing to tell
+		sendLater();
+
+		JsonNode changed = awaitMail("EN-2026-9007", "fm.cork@brightwater.example");
+		assertThat(changed.get("Subject").asString()).isEqualTo("[EN-2026-9007] Verification: not recovered, case reopened");
+		assertThat(text(changed)).contains("This replaces the earlier result (RECOVERED): readings in the period were revised.");
 	}
 
 	@Test

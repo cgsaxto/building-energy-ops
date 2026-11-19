@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
@@ -213,6 +214,25 @@ public final class AnomalyCase {
 				yield move("EXTEND", to, Actor.SYSTEM, details);
 			}
 		};
+	}
+
+	/**
+	 * VER-06: revised readings re-ran the verification of a VERIFIED case. If it no longer recovered, the case is
+	 * reopened (its resolve SLA restarts on {@code today}); RECOVERED again, or too little data to say, leaves it
+	 * VERIFIED.
+	 *
+	 * @return the change, if any
+	 */
+	public Optional<CaseChange> recordReverification(RecoveryOutcome outcome, LocalDate today,
+			OrganisationCalendar calendar) {
+		if (outcome == RecoveryOutcome.RECOVERED || outcome == RecoveryOutcome.INSUFFICIENT_DATA) {
+			return Optional.empty();
+		}
+		CaseState to = CaseTransitions.check(state, CaseAction.REOPEN, Actor.SYSTEM);
+		reopenCount++;
+		resolveBy = Sla.resolveBy(severity, today, calendar);
+		return Optional.of(move("REOPEN", to, Actor.SYSTEM,
+				Map.of("outcome", outcome.name(), "reverification", true)));
 	}
 
 	public CaseChange close(Actor actor) {

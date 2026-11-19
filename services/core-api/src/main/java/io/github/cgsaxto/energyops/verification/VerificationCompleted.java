@@ -12,11 +12,17 @@ import java.util.UUID;
  * @param extension     the reporting period was extended after INSUFFICIENT_DATA and is verified again
  * @param annualKwh     avoided kWh per affected day × affected days in a year of the organisation calendar
  * @param assignee      staff subject of the case's assignee when it was resolved
+ * @param previousOutcome the outcome of the verification this one re-ran after revised readings (VER-06); null
+ *                        for a first run
  */
 public record VerificationCompleted(UUID verificationId, UUID caseId, String caseReference, UUID buildingId,
 		String assignee,
 		LocalDate reportingFrom, LocalDate reportingTo, String recoveryOutcome, String savingsStatus,
 		int faultDaysUsed, BigDecimal avoidedKwh, BigDecimal avoidedCiLowKwh, BigDecimal avoidedCiHighKwh,
 		BigDecimal avoidedEur, BigDecimal annualKwh, BigDecimal annualEur, BigDecimal annualKgCo2,
-		boolean lowConfidence, boolean extension) {
+		boolean lowConfidence, boolean extension, String previousOutcome) {
+
+	public boolean rerun() {
+		return previousOutcome != null;
+	}
 }

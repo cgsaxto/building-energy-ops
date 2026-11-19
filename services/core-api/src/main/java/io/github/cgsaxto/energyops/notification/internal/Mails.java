@@ -66,7 +66,12 @@ final class Mails {
 				String outcome = p.get("outcome").asString();
 				body.append("The verification of case ").append(ref).append(" (").append(p.get("building").asString())
 					.append(") over ").append(day(p, "reportingFrom")).append(" to ").append(day(p, "reportingTo"))
-					.append(" found: ").append(recovery(outcome, p.get("extension").asBoolean())).append("\n\n")
+					.append(" found: ").append(recovery(outcome, p.get("extension").asBoolean())).append("\n\n");
+				if (p.has("previousOutcome")) {
+					body.append("This replaces the earlier result (").append(p.get("previousOutcome").asString())
+						.append("): readings in the period were revised.\n\n");
+				}
+				body
 					.append(savings(p)).append('\n');
 				if (p.get("lowConfidence").asBoolean()) {
 					body.append("\nThe normal baseline doesn't meet ASHRAE Guideline 14, so treat the figures with care.\n");
