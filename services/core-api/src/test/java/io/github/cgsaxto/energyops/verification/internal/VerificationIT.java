@@ -139,21 +139,87 @@ class VerificationIT extends IntegrationTestSupport {
 		assertThat(verification(f.building()).get("status")).isEqualTo("RUNNING");
 	}
 
+	// --- Data-quality cases: 7 clean days on their meter ---------------------------------------------
+
 	@Test
-	void dataQualityCasesAreNotVerifiedByAnalysis() throws Exception {
-		UUID building = building("VFG-01", "10000001086");
-		UUID meter = jdbc.sql("SELECT id FROM meter WHERE mprn = '10000001086'").query(UUID.class).single();
+	void aDataQualityCaseIsVerifiedOnItsMeterWithoutAnAnalysisJob() throws Exception {
+		Fixture f = resolvedDataQualityCase("VFG-01", "10000001086");
+
+		Map<String, Object> v = verification(f.building());
+		assertThat(v.get("case_type")).isEqualTo("DATA_QUALITY");
+		assertThat(v.get("meter_id")).isNotNull();
+		assertThat(v.get("baseline_from")).isNull();
+		assertThat(v.get("reporting_from").toString()).isEqualTo("2026-10-15");
+		assertThat(v.get("reporting_to").toString()).isEqualTo("2026-10-21"); // 7 days
+
+		importDays(f, LocalDate.of(2026, 10, 15), LocalDate.of(2026, 10, 21));
+
+		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
+		v = verification(f.building());
+		assertThat(v.get("recovery_outcome")).isEqualTo("RECOVERED");
+		assertThat(v.get("savings_status")).isEqualTo("NOT_ESTIMABLE");
+		assertThat(v.get("job_id")).isNull();
+	}
+
+	@Test
+	void aGapThatRecursReopensTheDataQualityCase() throws Exception {
+		Fixture f = resolvedDataQualityCase("VFO-01", "10000001094");
+
+		importDays(f, LocalDate.of(2026, 10, 15), LocalDate.of(2026, 10, 17));
+		importDay(f, LocalDate.of(2026, 10, 18), 30); // the meter drops intervals again
+		importDays(f, LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 21));
+
+		await(() -> "INVESTIGATING".equals(caseRow(f).get("state")), "the case to reopen");
+		assertThat(verification(f.building()).get("recovery_outcome")).isEqualTo("NOT_RECOVERED");
+		assertThat(caseRow(f).get("reopen_count")).isEqualTo(1);
+	}
+
+	@Test
+	void aFindingOnACompleteDayAlsoMeansTheProblemRecurred() throws Exception {
+		Fixture f = resolvedDataQualityCase("VFQ-01", "10000001096");
+		importDays(f, LocalDate.of(2026, 10, 15), LocalDate.of(2026, 10, 20));
+		// Every interval of 19 Oct arrived, but a check flagged it (e.g. a flatline): not clean.
+		jdbc.sql("""
+				INSERT INTO data_quality_finding (id, meter_id, type, day, detail, first_batch_id)
+				SELECT gen_random_uuid(), m.id, 'FLATLINE', DATE '2026-10-19', '{}', b.id
+				FROM meter m, import_batch b WHERE m.mprn = ? ORDER BY b.received_at LIMIT 1
+				""").param(f.mprn()).update();
+
+		importDays(f, LocalDate.of(2026, 10, 21), LocalDate.of(2026, 10, 21));
+
+		await(() -> "INVESTIGATING".equals(caseRow(f).get("state")), "the case to reopen");
+	}
+
+	@Test
+	void aMeterThatStaysSilentIsNotRecovered() throws Exception {
+		Fixture f = resolvedDataQualityCase("VFP-01", "10000001095");
+
+		verifications.runOverdue(LocalDate.of(2026, 10, 25), OverdueVerifications.GRACE_DAYS);
+
+		await(() -> "INVESTIGATING".equals(caseRow(f).get("state")), "the case to reopen");
+	}
+
+	private Fixture resolvedDataQualityCase(String code, String mprn) throws Exception {
+		UUID building = building(code, mprn);
+		UUID meter = jdbc.sql("SELECT id FROM meter WHERE mprn = ?").param(mprn).query(UUID.class).single();
 		publish(new DataQualityIssueFound(UUID.randomUUID(), meter, building, "MISSING_INTERVALS",
 				LocalDate.of(2026, 10, 13), null));
 		String reference = awaitCase(building);
 		String manager = userToken("energy.manager"); // data-quality cases go to the energy manager
-		post(reference, "acknowledge", manager, etag(reference, manager), null);
-		HttpResponse<String> resolved = post(reference, "resolve", manager, etag(reference, manager),
-				"{\"rootCause\":\"METER_OR_DATA\",\"actionTaken\":\"Meter reset\"}");
+		assertThat(post(reference, "acknowledge", manager, etag(reference, manager), null).statusCode()).isEqualTo(200);
+		HttpResponse<String> resolved = post(reference, "resolve", manager, etag(reference, manager), """
+				{"rootCause":"METER_OR_DATA","actionTaken":"Meter reset","resolvedAt":"2026-10-14T10:00:00Z"}
+				""");
 		assertThat(resolved.statusCode()).as(resolved.body()).isEqualTo(200);
+		return new Fixture(building, mprn, reference);
+	}
 
-		assertThat(jdbc.sql("SELECT count(*) FROM verification WHERE building_id = ?").param(building)
-			.query(Long.class).single()).isZero();
+	private void importDays(Fixture f, LocalDate from, LocalDate to) {
+		HttpResponse<String> response = upload("/api/v1/imports", ingestionToken("readings:write"),
+				f.mprn() + "-" + from + "-" + to + ".csv",
+				SyntheticHdf.file(SyntheticHdf.lines(f.mprn(), from, to, "kW", false)), Map.of());
+		assertThat(response.statusCode()).as(response.body()).isEqualTo(202);
+		imports.processPending();
 	}
 
 	// --- Results move the case (VER-04) ------------------------------------------------------------

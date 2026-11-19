@@ -47,8 +47,11 @@ class VerificationService implements VerificationScheduler {
 
 	private static final Logger log = LoggerFactory.getLogger(VerificationService.class);
 
-	/** Types verified by the analysis service; DATA_QUALITY cases are verified on their meter (Phase 5c). */
+	/** Types verified by the analysis service. */
 	static final Set<String> ANALYSED_TYPES = Set.of("NON_WORKING_DAY_HIGH_USAGE");
+
+	/** Types verified on their meter, in core-api: clean days in a row (docs/case-lifecycle.md). */
+	static final Set<String> METER_TYPES = Set.of("DATA_QUALITY");
 
 	/** The share of a day's meter-intervals that must have arrived before its data counts as delivered. */
 	static final double ARRIVED_SHARE = 0.9;
@@ -81,23 +84,32 @@ class VerificationService implements VerificationScheduler {
 		this.clock = clock.orElse(Clock.systemUTC());
 	}
 
-	record Scheduled(UUID id, UUID caseId, String reference, UUID buildingId, String type, LocalDate firstAffectedDay,
-			Instant resolvedAt, Period baseline, Period reporting, long seed, int extensions, String assignee) {
+	/** @param meterId and no baseline: a data-quality case's meter verification */
+	record Scheduled(UUID id, UUID caseId, String reference, UUID buildingId, UUID meterId, String type,
+			LocalDate firstAffectedDay, Instant resolvedAt, Period baseline, Period reporting, long seed, int extensions,
+			String assignee) {
+
+		boolean onMeter() {
+			return meterId != null;
+		}
 	}
 
 	@Override
 	@Transactional
 	public void schedule(ResolvedCase resolved) {
-		if (!ANALYSED_TYPES.contains(resolved.type())) {
-			log.info("No analysis verification for {} ({})", resolved.reference(), resolved.type());
+		LocalDate resolvedOn = DublinTime.localDate(resolved.resolvedAt());
+		boolean onMeter = METER_TYPES.contains(resolved.type());
+		if (!onMeter && !ANALYSED_TYPES.contains(resolved.type())) {
+			log.warn("No verification defined for {} ({})", resolved.reference(), resolved.type());
 			return;
 		}
 		OrganisationCalendar organisation = calendar.current();
-		Period reporting = ReportingPeriods.reporting(DublinTime.localDate(resolved.resolvedAt()),
-				day -> !organisation.isWorkingDay(day));
-		Period baseline = ReportingPeriods.baseline(resolved.firstAffectedDay());
-		Scheduled scheduled = insert(resolved.caseId(), resolved.reference(), resolved.buildingId(), resolved.type(),
-				resolved.firstAffectedDay(), resolved.resolvedAt(), baseline, reporting, 0, resolved.assignee(), null);
+		Period reporting = onMeter ? ReportingPeriods.meterClean(resolvedOn)
+				: ReportingPeriods.reporting(resolvedOn, day -> !organisation.isWorkingDay(day));
+		Period baseline = onMeter ? null : ReportingPeriods.baseline(resolved.firstAffectedDay());
+		Scheduled scheduled = insert(resolved.caseId(), resolved.reference(), resolved.buildingId(),
+				onMeter ? resolved.meterId() : null, resolved.type(), resolved.firstAffectedDay(), resolved.resolvedAt(),
+				baseline, reporting, 0, resolved.assignee(), null);
 		log.info("Verification of {} scheduled: reporting {} to {}", resolved.reference(), reporting.from(),
 				reporting.to());
 		if (arrived(scheduled)) {
@@ -172,9 +184,7 @@ class VerificationService implements VerificationScheduler {
 					priced.annualEur(), priced.annualKgCo2(), v.id())
 			.update();
 		boolean extension = "INSUFFICIENT_DATA".equals(e.recoveryOutcome()) && v.extensions() < MAX_EXTENSIONS;
-		String previousOutcome = jdbc.sql("""
-				SELECT p.recovery_outcome FROM verification v JOIN verification p ON p.id = v.supersedes WHERE v.id = ?
-				""").param(v.id()).query(String.class).optional().orElse(null);
+		String previousOutcome = previousOutcome(v.id());
 		log.info("Verification of {}: {} / savings {}{}", v.reference(), e.recoveryOutcome(), e.savings().status(),
 				extension ? "; reporting period extended" : "");
 		events.publishEvent(new VerificationCompleted(v.id(), v.caseId(), v.reference(), v.buildingId(), v.assignee(),
@@ -189,7 +199,8 @@ class VerificationService implements VerificationScheduler {
 
 	/** The same case and baseline, the reporting period one week longer. */
 	private void extend(Scheduled v) {
-		Scheduled extended = insert(v.caseId(), v.reference(), v.buildingId(), v.type(), v.firstAffectedDay(),
+		Scheduled extended = insert(v.caseId(), v.reference(), v.buildingId(), v.meterId(), v.type(),
+				v.firstAffectedDay(),
 				v.resolvedAt(), v.baseline(), ReportingPeriods.extended(v.reporting()), v.extensions() + 1, v.assignee(),
 				null);
 		if (arrived(extended)) {
@@ -207,14 +218,17 @@ class VerificationService implements VerificationScheduler {
 		for (ReadingsImported.AffectedMeter meter : event.meters()) {
 			List<Scheduled> stale = jdbc.sql("""
 					SELECT v.* FROM verification v
-					WHERE v.building_id = ? AND v.baseline_from <= ? AND v.reporting_to >= ?
+					WHERE v.building_id = ? AND coalesce(v.baseline_from, v.reporting_from) <= ? AND v.reporting_to >= ?
+					  AND (v.meter_id IS NULL OR v.meter_id = ?)
 					  AND v.status IN ('COMPLETED', 'RUNNING')
 					  AND v.created_at = (SELECT max(created_at) FROM verification w WHERE w.case_id = v.case_id)
 					FOR UPDATE
-					""").params(meter.buildingId(), meter.lastDay(), meter.firstDay()).query((rs, n) -> row(rs)).list();
+					""").params(meter.buildingId(), meter.lastDay(), meter.firstDay(), meter.meterId())
+				.query((rs, n) -> row(rs)).list();
 			for (Scheduled v : stale) {
 				jdbc.sql("UPDATE verification SET status = 'STALE' WHERE id = ?").param(v.id()).update();
-				Scheduled rerun = insert(v.caseId(), v.reference(), v.buildingId(), v.type(), v.firstAffectedDay(),
+				Scheduled rerun = insert(v.caseId(), v.reference(), v.buildingId(), v.meterId(), v.type(),
+						v.firstAffectedDay(),
 						v.resolvedAt(), v.baseline(), v.reporting(), v.extensions(), v.assignee(), v.id());
 				log.info("Verification of {} is stale after revised readings ({} to {}); re-running", v.reference(),
 						meter.firstDay(), meter.lastDay());
@@ -236,21 +250,55 @@ class VerificationService implements VerificationScheduler {
 
 	// --- Internals -----------------------------------------------------------------------------------
 
+	/**
+	 * A data-quality case's meter: recovered if each day of the period has every interval and no data-quality
+	 * finding, otherwise the problem recurred. No savings for this type.
+	 */
+	private void verifyMeter(Scheduled s) {
+		Set<LocalDate> findings = data.findingDays(s.meterId(), s.reporting().from(), s.reporting().to());
+		Map<Instant, HourlyConsumption> readings = data.hourlyConsumption(List.of(s.meterId()),
+				DublinTime.startOfDay(s.reporting().from()), DublinTime.startOfDay(s.reporting().to().plusDays(1)));
+		Map<LocalDate, Integer> present = readings.entrySet().stream().collect(Collectors.groupingBy(
+				e -> DublinTime.localDate(e.getKey()), Collectors.summingInt(e -> e.getValue().intervalsPresent())));
+		long clean = s.reporting().from().datesUntil(s.reporting().to().plusDays(1))
+			.filter(day -> !findings.contains(day)
+					&& present.getOrDefault(day, 0) == DublinTime.intervalsInDay(day, Duration.ofMinutes(30)))
+			.count();
+		long days = s.reporting().to().toEpochDay() - s.reporting().from().toEpochDay() + 1;
+		String outcome = clean == days ? "RECOVERED" : "NOT_RECOVERED";
+		jdbc.sql("""
+				UPDATE verification SET status = 'COMPLETED', requested_at = ?, completed_at = ?, recovery_outcome = ?,
+				       savings_status = 'NOT_ESTIMABLE', fault_days_used = 0
+				WHERE id = ?
+				""").params(utc(clock.instant()), utc(clock.instant()), outcome, s.id()).update();
+		log.info("Meter verification of {}: {} of {} days clean, {}", s.reference(), clean, days, outcome);
+		events.publishEvent(new VerificationCompleted(s.id(), s.caseId(), s.reference(), s.buildingId(), s.assignee(),
+				s.reporting().from(), s.reporting().to(), outcome, "NOT_ESTIMABLE", 0, null, null, null, null, null,
+				null, null, false, false, previousOutcome(s.id())));
+	}
+
+	private String previousOutcome(UUID verificationId) {
+		return jdbc.sql("""
+				SELECT p.recovery_outcome FROM verification v JOIN verification p ON p.id = v.supersedes WHERE v.id = ?
+				""").param(verificationId).query(String.class).optional().orElse(null);
+	}
+
 	/** A new SCHEDULED verification, with its own id and bootstrap seed. */
-	private Scheduled insert(UUID caseId, String reference, UUID buildingId, String type, LocalDate firstAffectedDay,
-			Instant resolvedAt, Period baseline, Period reporting, int extensions, String assignee, UUID supersedes) {
+	private Scheduled insert(UUID caseId, String reference, UUID buildingId, UUID meterId, String type,
+			LocalDate firstAffectedDay, Instant resolvedAt, Period baseline, Period reporting, int extensions,
+			String assignee, UUID supersedes) {
 		UUID id = Uuids.v7();
 		long seed = id.getLeastSignificantBits() & Long.MAX_VALUE;
 		jdbc.sql("""
 				INSERT INTO verification (id, case_id, case_reference, building_id, case_type, first_affected_day,
 				                          resolved_at, baseline_from, baseline_to, reporting_from, reporting_to,
-				                          extensions, status, seed, created_at, assignee_subject, supersedes)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?, ?, ?)
-				""").params(id, caseId, reference, buildingId, type, firstAffectedDay, utc(resolvedAt), baseline.from(),
-					baseline.to(), reporting.from(), reporting.to(), extensions, seed, utc(clock.instant()), assignee,
-					supersedes)
+				                          extensions, status, seed, created_at, assignee_subject, supersedes, meter_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?, ?, ?, ?)
+				""").params(id, caseId, reference, buildingId, type, firstAffectedDay, utc(resolvedAt),
+					baseline == null ? null : baseline.from(), baseline == null ? null : baseline.to(), reporting.from(),
+					reporting.to(), extensions, seed, utc(clock.instant()), assignee, supersedes, meterId)
 			.update();
-		return new Scheduled(id, caseId, reference, buildingId, type, firstAffectedDay, resolvedAt, baseline,
+		return new Scheduled(id, caseId, reference, buildingId, meterId, type, firstAffectedDay, resolvedAt, baseline,
 				reporting, seed, extensions, assignee);
 	}
 
@@ -263,6 +311,11 @@ class VerificationService implements VerificationScheduler {
 
 	/** Has the last day of the reporting period arrived for every meter of the building? */
 	private boolean arrived(Scheduled s) {
+		if (s.onMeter()) { // any reading of its last day: a meter that still drops intervals is the problem itself
+			LocalDate last = s.reporting().to();
+			return !data.hourlyConsumption(List.of(s.meterId()), DublinTime.startOfDay(last),
+					DublinTime.startOfDay(last.plusDays(1))).isEmpty();
+		}
 		var building = buildings.building(s.buildingId()).orElseThrow();
 		if (building.meterIds().isEmpty()) {
 			return false;
@@ -277,6 +330,10 @@ class VerificationService implements VerificationScheduler {
 	}
 
 	private void start(Scheduled s) {
+		if (s.onMeter()) {
+			verifyMeter(s);
+			return;
+		}
 		UUID jobId = jobs.request(new VerificationJobs.Spec(s.buildingId(), s.reference(), s.type(),
 				s.baseline().from(), s.baseline().to(), s.firstAffectedDay(), s.resolvedAt(), s.reporting().from(),
 				s.reporting().to(), s.seed()));
@@ -286,11 +343,13 @@ class VerificationService implements VerificationScheduler {
 	}
 
 	private static Scheduled row(java.sql.ResultSet rs) throws java.sql.SQLException {
+		LocalDate baselineFrom = rs.getObject("baseline_from", LocalDate.class);
 		return new Scheduled(rs.getObject("id", UUID.class), rs.getObject("case_id", UUID.class),
-				rs.getString("case_reference"), rs.getObject("building_id", UUID.class), rs.getString("case_type"),
+				rs.getString("case_reference"), rs.getObject("building_id", UUID.class),
+				rs.getObject("meter_id", UUID.class), rs.getString("case_type"),
 				rs.getObject("first_affected_day", LocalDate.class),
 				rs.getObject("resolved_at", OffsetDateTime.class).toInstant(),
-				new Period(rs.getObject("baseline_from", LocalDate.class), rs.getObject("baseline_to", LocalDate.class)),
+				baselineFrom == null ? null : new Period(baselineFrom, rs.getObject("baseline_to", LocalDate.class)),
 				new Period(rs.getObject("reporting_from", LocalDate.class),
 						rs.getObject("reporting_to", LocalDate.class)),
 				rs.getLong("seed"), rs.getInt("extensions"), rs.getString("assignee_subject"));

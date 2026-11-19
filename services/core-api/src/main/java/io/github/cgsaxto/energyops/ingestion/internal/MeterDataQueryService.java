@@ -2,6 +2,7 @@ package io.github.cgsaxto.energyops.ingestion.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
@@ -82,6 +83,13 @@ class MeterDataQueryService implements MeterDataQuery {
 			.list()
 			.forEach(detail -> addHours(detail, from, to, hours));
 		return hours;
+	}
+
+	@Override
+	public Set<LocalDate> findingDays(UUID meterId, LocalDate from, LocalDate to) {
+		return new HashSet<>(jdbc.sql("""
+				SELECT DISTINCT day FROM data_quality_finding WHERE meter_id = ? AND day BETWEEN ? AND ?
+				""").params(meterId, from, to).query(LocalDate.class).list());
 	}
 
 	private static void addHours(JsonNode detail, Instant from, Instant to, Set<Instant> hours) {

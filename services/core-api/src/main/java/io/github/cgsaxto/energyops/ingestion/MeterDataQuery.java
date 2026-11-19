@@ -2,6 +2,7 @@ package io.github.cgsaxto.energyops.ingestion;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +22,9 @@ public interface MeterDataQuery {
 
 	/** Hours covered by a data-quality finding whose values can't be trusted (flatlines) for any of the meters. */
 	Set<Instant> flaggedHours(Collection<UUID> meterIds, Instant from, Instant to);
+
+	/** Local days in {@code [from, to]} with any data-quality finding for the meter (DQ-01). */
+	Set<LocalDate> findingDays(UUID meterId, LocalDate from, LocalDate to);
 
 	/**
 	 * @param intervalsPresent  meter-intervals with a reading in the hour

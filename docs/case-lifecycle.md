@@ -42,8 +42,10 @@ stateDiagram-v2
 occurrence (a new candidate for the same building and type while the case is open).
 
 **`DATA_QUALITY` cases** use the same machine, with **one case per meter** ([ADR-0008](adr/0008-postgresql-flyway-jpa.md)).
-Their "verification" is 7 consecutive complete, clean days for *that* meter: recovered → `VERIFIED`,
-problem recurs → reopened. They have no savings estimate.
+Their "verification" is 7 consecutive complete, clean days for *that* meter, from the day after resolution:
+each day has every interval and no data-quality finding. Recovered → `VERIFIED`; problem recurs (a gap, a
+flagged day, or a meter that stays silent past the 3-day grace) → reopened. core-api decides it from the
+readings and findings, without an analysis job, and there is no savings estimate.
 
 The state machine is a plain domain class (enum + transition table + guards) with no framework,
 unit-tested exhaustively ([ADR-0003](adr/0003-modular-monolith-spring-modulith.md)).

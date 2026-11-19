@@ -49,6 +49,13 @@ final class ReportingPeriods {
 		return new Period(from, to);
 	}
 
+	/** A data-quality case's meter must then deliver {@value #CLEAN_DAYS} complete, clean days in a row. */
+	static final int CLEAN_DAYS = 7;
+
+	static Period meterClean(LocalDate resolvedOn) {
+		return new Period(resolvedOn.plusDays(1), resolvedOn.plusDays(CLEAN_DAYS));
+	}
+
 	static Period extended(Period reporting) {
 		return new Period(reporting.from(), reporting.to().plusDays(EXTENSION_DAYS));
 	}
