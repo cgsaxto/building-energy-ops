@@ -57,6 +57,10 @@ the people in the story through the public API, and waits for the platform befor
 each needs its own fresh stack. Times the platform takes from its own clock (case opening, SLA dates, emails)
 are the day you run it, not the story's.
 
+Last run (2026-11-19), all three green: Cork `RECOVERED` + `INDICATIVE` 707 kWh (truth 681; ≈ 19,970 kWh, €4,990
+and 5.0 t CO₂ a year); the not-fixed variant `NOT_RECOVERED`, reopened; Galway `RECOVERED` + `ESTIMATED`, 90 % CI
+461–496 kWh around a true 469 kWh, its three faulty weekends one case with three occurrences.
+
 This replaces the `DemoScenarioIT` first planned in Java: the story's point is the real analytics worker computing
 real results, which a Java integration test would have to fake.
 
