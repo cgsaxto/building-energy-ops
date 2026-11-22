@@ -61,6 +61,9 @@ Last run (2026-11-19), all three green: Cork `RECOVERED` + `INDICATIVE` 707 kWh 
 and 5.0 t CO₂ a year); the not-fixed variant `NOT_RECOVERED`, reopened (then still reported an `INDICATIVE`
 −2,935 kWh a year, since reported as `NOT_ESTIMABLE`, analytics §4.3); Galway `RECOVERED` + `ESTIMATED`, 90 % CI
 461–496 kWh around a true 469 kWh, its three faulty weekends one case with three occurrences.
+Re-run of the not-fixed variant after savings became `NOT_ESTIMABLE` (2026-11-22): `NOT_RECOVERED` +
+`NOT_ESTIMABLE` (`FAULT_NOT_RECOVERED`), no kWh, € or CO₂ figures in the API; `EN-2026-0001` back in
+`INVESTIGATING`, reopened once; Aoife and Ciarán emailed "Fault still present: no saving confirmed yet."
 
 **What the story runner doesn't check.** People in the story act as soon as the platform lets them, so the run
 doesn't depend on the day it's started. In scenario 4, Niamh's leave is the story's background only: the runner
