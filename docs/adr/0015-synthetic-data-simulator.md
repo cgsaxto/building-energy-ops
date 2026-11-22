@@ -20,8 +20,9 @@ can't be evaluated.
   - **Replay mode:** `simulator replay --speed 1day/30s` drops one day per tick. `make demo` uses it to run
     the [demo scenario](../demo-scenario.md) in minutes.
   - **Seeded and deterministic:** the same seed gives byte-identical files.
-- The demo scenario is a named preset (`--preset brightwater-oct-2026`). The Phase 6 benchmark uses
-  `--buildings 50 --year 2025 --random-faults`.
+- The demo scenario is a named preset (`--preset brightwater-oct-2026`). The Phase 6 benchmark is
+  `simulator benchmark` (`make benchmark-data`): 50 buildings over 2025 with random labelled faults, written
+  straight as analysis extracts ([evaluation/benchmark](../../evaluation/benchmark/README.md)).
 
 ## Consequences
 - Every claim about detection and savings accuracy can be checked against the truth.

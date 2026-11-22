@@ -1,0 +1,98 @@
+"""Walk-forward detection over a benchmark, the way the platform runs it (docs/analytics.md §3, §5).
+
+For every non-working day, as its file arrives, core-api creates one detection job: the evaluation window is
+the run of non-working days up to that day (Sunday re-evaluates Saturday), the training window the 8 weeks
+before it (DetectionWindows). Days of every earlier candidate are excluded from training (ANA-05): nobody
+dismisses false positives here, which is the conservative case. Each job goes through ``detection.run``, the
+worker's own code, with a manifest and extract shaped like core-api's.
+
+Candidates of consecutive jobs on the same run (Saturday-Sunday, then Saturday-Monday on a bank holiday) are one
+**alert**, as they would be one case. It is raised the morning after the job's last evaluated day.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import asdict, dataclass
+
+from analytics import detection
+
+from evaluation.data import BuildingData, manifest
+
+TRAINING_WEEKS = 8
+MAX_EXTENSION_DAYS = 6  # DetectionWindows.MAX_EXTENSION_DAYS
+DEFAULTS = {  # AnalysisProperties
+    "rel_threshold": 0.5,
+    "abs_threshold_kwh": 15.0,
+    "min_hours_above": 4,
+    "min_consecutive_days": 2,
+    "min_complete_share": 0.9,
+    "min_training_weeks": 4,
+}
+FIRST_JOB = dt.date(2025, 1, 1)
+
+
+@dataclass
+class Alert:
+    building: str
+    first_day: dt.date
+    last_day: dt.date
+    raised_on: dt.date  # the morning the case would open
+    excess_kwh: float
+    score: float
+
+    def days(self) -> set[dt.date]:
+        n = (self.last_day - self.first_day).days + 1
+        return {self.first_day + dt.timedelta(days=i) for i in range(n)}
+
+    def as_dict(self) -> dict:
+        return {k: v.isoformat() if isinstance(v, dt.date) else v for k, v in asdict(self).items()}
+
+
+@dataclass
+class BuildingRun:
+    code: str
+    alerts: list[Alert]
+    jobs: int
+    low_confidence_jobs: int
+
+
+def run_start(b: BuildingData, day: dt.date) -> dt.date:
+    start = day
+    for _ in range(MAX_EXTENSION_DAYS):
+        if not b.non_working(start - dt.timedelta(days=1)):
+            break
+        start -= dt.timedelta(days=1)
+    return start
+
+
+def walk(
+    b: BuildingData, parameters: dict | None = None, first: dt.date = FIRST_JOB, last: dt.date | None = None
+) -> BuildingRun:
+    p = {**DEFAULTS, **(parameters or {})}
+    last = last or max(b.dates)
+    excluded: set[dt.date] = set()
+    alerts: list[Alert] = []
+    jobs = low = 0
+    day = first
+    while day <= last:
+        if b.non_working(day):
+            start = run_start(b, day)
+            training = (start - dt.timedelta(weeks=TRAINING_WEEKS), start - dt.timedelta(days=1))
+            data = b.extract(training[0], day, excluded)
+            result = detection.run(manifest(b.code, training, (start, day), data, p), data, "evaluation")
+            jobs += 1
+            low += bool(result["low_confidence"])
+            for c in result["candidates"]:
+                first_day = dt.date.fromisoformat(c["first_day"])
+                last_day = dt.date.fromisoformat(c["last_day"])
+                excluded |= {first_day + dt.timedelta(days=i) for i in range((last_day - first_day).days + 1)}
+                same = next((a for a in alerts if a.first_day == first_day), None)
+                if same:  # the same run, re-evaluated with one more day: still one case
+                    same.last_day, same.excess_kwh, same.score = last_day, c["excess_kwh"], c["score"]
+                else:
+                    alerts.append(
+                        Alert(b.code, first_day, last_day, day + dt.timedelta(days=1), c["excess_kwh"], c["score"])
+                    )
+        day += dt.timedelta(days=1)
+    return BuildingRun(b.code, alerts, jobs, low)

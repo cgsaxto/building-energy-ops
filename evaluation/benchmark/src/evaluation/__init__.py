@@ -1,0 +1,103 @@
+"""Phase 6 benchmark evaluation (docs/analytics.md §5, ADR-0012).
+
+    evaluation run --data .benchmark --split dev --out evaluation/artifacts
+
+The development split (January-September) is for looking and tuning. The test split (October-December) is
+scored once, at the end of Phase 6, with the parameters and model chosen on the development split.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from evaluation import baseline, detect, score
+from evaluation.data import SPLITS, Benchmark
+
+
+def _building(folder: Path, code: str, split: str, parameters: dict) -> tuple[detect.BuildingRun, dict]:
+    bench = Benchmark.load(folder)
+    b = bench.building(code)
+    return detect.walk(b, parameters), baseline.building_error(bench, b, split)
+
+
+def evaluate(folder: Path, split: str, parameters: dict | None = None, workers: int | None = None) -> dict:
+    bench = Benchmark.load(folder)
+    codes = bench.codes
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        results = list(
+            pool.map(_building, [folder] * len(codes), codes, [split] * len(codes), [parameters or {}] * len(codes))
+        )
+    runs, errors = [r for r, _ in results], [e for _, e in results]
+    alerts = [a for r in runs for a in r.alerts]
+    return {
+        "split": split,
+        "parameters": {**detect.DEFAULTS, **(parameters or {})},
+        "baseline": {"summary": baseline.summary(errors), "buildings": errors},
+        "detection": score.score(bench, alerts, split),
+        "jobs": sum(r.jobs for r in runs),
+        "low_confidence_jobs": sum(r.low_confidence_jobs for r in runs),
+    }
+
+
+def markdown(r: dict) -> str:
+    b, d = r["baseline"]["summary"], r["detection"]
+    lines = [
+        f"## Split `{r['split']}` ({d['building_years']} building-years)",
+        "",
+        f"Parameters: `{json.dumps(r['parameters'])}`; {r['jobs']} detection jobs, "
+        f"{r['low_confidence_jobs']} low-confidence.",
+        "",
+        "| Baseline (out of sample) | Median | P90 |",
+        "|---|---|---|",
+        f"| CV(RMSE) | {b['cv_rmse']['median']:.1%} | {b['cv_rmse']['p90']:.1%} |",
+        f"| abs(NMBE) | {b['abs_nmbe']['median']:.1%} | {b['abs_nmbe']['p90']:.1%} |",
+        "",
+        f"Buildings passing ASHRAE Guideline 14 out of sample: {b['share_passing_ashrae']:.0%} of {b['buildings']}.",
+        "",
+        "| Detection | Value |",
+        "|---|---|",
+        f"| Target events | {d['events']} |",
+        f"| Detected / misses | {d['detected']} / {d['misses']} ({d['misses_per_building_year']} per building-year) |",
+        f"| Alerts: true / other anomaly / false | {d['true_alerts']} / {d['other_anomaly_alerts']} / "
+        f"{d['false_alarms']} ({d['false_alarms_per_building_year']} false per building-year) |",
+        f"| Cases: true / other anomaly / false | {d['cases']['true']} / {d['cases']['other']} / "
+        f"{d['cases']['false']} (precision {d['case_precision']}) |",
+        f"| Alert precision / event recall / F1 | {d['precision']} / {d['recall']} / {d['f1']} |",
+        f"| Delay, days (median / P90) | {d['delay_days']['median']} / {d['delay_days']['p90']} |",
+        "",
+        "| Recall by | Events | Detected | Recall |",
+        "|---|---|---|---|",
+    ]
+    for group in ("recall_by_type", "recall_by_size"):
+        for k, v in d[group].items():
+            lines.append(f"| {k} | {v['events']} | {v['detected']} | {v['recall']} |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="evaluation", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run", help="walk-forward detection and baseline error on one split")
+    run.add_argument("--data", type=Path, required=True, help="a folder written by `simulator benchmark`")
+    run.add_argument("--split", choices=sorted(SPLITS), required=True)
+    run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--workers", type=int)
+    args = parser.parse_args(argv)
+
+    result = evaluate(args.data, args.split, workers=args.workers)
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / f"{args.split}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    text = markdown(result)
+    (args.out / f"{args.split}.md").write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

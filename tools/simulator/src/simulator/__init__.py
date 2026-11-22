@@ -7,7 +7,9 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-DEFAULT_WEATHER = Path(__file__).resolve().parents[2] / "data" / "met-eireann-hourly-2026-07-01_2026-10-31.csv"
+DATA = Path(__file__).resolve().parents[2] / "data"
+DEFAULT_WEATHER = DATA / "met-eireann-hourly-2026-07-01_2026-10-31.csv"
+BENCHMARK_WEATHER = DATA / "met-eireann-hourly-2024-11-01_2025-12-31.csv"
 
 
 def scenario_names() -> list[str]:
@@ -17,7 +19,7 @@ def scenario_names() -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from simulator import output, presets, replay, weather
+    from simulator import benchmark, output, presets, replay, weather
 
     parser = argparse.ArgumentParser(prog="simulator", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -42,10 +44,19 @@ def main(argv: list[str] | None = None) -> int:
     story.add_argument("--token-url", default=replay.Target.token_url)
     story.add_argument("--timeout", type=float, default=600.0, help="seconds to wait at each checkpoint")
 
-    fetch = sub.add_parser("fetch-weather", help="re-create the committed Met Éireann extract")
+    bench = sub.add_parser("benchmark", help="write the Phase 6 multi-building benchmark (extracts + truth)")
+    bench.add_argument("--out", type=Path, required=True)
+    bench.add_argument("--seed", type=int, default=benchmark.SEED)
+    bench.add_argument("--buildings", type=int, default=50)
+    bench.add_argument("--weather", type=Path, default=BENCHMARK_WEATHER)
+
+    fetch = sub.add_parser("fetch-weather", help="re-create a committed Met Éireann extract")
     fetch.add_argument("--start", type=dt.date.fromisoformat, required=True)
     fetch.add_argument("--end", type=dt.date.fromisoformat, required=True)
     fetch.add_argument("--out", type=Path, required=True)
+    fetch.add_argument(
+        "--tail-bytes", type=int, default=900_000, help="how much of each station file to read, from its end"
+    )
 
     args = parser.parse_args(argv)
     if args.command == "generate":
@@ -74,8 +85,13 @@ def main(argv: list[str] | None = None) -> int:
         uploader = replay.Uploader(replay.Target(api=args.api, token_url=args.token_url))
         sent = replay.replay(args.folder, uploader, until=args.until, interval=args.interval)
         print(f"uploaded {sent} files")
+    elif args.command == "benchmark":
+        b = benchmark.create(args.seed, args.buildings)
+        benchmark.generate(b, weather.Weather.load(args.weather), args.out)
+        print(f"benchmark: {len(b.buildings)} buildings, {len(b.faults)} faults in {args.out}")
     else:
-        print(f"{weather.fetch(args.start, args.end, args.out)} rows written to {args.out}")
+        rows = weather.fetch(args.start, args.end, args.out, tail_bytes=args.tail_bytes)
+        print(f"{rows} rows written to {args.out}")
     return 0
 
 

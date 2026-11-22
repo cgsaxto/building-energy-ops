@@ -113,3 +113,15 @@ def test_row_count_must_match_the_manifest():
 def test_not_gzip_is_rejected():
     with pytest.raises(extract.ContractViolationError, match="gzipped"):
         extract.read(b"hour_start_utc,...")
+
+
+def test_the_phase_6_benchmark_extract_satisfies_the_contract(tmp_path):
+    from simulator import BENCHMARK_WEATHER, benchmark
+    from simulator.weather import Weather
+
+    benchmark.generate(benchmark.create(count=1), Weather.load(BENCHMARK_WEATHER), tmp_path, workers=1)
+
+    frame = extract.read((tmp_path / "extracts" / "BEN-01.csv.gz").read_bytes())
+
+    assert len(frame) == 426 * 24
+    assert frame["air_temp_c"].notna().all()

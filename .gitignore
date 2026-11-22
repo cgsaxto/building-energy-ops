@@ -21,5 +21,6 @@ dist/
 .vscode/
 .DS_Store
 
-# Simulator output (make demo)
+# Simulator output (make demo, make benchmark-data)
 .demo/
+.benchmark/

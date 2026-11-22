@@ -84,25 +84,49 @@ def build(
                 kwh[hour] += value
                 present[hour] += 1
 
-    first = dt.datetime.combine(dt.date.fromisoformat(manifest["first_day"]), dt.time(), DUBLIN).astimezone(dt.UTC)
-    end = dt.datetime.combine(
-        dt.date.fromisoformat(manifest["last_day"]) + dt.timedelta(days=1), dt.time(), DUBLIN
-    ).astimezone(dt.UTC)
-    rows = []
+    return rows(
+        building,
+        dt.date.fromisoformat(manifest["first_day"]),
+        dt.date.fromisoformat(manifest["last_day"]),
+        kwh,
+        present,
+        weather,
+        planned,
+        excluded_days=excluded_days,
+    )
+
+
+def rows(
+    building: Building,
+    first_day: dt.date,
+    last_day: dt.date,
+    kwh: dict[dt.datetime, float],
+    present: dict[dt.datetime, int],
+    weather: Weather,
+    planned: list[tuple[dt.datetime, dt.datetime]],
+    extra_non_working: frozenset[dt.date] = frozenset(),
+    excluded_days: set[dt.date] = frozenset(),
+) -> list[dict]:
+    """Extract rows for every hour of first_day..last_day (local), from hourly kWh and present intervals keyed
+    by UTC hour start. ``extra_non_working`` are organisation non-working days, as core-api marks them."""
+    first = dt.datetime.combine(first_day, dt.time(), DUBLIN).astimezone(dt.UTC)
+    end = dt.datetime.combine(last_day + dt.timedelta(days=1), dt.time(), DUBLIN).astimezone(dt.UTC)
+    out = []
     hour = first
     while hour < end:
         local = hour.astimezone(DUBLIN)
-        working = is_working_day(local.date())
+        working = is_working_day(local.date(), extra_non_working)
         in_planned = any(s <= hour < e for s, e in planned)
         temp = weather.temperature_or_none(building.station, hour)  # missing -> empty, as the contract allows
-        rows.append(
+        count = present.get(hour, 0)
+        out.append(
             {
                 "hour_start_utc": hour.isoformat().replace("+00:00", "Z"),
                 "local_date": local.date().isoformat(),
                 "local_hour_of_week": local.weekday() * 24 + local.hour,
-                "kwh": f"{kwh[hour]:.6f}" if present[hour] else "",
+                "kwh": f"{kwh[hour]:.6f}" if count else "",
                 "intervals_expected": 2 * len(building.meters),
-                "intervals_present": present[hour],
+                "intervals_present": count,
                 "intervals_estimated": 0,
                 "dq_flagged": "false",
                 "day_type": "WORKING" if working else "NON_WORKING",
@@ -114,7 +138,7 @@ def build(
             }
         )
         hour += dt.timedelta(hours=1)
-    return rows
+    return out
 
 
 def write(rows: list[dict], path: Path) -> bytes:

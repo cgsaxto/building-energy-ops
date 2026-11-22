@@ -20,6 +20,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       analytics: ${{ steps.filter.outputs.analytics }}
       simulator: ${{ steps.filter.outputs.simulator }}
+      evaluation: ${{ steps.filter.outputs.evaluation }}
       stack: ${{ steps.filter.outputs.stack }}
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +40,12 @@ jobs:
               - '.github/workflows/ci.yml'
             simulator:
               - 'tools/simulator/**'
+              - '.github/workflows/ci.yml'
+            evaluation:
+              - 'evaluation/benchmark/**'
+              - 'services/analytics/**'     # the code under evaluation
+              - 'tools/simulator/**'
+              - 'contracts/**'
               - '.github/workflows/ci.yml'
             stack:
               - 'services/**'
@@ -102,6 +109,27 @@ jobs:
     defaults:
       run:
         working-directory: tools/simulator
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest
+
+  evaluation:
+    name: evaluation harness (Python 3.12)
+    needs: changes
+    if: needs.changes.outputs.evaluation == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: evaluation/benchmark
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3

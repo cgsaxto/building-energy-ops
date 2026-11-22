@@ -192,12 +192,16 @@ weather adjustment.
 ## 5. Evaluation (Phase 6)
 
 ### Data and splits
-- The simulator ([ADR-0015](adr/0015-synthetic-data-simulator.md)) generates ~50 buildings for calendar
-  year 2025 with random labelled faults (type, start, end, true excess).
+- The simulator ([ADR-0015](adr/0015-synthetic-data-simulator.md)) generates 50 buildings for calendar
+  year 2025 (from Nov 2024 for training history) with random labelled faults: type, start, claimed fix, what
+  happened after it, and the true effect per day, including the counterfactual "fault persisted" after each fix.
+  Details, scoring rules and results: [evaluation/benchmark](../evaluation/benchmark/README.md).
 - **Time-based splits only, never random:**
   - Jan–Sep: development (thresholds and hyperparameters tuned here only);
   - **Oct–Dec: held-out test weeks**, evaluated once at the end. Each model is still trained on the 8 weeks
     before each evaluation point, just as in production.
+- Detection is run as the platform runs it: one job per non-working day through the worker's own
+  `detection.run`, with every earlier candidate's days excluded from training.
 
 ### What gets published
 

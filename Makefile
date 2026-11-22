@@ -2,9 +2,11 @@
 CORE := services/core-api
 ANALYTICS := services/analytics
 SIMULATOR := tools/simulator
+EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
+BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator lint run-core token demo demo-data demo-weather demo-check
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -27,7 +29,7 @@ logs: ## Follow logs (SERVICE=core-api to filter)
 smoke: ## End-to-end checks against the running stack
 	./scripts/smoke.sh
 
-test: test-core test-analytics test-simulator ## Run all tests
+test: test-core test-analytics test-simulator test-evaluation ## Run all tests
 
 test-core: ## core-api unit + integration tests (needs Docker)
 	cd $(CORE) && ./mvnw -B verify
@@ -38,9 +40,13 @@ test-analytics: ## analytics tests
 test-simulator: ## simulator tests
 	cd $(SIMULATOR) && uv run pytest
 
+test-evaluation: ## Phase 6 evaluation harness tests
+	cd $(EVALUATION) && uv run pytest
+
 lint: ## Static checks
 	cd $(ANALYTICS) && uv run ruff check . && uv run ruff format --check .
 	cd $(SIMULATOR) && uv run ruff check . && uv run ruff format --check .
+	cd $(EVALUATION) && uv run ruff check . && uv run ruff format --check .
 	cd $(CORE) && ./mvnw -B -q -DskipTests compile
 
 run-core: ## Run core-api on the host against the Compose infrastructure (profile "local")
@@ -72,3 +78,10 @@ STORY ?= brightwater-oct-2026
 demo-check: demo-weather ## Play a demo story end to end and check every outcome (STORY=brightwater-oct-2026 | brightwater-oct-2026-not-fixed | gwy-sep-2026)
 	cd $(SIMULATOR) && uv run simulator generate --preset $(STORY) --out $(CURDIR)/.demo/$(STORY)
 	cd $(SIMULATOR) && uv run simulator play-story --from $(CURDIR)/.demo/$(STORY) --story $(STORY)
+
+benchmark-data: ## Generate the Phase 6 benchmark (50 buildings, 2025, labelled faults) into .benchmark/
+	cd $(SIMULATOR) && uv run simulator benchmark --out $(BENCHMARK)
+
+# docs/analytics.md §5: tune on SPLIT=dev only; SPLIT=test is scored once, at the end of Phase 6.
+evaluate: benchmark-data ## Walk-forward detection and baseline error on a split (SPLIT=dev by default)
+	cd $(EVALUATION) && uv run evaluation run --data $(BENCHMARK) --split $(or $(SPLIT),dev) --out $(CURDIR)/evaluation/artifacts
