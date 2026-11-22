@@ -45,6 +45,7 @@ class Story:
     verified_by: str  # replay up to this delivery time, then expect the verification
     recovery: str
     savings: str
+    savings_reason: str | None  # why NOT_ESTIMABLE (docs/analytics.md §4.3)
     case_after: str  # the case's state once the verification is applied
     planned_activities: tuple[dict, ...] = ()
     final_checks: tuple[str, ...] = field(default=())
@@ -74,6 +75,7 @@ STORIES = {
         preset="brightwater-oct-2026",
         recovery="RECOVERED",
         savings="INDICATIVE",
+        savings_reason=None,
         case_after="VERIFIED",
         final_checks=("no-galway-case", "dublin-meter-2-data-quality-case"),
         **CORK,
@@ -82,7 +84,8 @@ STORIES = {
     "brightwater-oct-2026-not-fixed": Story(
         preset="brightwater-oct-2026-not-fixed",
         recovery="NOT_RECOVERED",
-        savings="INDICATIVE",
+        savings="NOT_ESTIMABLE",  # the fault is still there: no saving to report yet
+        savings_reason="FAULT_NOT_RECOVERED",
         case_after="INVESTIGATING",
         **CORK,
     ),
@@ -97,6 +100,7 @@ STORIES = {
         verified_by="2026-10-07T05:00:00Z",
         recovery="RECOVERED",
         savings="ESTIMATED",
+        savings_reason=None,
         case_after="VERIFIED",
     ),
 }
@@ -235,9 +239,19 @@ def play(
         f"savings {verification['savingsStatus']} (expected {story.savings}), "
         f"based on {verification['faultDaysUsed']} fault days",
     )
+    check(
+        verification["savingsReason"] == story.savings_reason,
+        f"savings reason {verification['savingsReason']} (expected {story.savings_reason})",
+    )
     truth = true_avoided_kwh(folder, story)
     avoided = verification["avoidedKwh"]
-    if story.savings == "ESTIMATED":
+    if story.savings == "NOT_ESTIMABLE":
+        figures = ("avoidedKwh", "avoidedEur", "annualKwh", "annualEur", "annualKgCo2")
+        check(
+            all(verification[f] is None for f in figures),
+            "no avoided or annualised figures are reported",
+        )
+    elif story.savings == "ESTIMATED":
         check(
             verification["avoidedCiLowKwh"] <= truth <= verification["avoidedCiHighKwh"],
             f"the 90 % CI {verification['avoidedCiLowKwh']}-{verification['avoidedCiHighKwh']} kWh contains "

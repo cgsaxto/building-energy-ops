@@ -52,14 +52,26 @@ the people in the story through the public API, and waits for the platform befor
    true 680 kWh, the case `VERIFIED`; Ciarán closes it;
 4. the rest: Galway's registered workshop raised no case, and Dublin's meter 2 has one `DATA_QUALITY` case.
 
-`STORY=brightwater-oct-2026-not-fixed` checks secondary scenario 3 (`NOT_RECOVERED`, reopened once) and
-`STORY=gwy-sep-2026` secondary scenario 4 (`RECOVERED`, `ESTIMATED` with a 90 % CI containing the true saving);
-each needs its own fresh stack. Times the platform takes from its own clock (case opening, SLA dates, emails)
+`STORY=brightwater-oct-2026-not-fixed` checks secondary scenario 3 (`NOT_RECOVERED`, reopened once, savings
+`NOT_ESTIMABLE` because the fault isn't recovered) and `STORY=gwy-sep-2026` secondary scenario 4 (`RECOVERED`,
+`ESTIMATED` with a 90 % CI containing the true saving); each needs its own fresh stack. Times the platform takes from its own clock (case opening, SLA dates, emails)
 are the day you run it, not the story's.
 
 Last run (2026-11-19), all three green: Cork `RECOVERED` + `INDICATIVE` 707 kWh (truth 681; ≈ 19,970 kWh, €4,990
-and 5.0 t CO₂ a year); the not-fixed variant `NOT_RECOVERED`, reopened; Galway `RECOVERED` + `ESTIMATED`, 90 % CI
+and 5.0 t CO₂ a year); the not-fixed variant `NOT_RECOVERED`, reopened (then still reported an `INDICATIVE`
+−2,935 kWh a year, since reported as `NOT_ESTIMABLE`, analytics §4.3); Galway `RECOVERED` + `ESTIMATED`, 90 % CI
 461–496 kWh around a true 469 kWh, its three faulty weekends one case with three occurrences.
+
+**What the story runner doesn't check.** People in the story act as soon as the platform lets them, so the run
+doesn't depend on the day it's started. In scenario 4, Niamh's leave is the story's background only: the runner
+acknowledges her case at once, and no SLA is breached. SLA timing and its emails are integration tests, run
+against a fixed clock:
+
+| Part of the story | Checked by |
+|---|---|
+| An SLA is announced approaching, then breached, each exactly once; organisation non-working days count | `CaseSlaIT` |
+| A breached SLA is emailed to the assignee and the energy manager | `NotificationIT` (`aBreachedSlaGoesToTheAssigneeAndTheEnergyManager`) |
+| Three faulty weekends give `RECOVERED` + `ESTIMATED`, the 90 % CI containing the simulator's truth | `make demo-check STORY=gwy-sep-2026`, and `test_verification.py` |
 
 This replaces the `DemoScenarioIT` first planned in Java: the story's point is the real analytics worker computing
 real results, which a Java integration test would have to fake.
@@ -75,10 +87,12 @@ real results, which a Java integration test would have to fake.
    consumption for those hours uses the working-day profile, so there's no false alarm. HVAC left on until
    23:00 would still be detected against the weekend profile. SLA working days are unchanged.
 3. **Fix didn't work.** In a variant run the fault persists after "resolution". The result is
-   `NOT_RECOVERED`; the case is reopened to `INVESTIGATING` with `reopen_count = 1`.
+   `NOT_RECOVERED`; the case is reopened to `INVESTIGATING` with `reopen_count = 1`. Savings are
+   `NOT_ESTIMABLE` (`FAULT_NOT_RECOVERED`): no kWh, € or CO₂ figures; the email says "Fault still present: no
+   saving confirmed yet."
 4. **Long-running fault → estimated savings.** Variant preset `gwy-sep-2026`: a Galway weekend fault
    starts Sat 5 Sep. It's detected Mon 7 Sep, but Niamh is on leave, so the SLA is breached and reminders
-   go out. It's resolved Tue 22 Sep after three faulty weekends (6 fault days across 3 weeks). The result is
+   go out (`CaseSlaIT`, `NotificationIT`; the story runner acknowledges at once, see above). It's resolved Tue 22 Sep after three faulty weekends (6 fault days across 3 weeks). The result is
    `RECOVERED` with savings **`ESTIMATED`** and a 90 % CI, checked against the simulator's truth.
 5. **Late data revision.** An estimated read inside a completed verification is replaced by an actual
    read. The effective value changes, so the verification becomes `STALE` and re-runs. An *older* estimate

@@ -11,9 +11,12 @@ public interface VerificationResults {
 
 	List<Summary> forCase(UUID caseId);
 
-	/** Null fields: not run yet, or not applicable (e.g. money without a tariff). */
+	/**
+	 * Null fields: not run yet, or not applicable (e.g. money without a tariff, or any savings figure when
+	 * {@code savingsReason} says why they are NOT_ESTIMABLE).
+	 */
 	record Summary(UUID id, String status, LocalDate reportingFrom, LocalDate reportingTo, int extensions,
-			Instant completedAt, String recoveryOutcome, String savingsStatus, Integer faultDaysUsed,
+			Instant completedAt, String recoveryOutcome, String savingsStatus, String savingsReason, Integer faultDaysUsed,
 			BigDecimal faultExcessKwhPerDay, BigDecimal reportingExcessKwhPerDay, BigDecimal reportingCiLowKwh,
 			BigDecimal reportingCiHighKwh, BigDecimal bandShare, Boolean weatherAdjusted, BigDecimal avoidedKwh,
 			BigDecimal avoidedCiLowKwh, BigDecimal avoidedCiHighKwh, BigDecimal avoidedEur, BigDecimal avoidedKgCo2,

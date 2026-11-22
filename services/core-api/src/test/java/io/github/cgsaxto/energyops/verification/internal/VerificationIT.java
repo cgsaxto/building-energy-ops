@@ -109,6 +109,7 @@ class VerificationIT extends IntegrationTestSupport {
 		Map<String, Object> v = verification(f.building());
 		assertThat(v.get("recovery_outcome")).isEqualTo("RECOVERED");
 		assertThat(v.get("savings_status")).isEqualTo("INDICATIVE");
+		assertThat(v.get("savings_reason")).isNull();
 		assertThat((BigDecimal) v.get("avoided_kwh")).isEqualByComparingTo("706.834");
 		assertThat((BigDecimal) v.get("fault_excess_kwh_per_day")).isEqualByComparingTo("167.674");
 		assertThat(v.get("weather_adjusted")).isEqualTo(false);
@@ -158,6 +159,7 @@ class VerificationIT extends IntegrationTestSupport {
 		v = verification(f.building());
 		assertThat(v.get("recovery_outcome")).isEqualTo("RECOVERED");
 		assertThat(v.get("savings_status")).isEqualTo("NOT_ESTIMABLE");
+		assertThat(v.get("savings_reason")).isEqualTo("NOT_APPLICABLE");
 		assertThat(v.get("job_id")).isNull();
 	}
 
@@ -263,6 +265,12 @@ class VerificationIT extends IntegrationTestSupport {
 		await(() -> "INVESTIGATING".equals(caseRow(f).get("state")), "the case to reopen");
 		assertThat(caseRow(f).get("reopen_count")).isEqualTo(1);
 		assertThat(history(f)).endsWith("RESOLVE", "REOPEN");
+		// docs/analytics.md §4.3: no saving while the fault persists, so nothing is priced or annualised.
+		Map<String, Object> v = verification(f.building());
+		assertThat(v.get("savings_status")).isEqualTo("NOT_ESTIMABLE");
+		assertThat(v.get("savings_reason")).isEqualTo("FAULT_NOT_RECOVERED");
+		assertThat(v.get("avoided_eur")).isNull();
+		assertThat(v.get("annual_kwh")).isNull();
 	}
 
 	@Test
@@ -443,16 +451,19 @@ class VerificationIT extends IntegrationTestSupport {
 	/** Cork's figures; four reporting days of 170 kWh avoided each when {@code days} lists them. */
 	private static VerificationAnalysed result(UUID job, String outcome, List<VerificationAnalysed.Day> days) {
 		boolean insufficient = outcome.equals("INSUFFICIENT_DATA");
+		boolean faultPersists = outcome.equals("NOT_RECOVERED") || outcome.equals("WORSENED");
 		return new VerificationAnalysed(job, "jobs/" + job + "/results.json", "fake", 42,
 				new VerificationAnalysed.Model("FITTED", new BigDecimal("0.06"), BigDecimal.ZERO, true, false),
 				outcome, new VerificationAnalysed.Fault(2, 2, new BigDecimal("167.674")),
 				new VerificationAnalysed.Reporting(4, insufficient ? 1 : 4, BigDecimal.ONE, new BigDecimal("-9.034"),
 						new BigDecimal("-13.066"), new BigDecimal("-5.08"), BigDecimal.ONE, new BigDecimal("167.674"),
 						false, BigDecimal.ZERO),
-				insufficient
-						? new VerificationAnalysed.Savings("NOT_ESTIMABLE", 2, 0, false, null, null, null, null)
-						: new VerificationAnalysed.Savings("INDICATIVE", 2, 1, false, new BigDecimal("706.834"), null,
-								null, new BigDecimal("170")),
+				insufficient || faultPersists
+						? new VerificationAnalysed.Savings("NOT_ESTIMABLE",
+								insufficient ? "INSUFFICIENT_DATA" : "FAULT_NOT_RECOVERED", 2, 0, false, null, null,
+								null, null)
+						: new VerificationAnalysed.Savings("INDICATIVE", null, 2, 1, false, new BigDecimal("706.834"),
+								null, null, new BigDecimal("170")),
 				new VerificationAnalysed.Naive(new BigDecimal("230.211"), new BigDecimal("59.752"), 2, 4), days);
 	}
 

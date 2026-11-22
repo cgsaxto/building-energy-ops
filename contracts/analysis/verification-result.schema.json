@@ -210,6 +210,7 @@
       "additionalProperties": false,
       "required": [
         "status",
+        "reason",
         "fault_days_used",
         "fault_weeks",
         "temperature_term",
@@ -225,6 +226,16 @@
             "INDICATIVE",
             "NOT_ESTIMABLE"
           ]
+        },
+        "reason": {
+          "enum": [
+            "NO_VALID_BASELINE",
+            "NO_FAULT_DAYS",
+            "INSUFFICIENT_DATA",
+            "FAULT_NOT_RECOVERED",
+            null
+          ],
+          "description": "Why savings are NOT_ESTIMABLE, the first rule of docs/analytics.md \u00a74.3 that applies; null otherwise. FAULT_NOT_RECOVERED: recovery is NOT_RECOVERED or WORSENED, so there is no saving to report yet"
         },
         "fault_days_used": {
           "type": "integer",

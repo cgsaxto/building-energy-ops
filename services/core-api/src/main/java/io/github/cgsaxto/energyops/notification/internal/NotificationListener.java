@@ -101,6 +101,9 @@ class NotificationListener {
 		p.put("building", code(e.buildingId()));
 		p.put("outcome", e.recoveryOutcome());
 		p.put("savingsStatus", e.savingsStatus());
+		if (e.savingsReason() != null) {
+			p.put("savingsReason", e.savingsReason());
+		}
 		p.put("faultDays", e.faultDaysUsed());
 		p.put("reportingFrom", e.reportingFrom().toString());
 		p.put("reportingTo", e.reportingTo().toString());

@@ -202,6 +202,7 @@ erDiagram
         numeric reporting_excess_kwh_per_day
         numeric band_share
         text savings_status "ESTIMATED|INDICATIVE|NOT_ESTIMABLE"
+        text savings_reason "why NOT_ESTIMABLE, e.g. FAULT_NOT_RECOVERED"
         int fault_days_used
         numeric avoided_kwh
         numeric ci_low_kwh "ESTIMATED only"

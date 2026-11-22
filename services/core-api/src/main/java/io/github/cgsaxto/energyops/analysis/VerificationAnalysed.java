@@ -30,8 +30,12 @@ public record VerificationAnalysed(UUID jobId, String resultKey, String modelVer
 			boolean weatherAdjusted, BigDecimal estimatedReadShare) {
 	}
 
-	/** @param status ESTIMATED, INDICATIVE or NOT_ESTIMABLE */
-	public record Savings(String status, int faultDaysUsed, int faultWeeks, boolean temperatureTerm,
+	/**
+	 * @param status ESTIMATED, INDICATIVE or NOT_ESTIMABLE
+	 * @param reason why NOT_ESTIMABLE (NO_VALID_BASELINE, NO_FAULT_DAYS, INSUFFICIENT_DATA, FAULT_NOT_RECOVERED);
+	 *               null otherwise
+	 */
+	public record Savings(String status, String reason, int faultDaysUsed, int faultWeeks, boolean temperatureTerm,
 			BigDecimal avoidedKwh, BigDecimal ciLowKwh, BigDecimal ciHighKwh, BigDecimal avoidedKwhPerAffectedDay) {
 	}
 

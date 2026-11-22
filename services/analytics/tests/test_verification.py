@@ -107,6 +107,7 @@ def test_cork_recovers_with_an_indicative_saving_close_to_the_truth():
 
     savings = result["savings"]
     assert savings["status"] == "INDICATIVE"  # one faulty weekend: no CI is claimed
+    assert savings["reason"] is None
     assert savings["fault_days_used"] == 2 and savings["fault_weeks"] == 1
     assert savings["ci_low_kwh"] is None and savings["ci_high_kwh"] is None
     reporting_days = [d["date"] for d in days(result, "REPORTING")]
@@ -145,6 +146,7 @@ def test_cork_fix_that_didnt_work_is_not_recovered_even_though_colder_weather_ra
     assert result["reporting"]["weather_adjusted"] is False
     assert result["reporting"]["mean_excess_kwh"] > result["fault"]["mean_excess_kwh"]
     assert result["recovery_outcome"] == "NOT_RECOVERED"  # docs/demo-scenario.md, secondary scenario 3
+    assert_no_saving_while_the_fault_persists(result)
 
 
 LONG_FAULT = ("GWY-01", "2026-08-29", "2026-09-22T10:00:00Z", "2026-09-23", "2026-10-06")
@@ -159,6 +161,7 @@ def test_with_enough_fault_days_the_same_fault_in_colder_weather_is_still_not_re
     # The reporting excess matches what the same fault adds in that weather: not worse.
     assert result["reporting"]["ci_low_kwh"] <= result["reporting"]["fault_reference_kwh"]
     assert result["recovery_outcome"] == "NOT_RECOVERED"
+    assert_no_saving_while_the_fault_persists(result)
 
 
 def test_with_enough_fault_days_a_clearly_larger_adjusted_excess_is_worsened():
@@ -168,6 +171,16 @@ def test_with_enough_fault_days_a_clearly_larger_adjusted_excess_is_worsened():
     assert result["reporting"]["weather_adjusted"] is True
     assert result["reporting"]["ci_low_kwh"] > result["reporting"]["fault_reference_kwh"]
     assert result["recovery_outcome"] == "WORSENED"
+    assert_no_saving_while_the_fault_persists(result)
+
+
+def assert_no_saving_while_the_fault_persists(result: dict) -> None:
+    # §4.3: the difference from "fault persisted" only measures how the fault changed; it isn't a saving.
+    savings = result["savings"]
+    assert savings["status"] == "NOT_ESTIMABLE"
+    assert savings["reason"] == "FAULT_NOT_RECOVERED"
+    assert savings["avoided_kwh"] is None and savings["avoided_kwh_per_affected_day"] is None
+    assert all(d["avoided_kwh"] is None for d in result["days"])
 
 
 def run_custom(name: str, worse_after_fix_kw: float) -> dict:
@@ -222,7 +235,18 @@ def test_too_few_reporting_days_is_insufficient_and_savings_not_estimable():
     assert result["recovery_outcome"] == "INSUFFICIENT_DATA"
     assert result["reporting"]["affected_days"] == 2
     assert result["savings"]["status"] == "NOT_ESTIMABLE"
+    assert result["savings"]["reason"] == "INSUFFICIENT_DATA"
     assert result["savings"]["avoided_kwh"] is None
+
+
+def test_a_fault_period_without_affected_days_gives_no_savings():
+    # Reported Monday, fixed Wednesday: the fault period holds no non-working day to learn the excess from.
+    weekdays = ("2026-10-05", "2026-10-07T10:00:00Z", "2026-10-08", "2026-10-25")
+    result = run("brightwater-oct-2026", "CRK-01", *weekdays)
+
+    assert result["fault"]["complete_days"] == 0
+    assert result["savings"]["status"] == "NOT_ESTIMABLE"
+    assert result["savings"]["reason"] == "NO_FAULT_DAYS"
 
 
 def test_without_enough_normal_history_nothing_is_claimed():
@@ -232,6 +256,7 @@ def test_without_enough_normal_history_nothing_is_claimed():
     assert result["low_confidence"] is True
     assert result["recovery_outcome"] == "INSUFFICIENT_DATA"
     assert result["savings"]["status"] == "NOT_ESTIMABLE"
+    assert result["savings"]["reason"] == "NO_VALID_BASELINE"
 
 
 def test_a_baseline_failing_ashrae_still_answers_recovery_but_not_savings(monkeypatch):
@@ -243,6 +268,7 @@ def test_a_baseline_failing_ashrae_still_answers_recovery_but_not_savings(monkey
     assert result["low_confidence"] is True
     assert result["recovery_outcome"] == "RECOVERED"
     assert result["savings"]["status"] == "NOT_ESTIMABLE"
+    assert result["savings"]["reason"] == "NO_VALID_BASELINE"
 
 
 # --- Which days count --------------------------------------------------------------------------------------

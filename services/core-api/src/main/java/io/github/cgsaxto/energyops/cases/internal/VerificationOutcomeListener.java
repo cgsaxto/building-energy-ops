@@ -71,6 +71,9 @@ class VerificationOutcomeListener {
 		Map<String, Object> details = new HashMap<>(change.details());
 		details.put("verification", e.verificationId().toString());
 		details.put("savingsStatus", e.savingsStatus());
+		if (e.savingsReason() != null) {
+			details.put("savingsReason", e.savingsReason());
+		}
 		if (e.annualKwh() != null) {
 			details.put("annualKwh", e.annualKwh().toPlainString());
 		}

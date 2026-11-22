@@ -72,7 +72,7 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
             recovery_outcome="INSUFFICIENT_DATA",
             fault=_fault_summary(fault_days),
             reporting=_reporting_summary(reporting, report_days, None, None, None, False),
-            savings=_not_estimable(),
+            savings=_not_estimable("NO_VALID_BASELINE"),
             naive=_naive(fault_days, report_days, resolved_on, p),
             days=_day_rows(fault_days, "FAULT") + _day_rows(report_days, "REPORTING"),
         )
@@ -217,8 +217,9 @@ def _persisting_excess(fault, reporting, fault_days, report_days, p) -> float | 
 def _savings(model, fault, reporting, fault_days, report_days, recovery, estimated_share, p, rng):
     fault_used = _complete(fault_days)
     report_used = _complete(report_days)
-    if not model.passes_ashrae_g14 or not fault_used or recovery == "INSUFFICIENT_DATA":
-        return _not_estimable(len(fault_used)), {}
+    reason = _why_not_estimable(model, fault_used, recovery)
+    if reason:
+        return _not_estimable(reason, len(fault_used)), {}
 
     # Per day, the usable hours as arrays: the bootstrap below resamples whole days many times.
     fault_by_day = {d["date"]: _arrays(fault, d["date"]) for d in fault_used}
@@ -255,6 +256,7 @@ def _savings(model, fault, reporting, fault_days, report_days, recovery, estimat
         ci_low, ci_high = float(np.percentile(totals, 5)), float(np.percentile(totals, 95))
     return {
         "status": "ESTIMATED" if estimated else "INDICATIVE",
+        "reason": None,
         "fault_days_used": len(fault_used),
         "fault_weeks": weeks,
         "temperature_term": with_temperature,
@@ -302,9 +304,24 @@ def _profile(days: list, with_temperature: bool):
     return by_hour
 
 
-def _not_estimable(fault_days: int = 0) -> dict:
+def _why_not_estimable(model, fault_used: list[dict], recovery: str) -> str | None:
+    """The first §4.3 NOT_ESTIMABLE rule that applies, or None. A fault still present saves nothing yet: the
+    difference from "fault persisted" only measures how the fault changed, so it isn't reported as savings."""
+    if not model.passes_ashrae_g14:
+        return "NO_VALID_BASELINE"
+    if not fault_used:
+        return "NO_FAULT_DAYS"
+    if recovery == "INSUFFICIENT_DATA":
+        return "INSUFFICIENT_DATA"
+    if recovery in ("NOT_RECOVERED", "WORSENED"):
+        return "FAULT_NOT_RECOVERED"
+    return None
+
+
+def _not_estimable(reason: str, fault_days: int = 0) -> dict:
     return {
         "status": "NOT_ESTIMABLE",
+        "reason": reason,
         "fault_days_used": fault_days,
         "fault_weeks": 0,
         "temperature_term": False,

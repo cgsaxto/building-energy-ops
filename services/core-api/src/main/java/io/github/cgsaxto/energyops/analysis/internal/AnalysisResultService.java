@@ -176,7 +176,8 @@ class AnalysisResultService {
 						decimalOrNull(rep.get("ci_low_kwh")), decimalOrNull(rep.get("ci_high_kwh")),
 						decimalOrNull(rep.get("band_share")), decimalOrNull(rep.get("fault_reference_kwh")),
 						rep.get("weather_adjusted").asBoolean(), decimalOrNull(rep.get("estimated_read_share"))),
-				new VerificationAnalysed.Savings(s.get("status").asString(), s.get("fault_days_used").asInt(),
+				new VerificationAnalysed.Savings(s.get("status").asString(), textOrNull(s.get("reason")),
+						s.get("fault_days_used").asInt(),
 						s.get("fault_weeks").asInt(), s.get("temperature_term").asBoolean(),
 						decimalOrNull(s.get("avoided_kwh")), decimalOrNull(s.get("ci_low_kwh")),
 						decimalOrNull(s.get("ci_high_kwh")), decimalOrNull(s.get("avoided_kwh_per_affected_day"))),
@@ -262,6 +263,10 @@ class AnalysisResultService {
 			events.publishEvent(new AnomalyDetected((UUID) row.get("id"), jobId, buildingId, c.get("type").asString(),
 					first, last, actual, expected, excess, score, batchId));
 		}
+	}
+
+	private static String textOrNull(JsonNode node) {
+		return node == null || node.isNull() ? null : node.asString();
 	}
 
 	private static BigDecimal decimalOrNull(JsonNode node) {

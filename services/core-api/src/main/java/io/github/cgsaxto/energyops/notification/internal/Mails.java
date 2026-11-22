@@ -125,7 +125,11 @@ final class Mails {
 			case "INDICATIVE" -> "Indicative saving, based on " + p.get("faultDays").asInt() + " fault day"
 					+ (p.get("faultDays").asInt() == 1 ? "" : "s") + ": about " + p.get("avoidedKwh").asString()
 					+ " kWh over the reporting period." + annual + " No confidence interval is claimed.";
-			default -> "No savings estimate: the data doesn't support one.";
+			default -> switch (p.path("savingsReason").asString("")) {
+				case "FAULT_NOT_RECOVERED" -> "Fault still present: no saving confirmed yet.";
+				case "NOT_APPLICABLE" -> "Data-quality cases don't save energy, so no savings are estimated.";
+				default -> "No savings estimate: the data doesn't support one.";
+			};
 		};
 	}
 

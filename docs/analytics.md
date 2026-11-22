@@ -160,11 +160,22 @@ also left on after the "fix" make the adjusted excess clearly larger: `WORSENED`
 - **Uncertainty:** joint bootstrap, resampling fault days (for `x`) and reporting days (for residuals).
   Seeded, so results are reproducible.
 
-| `savings_status` | Rule | What's reported |
+| `savings_status` | Rule (evaluated top to bottom) | What's reported |
 |---|---|---|
-| `NOT_ESTIMABLE` | Normal baseline fails the ASHRAE gate, or 0 complete fault days, or recovery is `INSUFFICIENT_DATA` | Nothing |
+| `NOT_ESTIMABLE` | No valid normal baseline (too little history, or it fails the ASHRAE gate): `reason = NO_VALID_BASELINE` | The reason only |
+| `NOT_ESTIMABLE` | 0 complete fault days: `reason = NO_FAULT_DAYS` | The reason only |
+| `NOT_ESTIMABLE` | Recovery is `INSUFFICIENT_DATA`: `reason = INSUFFICIENT_DATA` | The reason only |
+| `NOT_ESTIMABLE` | Recovery is `NOT_RECOVERED` or `WORSENED`: `reason = FAULT_NOT_RECOVERED` ("fault not recovered") | The reason only |
 | `ESTIMATED` | ≥ 4 fault-state affected days spanning ≥ 2 distinct weeks, and ≤ 25 % estimated reads | Avoided kWh + 90 % CI; annualised kWh, €, kgCO₂ |
 | `INDICATIVE` | otherwise | Point estimate and annualised figures labelled "indicative, based on *N* fault days"; no CI claimed |
+
+**Why no saving while the fault persists:** "baseline (fault persisted) − actual" is then only how much the fault
+changed, e.g. −2,935 kWh a year for Cork's fix that didn't work, when colder weather made the same fault use more.
+That says something about the fault, and recovery already reports it (`E_r` against `F`, §4.2); shown under
+"savings" it reads as a loss caused by the fix. So no avoided kWh (total, per day or annualised), money or CO₂
+is reported, and the email says "Fault still present: no saving confirmed yet." `PARTIALLY_RECOVERED` keeps
+its estimate: part of the excess is really gone. core-api adds `NOT_APPLICABLE` for data-quality cases, which
+are verified on their meter and save no energy.
 
 **Annualising:** avoided kWh per affected day × affected days per year (from the occupancy calendar) →
 kWh/yr, then × tariff → €/yr and × emission factor → kgCO₂/yr.

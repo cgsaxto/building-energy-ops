@@ -144,9 +144,11 @@ class NotificationIT extends IntegrationTestSupport {
 	private static VerificationCompleted completed(UUID building, String reference, String outcome, String savings,
 			boolean extension, String previousOutcome) {
 		boolean estimable = !savings.equals("NOT_ESTIMABLE");
+		String reason = estimable ? null
+				: outcome.equals("INSUFFICIENT_DATA") ? "INSUFFICIENT_DATA" : "FAULT_NOT_RECOVERED";
 		boolean estimated = savings.equals("ESTIMATED");
 		return new VerificationCompleted(UUID.randomUUID(), UUID.randomUUID(), reference, building, AOIFE,
-				LocalDate.of(2026, 10, 9), LocalDate.of(2026, 10, 22), outcome, savings, 2,
+				LocalDate.of(2026, 10, 9), LocalDate.of(2026, 10, 22), outcome, savings, reason, 2,
 				estimable ? new BigDecimal("706.834") : null, estimated ? new BigDecimal("650.0") : null,
 				estimated ? new BigDecimal("760.0") : null, estimable ? new BigDecimal("176.71") : null,
 				estimable ? new BigDecimal("19210.0") : null, estimable ? new BigDecimal("4802.50") : null,
@@ -157,7 +159,7 @@ class NotificationIT extends IntegrationTestSupport {
 	void aReRunAfterRevisedReadingsIsOnlyNewsIfTheOutcomeChanged() throws Exception {
 		UUID building = building("NTI-01", "10000001036", "fm.cork");
 		publish(completed(building, "EN-2026-9006", "RECOVERED", "INDICATIVE", false, "RECOVERED"));
-		publish(completed(building, "EN-2026-9007", "NOT_RECOVERED", "INDICATIVE", false, "RECOVERED"));
+		publish(completed(building, "EN-2026-9007", "NOT_RECOVERED", "NOT_ESTIMABLE", false, "RECOVERED"));
 		awaitRows("EN-2026-9007", 2);
 		Thread.sleep(1000);
 		assertThat(rows("EN-2026-9006")).isZero(); // same outcome: nothing to tell
@@ -165,7 +167,9 @@ class NotificationIT extends IntegrationTestSupport {
 
 		JsonNode changed = awaitMail("EN-2026-9007", "fm.cork@brightwater.example");
 		assertThat(changed.get("Subject").asString()).isEqualTo("[EN-2026-9007] Verification: not recovered, case reopened");
-		assertThat(text(changed)).contains("This replaces the earlier result (RECOVERED): readings in the period were revised.");
+		assertThat(text(changed)).contains("This replaces the earlier result (RECOVERED): readings in the period were revised.")
+			.contains("Fault still present: no saving confirmed yet.")
+			.doesNotContain("kWh");
 	}
 
 	@Test

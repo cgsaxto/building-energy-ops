@@ -151,7 +151,7 @@ class VerificationJobIT extends IntegrationTestSupport {
 				 "reporting":{"affected_days":4,"complete_days":4,"complete_share":1.0,"mean_excess_kwh":-9.034,
 				   "ci_low_kwh":-13.066,"ci_high_kwh":-5.08,"band_share":1.0,"fault_reference_kwh":167.674,
 				   "weather_adjusted":false,"estimated_read_share":0.0},
-				 "savings":{"status":"INDICATIVE","fault_days_used":2,"fault_weeks":1,"temperature_term":false,
+				 "savings":{"status":"INDICATIVE","reason":null,"fault_days_used":2,"fault_weeks":1,"temperature_term":false,
 				   "avoided_kwh":706.834,"ci_low_kwh":null,"ci_high_kwh":null,"avoided_kwh_per_affected_day":176.709},
 				 "naive":{"before_mean_kwh":230.211,"after_mean_kwh":59.752,"before_days":2,"after_days":4},
 				 "days":[{"date":"2026-10-03","period":"FAULT","complete":true,"actual_kwh":252.9,"expected_kwh":65.6,

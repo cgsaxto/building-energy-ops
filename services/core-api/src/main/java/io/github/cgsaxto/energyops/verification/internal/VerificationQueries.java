@@ -27,7 +27,7 @@ class VerificationQueries implements VerificationResults {
 				return new Summary(rs.getObject("id", UUID.class), rs.getString("status"),
 						rs.getObject("reporting_from", LocalDate.class), rs.getObject("reporting_to", LocalDate.class),
 						rs.getInt("extensions"), completed == null ? null : completed.toInstant(),
-						rs.getString("recovery_outcome"), rs.getString("savings_status"),
+						rs.getString("recovery_outcome"), rs.getString("savings_status"), rs.getString("savings_reason"),
 						(Integer) rs.getObject("fault_days_used"), rs.getBigDecimal("fault_excess_kwh_per_day"),
 						rs.getBigDecimal("reporting_excess_kwh_per_day"), rs.getBigDecimal("reporting_ci_low_kwh"),
 						rs.getBigDecimal("reporting_ci_high_kwh"), rs.getBigDecimal("band_share"),

@@ -165,7 +165,8 @@ class VerificationService implements VerificationScheduler {
 				day -> !organisation.isWorkingDay(day));
 		jdbc.sql("""
 				UPDATE verification SET status = 'COMPLETED', completed_at = ?, model_version = ?, result_key = ?,
-				       recovery_outcome = ?, savings_status = ?, fault_days_used = ?, fault_excess_kwh_per_day = ?,
+				       recovery_outcome = ?, savings_status = ?, savings_reason = ?, fault_days_used = ?,
+				       fault_excess_kwh_per_day = ?,
 				       reporting_excess_kwh_per_day = ?, reporting_ci_low_kwh = ?, reporting_ci_high_kwh = ?,
 				       fault_reference_kwh = ?, weather_adjusted = ?, band_share = ?, avoided_kwh = ?,
 				       avoided_ci_low_kwh = ?, avoided_ci_high_kwh = ?, avoided_kwh_per_affected_day = ?,
@@ -174,7 +175,7 @@ class VerificationService implements VerificationScheduler {
 				       annual_kwh = ?, annual_eur = ?, annual_kg_co2 = ?
 				WHERE id = ?
 				""").params(utc(clock.instant()), e.modelVersion(), e.resultKey(), e.recoveryOutcome(),
-					e.savings().status(), e.savings().faultDaysUsed(), e.fault().meanExcessKwh(),
+					e.savings().status(), e.savings().reason(), e.savings().faultDaysUsed(), e.fault().meanExcessKwh(),
 					e.reporting().meanExcessKwh(), e.reporting().ciLowKwh(), e.reporting().ciHighKwh(),
 					e.reporting().faultReferenceKwh(), e.reporting().weatherAdjusted(), e.reporting().bandShare(),
 					e.savings().avoidedKwh(), e.savings().ciLowKwh(), e.savings().ciHighKwh(),
@@ -189,7 +190,7 @@ class VerificationService implements VerificationScheduler {
 				extension ? "; reporting period extended" : "");
 		events.publishEvent(new VerificationCompleted(v.id(), v.caseId(), v.reference(), v.buildingId(), v.assignee(),
 				v.reporting().from(), v.reporting().to(), e.recoveryOutcome(), e.savings().status(),
-				e.savings().faultDaysUsed(), e.savings().avoidedKwh(), e.savings().ciLowKwh(), e.savings().ciHighKwh(),
+				e.savings().reason(), e.savings().faultDaysUsed(), e.savings().avoidedKwh(), e.savings().ciLowKwh(), e.savings().ciHighKwh(),
 				priced.avoidedEur(), priced.annualKwh(), priced.annualEur(), priced.annualKgCo2(),
 				e.model().lowConfidence(), extension, previousOutcome));
 		if (extension) {
@@ -268,12 +269,12 @@ class VerificationService implements VerificationScheduler {
 		String outcome = clean == days ? "RECOVERED" : "NOT_RECOVERED";
 		jdbc.sql("""
 				UPDATE verification SET status = 'COMPLETED', requested_at = ?, completed_at = ?, recovery_outcome = ?,
-				       savings_status = 'NOT_ESTIMABLE', fault_days_used = 0
+				       savings_status = 'NOT_ESTIMABLE', savings_reason = 'NOT_APPLICABLE', fault_days_used = 0
 				WHERE id = ?
 				""").params(utc(clock.instant()), utc(clock.instant()), outcome, s.id()).update();
 		log.info("Meter verification of {}: {} of {} days clean, {}", s.reference(), clean, days, outcome);
 		events.publishEvent(new VerificationCompleted(s.id(), s.caseId(), s.reference(), s.buildingId(), s.assignee(),
-				s.reporting().from(), s.reporting().to(), outcome, "NOT_ESTIMABLE", 0, null, null, null, null, null,
+				s.reporting().from(), s.reporting().to(), outcome, "NOT_ESTIMABLE", "NOT_APPLICABLE", 0, null, null, null, null, null,
 				null, null, false, false, previousOutcome(s.id())));
 	}
 

@@ -85,7 +85,7 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 |---|---|---|
 | VER-01 | On resolution, schedule a reporting period: 14 days with ≥ 4 affected days. It runs when all its data has arrived. | ✅ |
 | VER-02 | **Recovery check** against the normal-operation baseline → `RECOVERED`, `PARTIALLY_RECOVERED`, `NOT_RECOVERED`, `WORSENED` or `INSUFFICIENT_DATA` ([analytics §4.2](analytics.md#42-recovery-check)). | ✅ |
-| VER-03 | **Savings estimate**, reported **separately** → `ESTIMATED` (with 90 % CI), `INDICATIVE` (point estimate, labelled with the number of fault days) or `NOT_ESTIMABLE` ([analytics §4.3](analytics.md#43-savings-estimate)). | ✅ |
+| VER-03 | **Savings estimate**, reported **separately** → `ESTIMATED` (with 90 % CI), `INDICATIVE` (point estimate, labelled with the number of fault days) or `NOT_ESTIMABLE` with its reason, including whenever the fault isn't recovered ([analytics §4.3](analytics.md#43-savings-estimate)). | ✅ |
 | VER-04 | Case transitions depend on the recovery outcome only. | ✅ |
 | VER-05 | Results include baseline quality (CV(RMSE), NMBE), `LOW_CONFIDENCE` if it fails ASHRAE G14, the estimated-read share, and a naive before/after comparison. | ✅ |
 | VER-06 | If effective readings inside a completed verification change, it becomes `STALE` and is re-run. | ✅ |
