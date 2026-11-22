@@ -48,7 +48,8 @@ def test_rank_deficient_design_gives_non_negative_leverage_and_finite_bands():
 
 
 def test_full_rank_design_matches_the_textbook_formulas():
-    training = hours(8, lambda i: -2.0 + 30.0 * (np.sin(i / 53.0) + 1.0) / 2.0)  # every segment reached
+    # Every segment gets 20+ hours in both occupancy groups, so none is merged.
+    training = hours(8, lambda i: -4.0 + 34.0 * (np.sin(i / 7.3) + 1.0) / 2.0)
     x = towt.design(training)
     y = training["kwh"].to_numpy()
     assert np.linalg.matrix_rank(x) == towt.COLUMNS
@@ -61,3 +62,30 @@ def test_full_rank_design_matches_the_textbook_formulas():
     leverage = np.square(x @ model.leverage_basis).sum(axis=1)
     np.testing.assert_allclose(leverage, expected_leverage, rtol=1e-8, atol=1e-12)
     assert model.parameters == towt.COLUMNS
+
+
+def test_a_segment_with_too_few_hours_is_merged_into_its_sparser_neighbour():
+    t = np.concatenate([np.full(30, 3.0), np.full(40, 8.0), np.full(25, 12.0), np.full(2, 15.2)])
+
+    # 15-20 °C has 2 hours: merged downwards (20-25 and >25 have none, so they go too).
+    assert towt.supported_knots(t) == (5.0, 10.0)
+    assert towt.supported_knots(np.full(10, 8.0)) == ()  # too few hours anywhere: one linear term
+    assert towt.supported_knots(np.linspace(-10, 35, 2000)) == towt.KNOTS
+
+
+def test_two_warm_hours_dont_get_a_slope_of_their_own():
+    # Found on the Phase 6 benchmark (BEN-46): two unoccupied training hours just above 15 °C gave that
+    # segment a slope of -24.8 kWh/°C, and a 17.6 °C Saturday afternoon a prediction of -60 kWh.
+    training = hours(8, lambda i: 0.5 + 14.0 * (np.sin(i / 7.3) + 1.0) / 2.0)
+    warm = training.index[~training["occupied"]][:2]
+    training.loc[warm, "air_temp_c"] = 15.2
+    training.loc[warm, "kwh"] -= 4.0  # noise on two hours, nothing to learn from
+    evaluation = hours(1, lambda i: np.full(len(i), 17.6))
+    evaluation = evaluation[~evaluation["occupied"]]
+
+    model = towt.fit(training)
+    expected = towt.predict(model, evaluation)["expected"]
+
+    assert model.knots[1] == (5.0, 10.0)
+    assert (expected > 0).all()
+    assert (abs(expected - 2.0) < 1.5).all()  # the true unoccupied load above 15 °C is 2 kWh

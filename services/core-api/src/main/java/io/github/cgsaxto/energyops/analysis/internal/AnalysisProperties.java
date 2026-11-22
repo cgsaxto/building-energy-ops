@@ -15,6 +15,8 @@ import org.springframework.validation.annotation.Validated;
  * documented values; Phase 6 tunes them on the development split only.
  *
  * @param trainingWeeks length of the rolling training window before the evaluated days
+ * @param maxTrainingWeeks how far the window may be extended back to find enough usable non-working days
+ * @param minNonWorkingTrainingDays usable (not excluded) non-working days the training window must hold
  */
 @Validated
 @ConfigurationProperties("energyops.analysis.detection")
@@ -25,5 +27,7 @@ record AnalysisProperties(
 		@DefaultValue("2") @Min(1) int minConsecutiveDays,
 		@DefaultValue("0.9") @DecimalMin("0") @DecimalMax("1") BigDecimal minCompleteShare,
 		@DefaultValue("4") @Min(1) int minTrainingWeeks,
-		@DefaultValue("8") @Min(1) int trainingWeeks) {
+		@DefaultValue("8") @Min(1) int trainingWeeks,
+		@DefaultValue("16") @Min(1) int maxTrainingWeeks,
+		@DefaultValue("4") @Min(0) int minNonWorkingTrainingDays) {
 }

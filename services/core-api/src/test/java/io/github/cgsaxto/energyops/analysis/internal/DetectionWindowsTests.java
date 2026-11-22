@@ -55,4 +55,36 @@ class DetectionWindowsTests {
 	void trainingIsTheWeeksBeforeTheWindow() {
 		assertThat(window("2026-10-03", "2026-10-04").trainingWindow(8)).isEqualTo(window("2026-08-08", "2026-10-02"));
 	}
+
+	// --- Training window ----------------------------------------------------------------------------------
+
+	private static Window training(Set<LocalDate> excluded) {
+		Window evaluation = window("2026-10-03", "2026-10-04");
+		return DetectionWindows.training(evaluation, 8, 16, 4,
+				day -> !IRISH.isWorkingDay(day) && !excluded.contains(day));
+	}
+
+	private static Set<LocalDate> weekendsBetween(String from, String to) {
+		return LocalDate.parse(from).datesUntil(LocalDate.parse(to).plusDays(1))
+			.filter(d -> d.getDayOfWeek().getValue() >= 6)
+			.collect(java.util.stream.Collectors.toSet());
+	}
+
+	@Test
+	void theTrainingWindowIsEightWeeksWhileItHoldsEnoughUsableNonWorkingDays() {
+		assertThat(training(Set.of())).isEqualTo(window("2026-08-08", "2026-10-02"));
+		// Six of its eight weekends excluded: two weekends (4 days) are still usable.
+		assertThat(training(weekendsBetween("2026-08-22", "2026-10-02"))).isEqualTo(window("2026-08-08", "2026-10-02"));
+	}
+
+	@Test
+	void afterAFaultOverManyWeekendsTheWindowReachesBackForUsableNonWorkingDays() {
+		// Every weekend of the 8 weeks was a candidate: two weeks earlier hold two usable weekends.
+		assertThat(training(weekendsBetween("2026-08-08", "2026-10-02"))).isEqualTo(window("2026-07-25", "2026-10-02"));
+	}
+
+	@Test
+	void theWindowStopsAtTheMaximumEvenIfNothingIsUsable() {
+		assertThat(training(weekendsBetween("2026-01-01", "2026-10-02"))).isEqualTo(window("2026-06-13", "2026-10-02"));
+	}
 }

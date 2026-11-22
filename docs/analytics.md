@@ -57,8 +57,14 @@ Both models use features built by one module (`analytics.features`), so they can
 ### TOWT
 
 **Time-of-week-and-temperature** regression (Mathieu et al., LBNL), a standard M&V baseline:
-- Fit by OLS (statsmodels) per building on a rolling **8-week** window of complete, non-excluded hours
-  (minimum 4 weeks).
+- Fit by OLS per building on a rolling **8-week** window of complete, non-excluded hours (minimum 4 weeks).
+  For detection the window reaches back a week at a time, to at most 16 weeks, until it holds 4 non-working
+  days that aren't excluded (`max_training_weeks`, `min_non_working_training_days` in core-api): after a fault
+  over many weekends, every weekend of the plain window is an excluded candidate day.
+- **Sparse temperature segments are merged** (CalTRACK's hourly rule): per occupancy group, a segment with
+  fewer than 20 training hours is merged into its sparser neighbour, so no slope is fitted to a handful of hours.
+  Found on the Phase 6 benchmark: 2 unoccupied hours above 15 °C gave −24.8 kWh/°C and a prediction of −60 kWh
+  on a warm Saturday afternoon.
 - Output per hour: expected kWh and a 95 % prediction interval.
 - Quality gate: **CV(RMSE)** and **NMBE** against ASHRAE Guideline 14 hourly criteria (CV(RMSE) ≤ 30 %,
   |NMBE| ≤ 10 %). If it fails, results are flagged `LOW_CONFIDENCE`.
@@ -66,6 +72,11 @@ Both models use features built by one module (`analytics.features`), so they can
 ## 3. Detectors
 
 ### `NON_WORKING_DAY_HIGH_USAGE` (MVP)
+
+If the training window holds fewer than **2 complete non-working days**, the model has nothing to learn
+non-working hours from: those days are skipped (`NO_NON_WORKING_TRAINING_DAYS`) and no expected values are
+published for them, rather than judged against a guess. The training-window extension above makes this a last
+resort.
 
 For each non-working day *d* with ≥ 90 % complete hours:
 

@@ -7,7 +7,10 @@ Design matrix, one row per building-hour:
 * planned-activity hours on a non-working day use the Monday-Friday mean for that hour (0.2 on each of the
   five weekday indicators);
 * 6 + 6 piecewise-linear temperature terms (knots 5/10/15/20/25 °C), separately for occupied and unoccupied
-  hours.
+  hours. A segment with fewer than 20 training hours of its group is merged into its neighbour (CalTRACK's
+  hourly rule), so no slope is fitted to a handful of hours and then multiplied by a temperature outside them;
+  beyond the outermost supported knot, the outer segment's slope continues. Merged segments' columns stay in
+  the design as zeros, so the column layout doesn't change.
 
 Fitted by ordinary least squares; prediction intervals use the usual OLS formula, with 1.96 standing in
 for the t quantile (training sets have hundreds of degrees of freedom).
@@ -32,22 +35,49 @@ NON_WORKING_BINS = 24
 TEMP_TERMS = len(KNOTS) + 1
 COLUMNS = WEEKDAY_BINS + NON_WORKING_BINS + 2 * TEMP_TERMS
 Z_95 = 1.96
+MIN_SEGMENT_HOURS = 20
 
 # ASHRAE Guideline 14, hourly calibration criteria.
 MAX_CV_RMSE = 0.30
 MAX_ABS_NMBE = 0.10
 
 
-def temperature_basis(t: np.ndarray) -> np.ndarray:
+def temperature_basis(t: np.ndarray, knots: tuple[float, ...] = KNOTS) -> np.ndarray:
+    """Piecewise-linear terms with the given knots, padded with zero columns to ``TEMP_TERMS``."""
     t = np.asarray(t, dtype=float)
-    columns = [np.minimum(t, KNOTS[0])]
-    for low, high in zip(KNOTS[:-1], KNOTS[1:], strict=True):
-        columns.append(np.clip(t - low, 0.0, high - low))
-    columns.append(np.maximum(t - KNOTS[-1], 0.0))
+    if not knots:
+        columns = [t]
+    else:
+        columns = [np.minimum(t, knots[0])]
+        for low, high in zip(knots[:-1], knots[1:], strict=True):
+            columns.append(np.clip(t - low, 0.0, high - low))
+        columns.append(np.maximum(t - knots[-1], 0.0))
+    columns += [np.zeros_like(t)] * (TEMP_TERMS - len(columns))
     return np.column_stack(columns)
 
 
-def design(frame: pd.DataFrame) -> np.ndarray:
+def supported_knots(t: np.ndarray, knots: tuple = KNOTS, min_hours: int = MIN_SEGMENT_HOURS) -> tuple:
+    """Removes knots until every segment holds at least ``min_hours`` of the temperatures ``t``: the sparsest
+    segment is merged into whichever neighbour has fewer hours (the lower one on a tie)."""
+    t = np.asarray(t, dtype=float)
+    kept = list(knots)
+    while kept:
+        edges = [-np.inf, *kept, np.inf]
+        counts = [int(((t > lo) & (t <= hi)).sum()) for lo, hi in zip(edges[:-1], edges[1:], strict=True)]
+        i = int(np.argmin(counts))
+        if counts[i] >= min_hours:
+            break
+        if i == 0:
+            del kept[0]
+        elif i == len(counts) - 1 or counts[i - 1] <= counts[i + 1]:
+            del kept[i - 1]
+        else:
+            del kept[i]
+    return tuple(kept)
+
+
+def design(frame: pd.DataFrame, knots: tuple[tuple, tuple] = (KNOTS, KNOTS)) -> np.ndarray:
+    """``knots``: for occupied and for unoccupied hours."""
     n = len(frame)
     x = np.zeros((n, COLUMNS))
     how = frame["local_hour_of_week"].to_numpy()
@@ -61,10 +91,10 @@ def design(frame: pd.DataFrame) -> np.ndarray:
         x[rows[planned], day * 24 + hour[planned]] = 0.2
     x[rows[other], WEEKDAY_BINS + hour[other]] = 1.0
     occupied = frame["occupied"].to_numpy(dtype=bool)
-    basis = temperature_basis(frame["air_temp_c"].to_numpy())
+    temperature = frame["air_temp_c"].to_numpy()
     start = WEEKDAY_BINS + NON_WORKING_BINS
-    x[:, start : start + TEMP_TERMS] = basis * occupied[:, None]
-    x[:, start + TEMP_TERMS :] = basis * (~occupied)[:, None]
+    x[:, start : start + TEMP_TERMS] = temperature_basis(temperature, knots[0]) * occupied[:, None]
+    x[:, start + TEMP_TERMS :] = temperature_basis(temperature, knots[1]) * (~occupied)[:, None]
     return x
 
 
@@ -77,6 +107,7 @@ class Model:
     parameters: int
     cv_rmse: float
     nmbe: float
+    knots: tuple[tuple, tuple] = (KNOTS, KNOTS)  # supported knots for occupied and unoccupied hours
 
     @property
     def passes_ashrae_g14(self) -> bool:
@@ -84,7 +115,10 @@ class Model:
 
 
 def fit(training: pd.DataFrame) -> Model:
-    x = design(training)
+    occupied = training["occupied"].to_numpy(dtype=bool)
+    temperature = training["air_temp_c"].to_numpy(dtype=float)
+    knots = (supported_knots(temperature[occupied]), supported_knots(temperature[~occupied]))
+    x = design(training, knots)
     y = training["kwh"].to_numpy(dtype=float)
     u, s, vt = np.linalg.svd(x, full_matrices=False)
     keep = s > s[0] * max(x.shape) * np.finfo(float).eps  # the cutoff lstsq(rcond=None) uses
@@ -103,11 +137,12 @@ def fit(training: pd.DataFrame) -> Model:
         parameters=rank,
         cv_rmse=sigma / mean,
         nmbe=float(residuals.sum()) / (dof * mean),
+        knots=knots,
     )
 
 
 def predict(model: Model, frame: pd.DataFrame) -> pd.DataFrame:
-    x = design(frame)
+    x = design(frame, model.knots)
     expected = x @ model.beta
     leverage = np.square(x @ model.leverage_basis).sum(axis=1)
     half_width = Z_95 * model.sigma * np.sqrt(1.0 + leverage)

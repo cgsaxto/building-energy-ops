@@ -189,8 +189,10 @@
           "reason": {
             "enum": [
               "INCOMPLETE_DATA",
-              "NO_MODEL"
-            ]
+              "NO_MODEL",
+              "NO_NON_WORKING_TRAINING_DAYS"
+            ],
+            "description": "NO_NON_WORKING_TRAINING_DAYS: fewer than 2 complete, non-excluded non-working days in the training window (docs/analytics.md \u00a73)"
           }
         }
       }

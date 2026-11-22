@@ -11,6 +11,9 @@ import datetime as dt
 from analytics import contracts, extract, towt
 
 CANDIDATE_TYPE = "NON_WORKING_DAY_HIGH_USAGE"
+# Below this many complete non-working training days, the 24 non-working hour indicators have (almost) nothing
+# to learn from, e.g. when every weekend of the window was an earlier candidate's (docs/analytics.md §3).
+MIN_NON_WORKING_TRAINING_DAYS = 2
 
 
 def run(manifest: dict, data: bytes, model_version: str) -> dict:
@@ -69,7 +72,11 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
     }
     result["low_confidence"] = not model.passes_ashrae_g14
 
+    non_working_days = _complete_non_working_days(frame[in_training], training, p)
+    learnt_non_working = non_working_days >= MIN_NON_WORKING_TRAINING_DAYS
     predictable = evaluation[evaluation["air_temp_c"].notna()]
+    if not learnt_non_working:  # no basis for non-working hours: don't publish them as expected consumption
+        predictable = predictable[predictable["day_type"].ne("NON_WORKING")]
     prediction = towt.predict(model, predictable)
     evaluation = evaluation.join(prediction)
     result["expected"] = [
@@ -84,6 +91,10 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
 
     days = []
     for date, hours in evaluation[evaluation["day_type"].eq("NON_WORKING")].groupby("local_date", sort=True):
+        if not learnt_non_working:
+            skipped = {"date": date.isoformat(), "reason": "NO_NON_WORKING_TRAINING_DAYS"}
+            result["skipped_days"].append(skipped)
+            continue
         share = float(hours["complete"].mean())
         if share < p["min_complete_share"]:
             result["skipped_days"].append({"date": date.isoformat(), "reason": "INCOMPLETE_DATA"})
@@ -114,6 +125,15 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
     ]
     contracts.validate(result, "result.schema.json")
     return result
+
+
+def _complete_non_working_days(window, training, p: dict) -> int:
+    """Non-working days of the training window whose usable (complete, not excluded) hours are at least
+    ``min_complete_share`` of the day's hours."""
+    hours = window[window["day_type"].eq("NON_WORKING")].groupby("local_date").size()
+    usable = training[training["day_type"].eq("NON_WORKING")].groupby("local_date").size()
+    share = usable.reindex(hours.index, fill_value=0) / hours
+    return int((share >= p["min_complete_share"]).sum())
 
 
 def _dates(date_range: dict) -> tuple[dt.date, dt.date]:

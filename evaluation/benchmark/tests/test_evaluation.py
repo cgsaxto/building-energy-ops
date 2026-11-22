@@ -101,3 +101,11 @@ def test_test_split_is_october_to_december():
 
 def test_the_benchmark_folder_has_one_extract_per_building(bench):
     assert [p.name for p in sorted(Path(bench.folder, "extracts").iterdir())] == ["BEN-01.csv.gz"]
+
+
+def test_the_training_window_reaches_back_past_excluded_weekends_like_core_api(bench):
+    b = bench.building("BEN-01")
+    start = dt.date(2025, 6, 7)
+    assert detect.training_window(b, start, set()) == (dt.date(2025, 4, 12), dt.date(2025, 6, 6))
+    every_weekend = {d for d in b.dates if dt.date(2025, 4, 12) <= d < start and b.non_working(d)}
+    assert detect.training_window(b, start, every_weekend) == (dt.date(2025, 3, 29), dt.date(2025, 6, 6))

@@ -2,8 +2,9 @@
 
 For every non-working day, as its file arrives, core-api creates one detection job: the evaluation window is
 the run of non-working days up to that day (Sunday re-evaluates Saturday), the training window the 8 weeks
-before it (DetectionWindows). Days of every earlier candidate are excluded from training (ANA-05): nobody
-dismisses false positives here, which is the conservative case. Each job goes through ``detection.run``, the
+before it, reaching back up to 16 weeks until it holds 4 usable non-working days (DetectionWindows). Days of
+every earlier candidate are excluded from training (ANA-05): nobody dismisses false positives here, which is the
+conservative case. Each job goes through ``detection.run``, the
 worker's own code, with a manifest and extract shaped like core-api's.
 
 Candidates of consecutive jobs on the same run (Saturday-Sunday, then Saturday-Monday on a bank holiday) are one
@@ -20,6 +21,8 @@ from analytics import detection
 from evaluation.data import BuildingData, manifest
 
 TRAINING_WEEKS = 8
+MAX_TRAINING_WEEKS = 16  # AnalysisProperties.maxTrainingWeeks
+MIN_NON_WORKING_TRAINING_DAYS = 4  # AnalysisProperties.minNonWorkingTrainingDays
 MAX_EXTENSION_DAYS = 6  # DetectionWindows.MAX_EXTENSION_DAYS
 DEFAULTS = {  # AnalysisProperties
     "rel_threshold": 0.5,
@@ -66,6 +69,17 @@ def run_start(b: BuildingData, day: dt.date) -> dt.date:
     return start
 
 
+def training_window(b: BuildingData, start: dt.date, excluded: set[dt.date]) -> tuple[dt.date, dt.date]:
+    """DetectionWindows.training: extended a week at a time until it holds enough usable non-working days."""
+    to = start - dt.timedelta(days=1)
+    for weeks in range(TRAINING_WEEKS, MAX_TRAINING_WEEKS + 1):
+        first = start - dt.timedelta(weeks=weeks)
+        days = (first + dt.timedelta(days=i) for i in range((to - first).days + 1))
+        if sum(b.non_working(d) and d not in excluded for d in days) >= MIN_NON_WORKING_TRAINING_DAYS:
+            break
+    return first, to
+
+
 def walk(
     b: BuildingData, parameters: dict | None = None, first: dt.date = FIRST_JOB, last: dt.date | None = None
 ) -> BuildingRun:
@@ -78,7 +92,7 @@ def walk(
     while day <= last:
         if b.non_working(day):
             start = run_start(b, day)
-            training = (start - dt.timedelta(weeks=TRAINING_WEEKS), start - dt.timedelta(days=1))
+            training = training_window(b, start, excluded)
             data = b.extract(training[0], day, excluded)
             result = detection.run(manifest(b.code, training, (start, day), data, p), data, "evaluation")
             jobs += 1

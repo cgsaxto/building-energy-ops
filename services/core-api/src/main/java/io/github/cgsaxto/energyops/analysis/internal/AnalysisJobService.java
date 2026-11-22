@@ -1,5 +1,7 @@
 package io.github.cgsaxto.energyops.analysis.internal;
 
+import java.time.LocalDate;
+import java.util.Set;
 import java.util.UUID;
 
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -11,6 +13,8 @@ import io.github.cgsaxto.energyops.analysis.VerificationJobs;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
 import io.github.cgsaxto.energyops.analysis.internal.DetectionWindows.Window;
 import io.github.cgsaxto.energyops.buildings.BuildingDirectory.BuildingInfo;
+import io.github.cgsaxto.energyops.buildings.WorkingCalendar;
+import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -49,9 +53,16 @@ class AnalysisJobService implements VerificationJobs {
 
 	private final ContractValidator contracts;
 
+	private final WorkingCalendar calendar;
+
+	private final TrainingExclusions exclusions;
+
 	AnalysisJobService(ExtractBuilder extracts, S3Client s3, @Value("${energyops.storage.bucket}") String bucket,
 			JdbcClient jdbc, JsonMapper json, ApplicationEventPublisher events, AnalysisProperties properties,
-			VerificationProperties verification, BuildingDirectory buildings, ContractValidator contracts) {
+			VerificationProperties verification, BuildingDirectory buildings, ContractValidator contracts,
+			WorkingCalendar calendar, TrainingExclusions exclusions) {
+		this.calendar = calendar;
+		this.exclusions = exclusions;
 		this.verification = verification;
 		this.buildings = buildings;
 		this.contracts = contracts;
@@ -70,13 +81,22 @@ class AnalysisJobService implements VerificationJobs {
 	}
 
 	Prepared prepare(UUID jobId, BuildingInfo building, Window evaluation) {
-		Window training = evaluation.trainingWindow(properties.trainingWeeks());
+		Window training = trainingWindow(building, evaluation);
 		ExtractBuilder.Extract extract = extracts.build(building, training.from(), evaluation.to());
 		String prefix = "jobs/" + jobId + "/";
 		byte[] manifest = Manifest.detection(json, jobId, building.code(), training, evaluation, properties,
 				prefix + "extract.csv.gz", extract);
 		return new Prepared(jobId, training, evaluation, extract, manifest, prefix + "extract.csv.gz",
 				prefix + "manifest.json");
+	}
+
+	/** {@link DetectionWindows#training}: the same calendar and exclusions the extract will use. */
+	private Window trainingWindow(BuildingInfo building, Window evaluation) {
+		OrganisationCalendar organisation = calendar.current();
+		Window longest = evaluation.trainingWindow(Math.max(properties.trainingWeeks(), properties.maxTrainingWeeks()));
+		Set<LocalDate> excluded = exclusions.excludedDays(building.id(), longest.from(), longest.to());
+		return DetectionWindows.training(evaluation, properties.trainingWeeks(), properties.maxTrainingWeeks(),
+				properties.minNonWorkingTrainingDays(), day -> !organisation.isWorkingDay(day) && !excluded.contains(day));
 	}
 
 	@Transactional

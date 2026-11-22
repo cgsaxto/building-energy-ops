@@ -187,6 +187,26 @@ def test_too_little_training_data_gives_no_model_and_no_candidates():
     assert {d["reason"] for d in result["skipped_days"]} == {"NO_MODEL"}
 
 
+def _weekend_days(first: str, last: str) -> list[str]:
+    start, end = dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+    days = (start + dt.timedelta(days=i) for i in range((end - start).days + 1))
+    return [d.isoformat() for d in days if d.weekday() >= 5]
+
+
+def test_without_two_complete_non_working_training_days_the_days_are_skipped_not_guessed():
+    # Found on the Phase 6 benchmark: after a fault over many weekends, every non-working day of the 8-week
+    # window was an earlier candidate's, the model predicted below zero, and each weekend was a false alarm.
+    weekends = _weekend_days("2026-08-08", "2026-10-02")  # Cork's training window for 3-4 October
+    one_left = run("brightwater-oct-2026", "CRK-01", "2026-10-03", "2026-10-04", excluded=tuple(weekends[1:]))
+
+    assert one_left["candidates"] == [] and one_left["evaluated_days"] == []
+    assert {d["reason"] for d in one_left["skipped_days"]} == {"NO_NON_WORKING_TRAINING_DAYS"}
+    assert one_left["expected"] == []  # no basis for non-working hours: none are published
+
+    two_left = run("brightwater-oct-2026", "CRK-01", "2026-10-03", "2026-10-04", excluded=tuple(weekends[2:]))
+    assert [(c["first_day"], c["last_day"]) for c in two_left["candidates"]] == [("2026-10-03", "2026-10-04")]
+
+
 def test_extract_hash_must_match_the_manifest():
     data = _extract("brightwater-oct-2026", "CRK-01")
     manifest = {

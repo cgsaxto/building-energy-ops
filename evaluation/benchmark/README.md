@@ -80,3 +80,31 @@ failure, not noise**, in one of two ways:
    reason.
 
 Both are fixed in segment 6b, then tuned on this split only.
+
+## 6b-1: model fixes, same thresholds (2026-11-22)
+
+What the fixes alone change, before any tuning:
+
+1. **Sparse temperature segments merged** (CalTRACK's hourly rule, [analytics §2](../../docs/analytics.md#towt)).
+2. **Fewer than 2 complete non-working training days:** those days are skipped, not judged.
+3. **The training window reaches back** up to 16 weeks for 4 usable non-working days (core-api,
+   `DetectionWindows.training`). Fix 2 alone wasn't enough: skipped days aren't candidates, so they aren't
+   excluded, and BEN-39's still-faulty July weekends then trained the next windows as "normal". Its next HVAC
+   fault in August was flagged on one day of two and missed. With the window reaching back, those weekends
+   are judged and excluded as before.
+
+| Development split | 6a | Fixes 1+2 | Fixes 1+2+3 |
+|---|---|---|---|
+| CV(RMSE), median / P90 | 10.5 % / 15.5 % | 9.0 % / 12.4 % | 9.0 % / 12.4 % |
+| False alerts (per building-year) | 22 (0.59) | 1 (0.03) | 1 (0.03) |
+| False cases | 8 | 1 | 1 |
+| Case precision | 0.93 | 0.99 | 0.99 |
+| Recall: HVAC / lighting | 1.00 / 0.53 | 0.99 / 0.53 | 1.00 / 0.53 |
+| Event recall / F1 | 0.81 / 0.87 | 0.80 / 0.89 | 0.81 / 0.89 |
+
+**21 of 22 false alerts were the model, not the thresholds.** The one left (BEN-05, 17–18 May) is a third
+mechanism: "unoccupied" mixes working days' HVAC shoulder hours (pre-heat before opening, run-on after closing),
+whose load depends on temperature, with non-working days, whose load hardly does; the shared slope above 15 °C,
+learnt from the shoulder hours, pulled a 23 °C Saturday's prediction below zero. An experiment giving
+non-working days' unoccupied hours their own temperature terms removed it (0 false alerts) but missed one more
+lighting fault (recall 0.80, F1 0.89): a trade, not a clear gain, so it isn't adopted.

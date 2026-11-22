@@ -28,6 +28,26 @@ final class DetectionWindows {
 	private DetectionWindows() {
 	}
 
+	/**
+	 * The training window before {@code evaluation} (docs/analytics.md §3): {@code weeks} long, extended a week at a
+	 * time, to at most {@code maxWeeks}, until it holds {@code minUsableDays} usable non-working days (non-working and
+	 * not excluded). After a fault over many weekends, every non-working day of the plain window is an excluded
+	 * candidate day: the detector couldn't judge the next weekend, and that weekend, flagged by nothing, would then
+	 * train later models as normal (found on the Phase 6 benchmark).
+	 */
+	static Window training(Window evaluation, int weeks, int maxWeeks, int minUsableDays,
+			Predicate<LocalDate> usableNonWorking) {
+		Window window = evaluation.trainingWindow(weeks);
+		for (int w = weeks; w < maxWeeks && usable(window, usableNonWorking) < minUsableDays; w++) {
+			window = evaluation.trainingWindow(w + 1);
+		}
+		return window;
+	}
+
+	private static long usable(Window window, Predicate<LocalDate> usableNonWorking) {
+		return window.from().datesUntil(window.to().plusDays(1)).filter(usableNonWorking).count();
+	}
+
 	static List<Window> plan(Collection<LocalDate> affectedDays, Predicate<LocalDate> nonWorking) {
 		TreeSet<LocalDate> days = new TreeSet<>();
 		for (LocalDate day : affectedDays) {
