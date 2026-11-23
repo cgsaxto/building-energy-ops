@@ -81,8 +81,13 @@ def training_window(b: BuildingData, start: dt.date, excluded: set[dt.date]) -> 
 
 
 def walk(
-    b: BuildingData, parameters: dict | None = None, first: dt.date = FIRST_JOB, last: dt.date | None = None
+    b: BuildingData,
+    parameters: dict | None = None,
+    first: dt.date = FIRST_JOB,
+    last: dt.date | None = None,
+    separate_non_working: bool = False,
 ) -> BuildingRun:
+    """``separate_non_working``: the TOWT variant (towt.temperature_groups)."""
     p = {**DEFAULTS, **(parameters or {})}
     last = last or max(b.dates)
     excluded: set[dt.date] = set()
@@ -94,7 +99,8 @@ def walk(
             start = run_start(b, day)
             training = training_window(b, start, excluded)
             data = b.extract(training[0], day, excluded)
-            result = detection.run(manifest(b.code, training, (start, day), data, p), data, "evaluation")
+            job = manifest(b.code, training, (start, day), data, p)
+            result = detection.run(job, data, "evaluation", separate_non_working=separate_non_working)
             jobs += 1
             low += bool(result["low_confidence"])
             for c in result["candidates"]:

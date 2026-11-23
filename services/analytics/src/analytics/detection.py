@@ -16,7 +16,8 @@ CANDIDATE_TYPE = "NON_WORKING_DAY_HIGH_USAGE"
 MIN_NON_WORKING_TRAINING_DAYS = 2
 
 
-def run(manifest: dict, data: bytes, model_version: str) -> dict:
+def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working: bool = False) -> dict:
+    """``separate_non_working``: the TOWT variant under evaluation in Phase 6b-2 (towt.temperature_groups)."""
     contracts.validate(manifest, "manifest.schema.json")
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
@@ -60,7 +61,7 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
         contracts.validate(result, "result.schema.json")
         return result
 
-    model = towt.fit(training)
+    model = towt.fit(training, separate_non_working)
     result["model"] = {
         "type": "TOWT",
         "status": "FITTED",

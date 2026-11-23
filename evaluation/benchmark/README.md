@@ -108,3 +108,30 @@ whose load depends on temperature, with non-working days, whose load hardly does
 learnt from the shoulder hours, pulled a 23 °C Saturday's prediction below zero. An experiment giving
 non-working days' unoccupied hours their own temperature terms removed it (0 false alerts) but missed one more
 lighting fault (recall 0.80, F1 0.89): a trade, not a clear gain, so it isn't adopted.
+
+## 6b-2: tuning on the development split (2026-11-23)
+
+`make tune`, i.e. `evaluation tune`: both TOWT variants over the whole threshold grid, each combination re-run
+chronologically from scratch (exclusions depend on what earlier thresholds flagged). Selection rule
+([`tune.py`](src/evaluation/tune.py)): within 0.25 false cases per building-year, highest event recall; then
+fewer false cases; then the simpler shared model; then the more conservative thresholds.
+
+The first grid (rel 0.2–0.5, min hours 2–6) put its best combination on its lower edge, and recall barely moved
+with `rel_threshold`. The missed lighting faults exceeded their day's expectation by 25–68 % with **no hour above
+the 95 % band**: the band's single σ is dominated by occupied working hours, so it is wide on a quiet weekend
+night, and `min_hours_above` was the real limit. The grid was extended to rel 0.1–0.5 and min hours 0–6
+(180 combinations).
+
+| Best within the budget | Shared temperature terms | Separate non-working terms |
+|---|---|---|
+| Thresholds (rel / abs kWh / min hours) | 0.2 / 15 / 1 (0.1–0.2 tie) | **0.1 / 15 / 0** |
+| Event recall (lighting) | 0.853 (0.638) | **0.983 (0.957)** |
+| False cases (per building-year) | 3 (0.08) | **1 (0.03)** |
+| Same thresholds as the right-hand column | recall 0.974, **75 false cases (2.0)** | |
+| CV(RMSE) median / P90 | 9.0 % / 12.4 % | 8.9 % / 12.3 % |
+
+With shared terms, low thresholds flood: on non-working days the slope learnt from weekday shoulder hours moves
+the prediction with the weather. Separate terms hold one false case down to rel 0.1 with the hour criterion off.
+Of the two events still missed, BEN-20-F3 adds about 5 kWh a day to a 24 kWh weekend (under `abs_threshold`) and
+BEN-23-F3 is a 13 % fault over 4 days. The false case (BEN-44, late May) is a prediction falling to zero on warm
+weekends: extrapolation is still the residual failure.

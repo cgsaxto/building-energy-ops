@@ -89,3 +89,20 @@ def test_two_warm_hours_dont_get_a_slope_of_their_own():
     assert model.knots[1] == (5.0, 10.0)
     assert (expected > 0).all()
     assert (abs(expected - 2.0) < 1.5).all()  # the true unoccupied load above 15 °C is 2 kWh
+
+
+def test_the_variant_gives_non_working_days_their_own_temperature_terms():
+    # Working days' unoccupied hours (HVAC shoulder hours) follow the temperature; non-working days' don't.
+    training = hours(8, lambda i: 0.5 + 20.0 * (np.sin(i / 7.3) + 1.0) / 2.0)
+    shoulder = training["day_type"].eq("WORKING") & ~training["occupied"]
+    training.loc[shoulder, "kwh"] += 0.5 * np.maximum(training.loc[shoulder, "air_temp_c"] - 10.0, 0.0)
+    weekend = hours(1, lambda i: np.full(len(i), 20.0))
+    weekend = weekend[weekend["day_type"].eq("NON_WORKING")]
+
+    shared = towt.predict(towt.fit(training), weekend)["expected"]
+    separate_model = towt.fit(training, separate_non_working=True)
+    separate = towt.predict(separate_model, weekend)["expected"]
+
+    assert len(separate_model.knots) == 3
+    assert abs(separate.mean() - 2.0) < abs(shared.mean() - 2.0)  # the true weekend load is 2 kWh
+    assert abs(separate.mean() - 2.0) < 0.3

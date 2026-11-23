@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -85,3 +85,6 @@ benchmark-data: ## Generate the Phase 6 benchmark (50 buildings, 2025, labelled 
 # docs/analytics.md §5: tune on SPLIT=dev only; SPLIT=test is scored once, at the end of Phase 6.
 evaluate: benchmark-data ## Walk-forward detection and baseline error on a split (SPLIT=dev by default)
 	cd $(EVALUATION) && uv run evaluation run --data $(BENCHMARK) --split $(or $(SPLIT),dev) --out $(CURDIR)/evaluation/artifacts
+
+tune: benchmark-data ## Phase 6b-2: both TOWT variants over the threshold grid, development split only (~50 min)
+	cd $(EVALUATION) && uv run evaluation tune --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts

@@ -1,6 +1,7 @@
 """Phase 6 benchmark evaluation (docs/analytics.md §5, ADR-0012).
 
     evaluation run --data .benchmark --split dev --out evaluation/artifacts
+    evaluation tune --data .benchmark --out evaluation/artifacts      (development split only)
 
 The development split (January-September) is for looking and tuning. The test split (October-December) is
 scored once, at the end of Phase 6, with the parameters and model chosen on the development split.
@@ -14,27 +15,48 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from evaluation import baseline, detect, score
+from analytics import towt
+
+from evaluation import baseline, detect, score, tune
 from evaluation.data import SPLITS, Benchmark
 
 
-def _building(folder: Path, code: str, split: str, parameters: dict) -> tuple[detect.BuildingRun, dict]:
+def _building(folder: Path, code: str, split: str, parameters: dict, separate: bool) -> tuple[detect.BuildingRun, dict]:
     bench = Benchmark.load(folder)
     b = bench.building(code)
-    return detect.walk(b, parameters), baseline.building_error(bench, b, split)
+
+    def fit(training):
+        return towt.fit(training, separate_non_working=separate)
+
+    run = detect.walk(b, parameters, separate_non_working=separate)
+    return run, baseline.building_error(bench, b, split, fit=fit)
 
 
-def evaluate(folder: Path, split: str, parameters: dict | None = None, workers: int | None = None) -> dict:
+def evaluate(
+    folder: Path,
+    split: str,
+    parameters: dict | None = None,
+    workers: int | None = None,
+    separate_non_working: bool = False,
+) -> dict:
     bench = Benchmark.load(folder)
     codes = bench.codes
     with ProcessPoolExecutor(max_workers=workers) as pool:
         results = list(
-            pool.map(_building, [folder] * len(codes), codes, [split] * len(codes), [parameters or {}] * len(codes))
+            pool.map(
+                _building,
+                [folder] * len(codes),
+                codes,
+                [split] * len(codes),
+                [parameters or {}] * len(codes),
+                [separate_non_working] * len(codes),
+            )
         )
     runs, errors = [r for r, _ in results], [e for _, e in results]
     alerts = [a for r in runs for a in r.alerts]
     return {
         "split": split,
+        "model": "separate_non_working" if separate_non_working else "shared",
         "parameters": {**detect.DEFAULTS, **(parameters or {})},
         "baseline": {"summary": baseline.summary(errors), "buildings": errors},
         "detection": score.score(bench, alerts, split),
@@ -88,8 +110,23 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--split", choices=sorted(SPLITS), required=True)
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--workers", type=int)
+    tuning = sub.add_parser("tune", help="both TOWT variants over the threshold grid, on the development split")
+    tuning.add_argument("--data", type=Path, required=True)
+    tuning.add_argument("--out", type=Path, required=True)
+    tuning.add_argument("--workers", type=int)
+    tuning.add_argument("--reuse", type=Path, help="an earlier tuning.json on the same benchmark and code")
     args = parser.parse_args(argv)
 
+    if args.command == "tune":
+        reuse = json.loads(args.reuse.read_text(encoding="utf-8")) if args.reuse else None
+        t = tune.grid(args.data, "dev", workers=args.workers, reuse=reuse)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "tuning.json").write_text(json.dumps(t, indent=2) + "\n", encoding="utf-8")
+        text = tune.markdown(t)
+        (args.out / "tuning.md").write_text(text, encoding="utf-8")
+        print(text)
+        print(f"selected: {json.dumps(t['selected'])}")
+        return 0
     result = evaluate(args.data, args.split, workers=args.workers)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / f"{args.split}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

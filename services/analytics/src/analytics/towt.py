@@ -11,6 +11,9 @@ Design matrix, one row per building-hour:
   hourly rule), so no slope is fitted to a handful of hours and then multiplied by a temperature outside them;
   beyond the outermost supported knot, the outer segment's slope continues. Merged segments' columns stay in
   the design as zeros, so the column layout doesn't change.
+* With ``separate_non_working``, the unoccupied hours of non-working days get 6 terms of their own (Phase 6b-2
+  candidate): "unoccupied" otherwise mixes working days' HVAC shoulder hours, whose load follows the
+  temperature, with non-working days, whose load hardly does.
 
 Fitted by ordinary least squares; prediction intervals use the usual OLS formula, with 1.96 standing in
 for the t quantile (training sets have hundreds of degrees of freedom).
@@ -76,10 +79,20 @@ def supported_knots(t: np.ndarray, knots: tuple = KNOTS, min_hours: int = MIN_SE
     return tuple(kept)
 
 
-def design(frame: pd.DataFrame, knots: tuple[tuple, tuple] = (KNOTS, KNOTS)) -> np.ndarray:
-    """``knots``: for occupied and for unoccupied hours."""
+def temperature_groups(frame: pd.DataFrame, separate_non_working: bool) -> list[np.ndarray]:
+    """Row masks, one per set of temperature terms: occupied and unoccupied hours, or occupied, unoccupied on
+    working days and unoccupied on non-working days."""
+    occupied = frame["occupied"].to_numpy(dtype=bool)
+    if not separate_non_working:
+        return [occupied, ~occupied]
+    non_working = ~frame["day_type"].eq("WORKING").to_numpy()
+    return [occupied, ~occupied & ~non_working, ~occupied & non_working]
+
+
+def design(frame: pd.DataFrame, knots: tuple = (KNOTS, KNOTS)) -> np.ndarray:
+    """``knots``: one tuple per temperature group; three groups mean ``separate_non_working``."""
     n = len(frame)
-    x = np.zeros((n, COLUMNS))
+    x = np.zeros((n, WEEKDAY_BINS + NON_WORKING_BINS + len(knots) * TEMP_TERMS))
     how = frame["local_hour_of_week"].to_numpy()
     hour, weekday = how % 24, how // 24
     working = frame["day_type"].eq("WORKING").to_numpy() & (weekday < 5)
@@ -90,11 +103,11 @@ def design(frame: pd.DataFrame, knots: tuple[tuple, tuple] = (KNOTS, KNOTS)) -> 
     for day in range(5):
         x[rows[planned], day * 24 + hour[planned]] = 0.2
     x[rows[other], WEEKDAY_BINS + hour[other]] = 1.0
-    occupied = frame["occupied"].to_numpy(dtype=bool)
     temperature = frame["air_temp_c"].to_numpy()
-    start = WEEKDAY_BINS + NON_WORKING_BINS
-    x[:, start : start + TEMP_TERMS] = temperature_basis(temperature, knots[0]) * occupied[:, None]
-    x[:, start + TEMP_TERMS :] = temperature_basis(temperature, knots[1]) * (~occupied)[:, None]
+    groups = temperature_groups(frame, separate_non_working=len(knots) == 3)
+    for g, (mask, group_knots) in enumerate(zip(groups, knots, strict=True)):
+        start = WEEKDAY_BINS + NON_WORKING_BINS + g * TEMP_TERMS
+        x[:, start : start + TEMP_TERMS] = temperature_basis(temperature, group_knots) * mask[:, None]
     return x
 
 
@@ -107,17 +120,16 @@ class Model:
     parameters: int
     cv_rmse: float
     nmbe: float
-    knots: tuple[tuple, tuple] = (KNOTS, KNOTS)  # supported knots for occupied and unoccupied hours
+    knots: tuple = (KNOTS, KNOTS)  # supported knots per temperature group (temperature_groups)
 
     @property
     def passes_ashrae_g14(self) -> bool:
         return bool(self.cv_rmse <= MAX_CV_RMSE and abs(self.nmbe) <= MAX_ABS_NMBE)  # plain bool for JSON
 
 
-def fit(training: pd.DataFrame) -> Model:
-    occupied = training["occupied"].to_numpy(dtype=bool)
+def fit(training: pd.DataFrame, separate_non_working: bool = False) -> Model:
     temperature = training["air_temp_c"].to_numpy(dtype=float)
-    knots = (supported_knots(temperature[occupied]), supported_knots(temperature[~occupied]))
+    knots = tuple(supported_knots(temperature[m]) for m in temperature_groups(training, separate_non_working))
     x = design(training, knots)
     y = training["kwh"].to_numpy(dtype=float)
     u, s, vt = np.linalg.svd(x, full_matrices=False)
