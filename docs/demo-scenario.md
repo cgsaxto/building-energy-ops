@@ -65,6 +65,11 @@ Re-run of the not-fixed variant after savings became `NOT_ESTIMABLE` (2026-11-22
 `NOT_ESTIMABLE` (`FAULT_NOT_RECOVERED`), no kWh, € or CO₂ figures in the API; `EN-2026-0001` back in
 `INVESTIGATING`, reopened once; Aoife and Ciarán emailed "Fault still present: no saving confirmed yet."
 
+After the 6b detection defaults (separate non-working temperature terms, `rel_threshold` 0.1, `min_hours_above` 0),
+2026-11-23, all three green on fresh stacks and **no extra cases**: Cork 2 cases as before (`RECOVERED` +
+`INDICATIVE` 711 kWh, truth 681); not fixed 2 cases (`NOT_RECOVERED`, `NOT_ESTIMABLE`); Galway 1 case
+(`ESTIMATED`, 90 % CI 462–495 kWh around a true 469).
+
 **What the story runner doesn't check.** People in the story act as soon as the platform lets them, so the run
 doesn't depend on the day it's started. In scenario 4, Niamh's leave is the story's background only: the runner
 acknowledges her case at once, and no SLA is breached. SLA timing and its emails are integration tests, run
