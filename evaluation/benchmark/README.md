@@ -135,3 +135,9 @@ the prediction with the weather. Separate terms hold one false case down to rel 
 Of the two events still missed, BEN-20-F3 adds about 5 kWh a day to a 24 kWh weekend (under `abs_threshold`) and
 BEN-23-F3 is a 13 % fault over 4 days. The false case (BEN-44, late May) is a prediction falling to zero on warm
 weekends: extrapolation is still the residual failure.
+
+**Adopted as the detection defaults** (2026-11-23), the model and the thresholds together: `separate_non_working`
+in `detection.run`, and `rel_threshold` 0.1, `abs_threshold_kwh` 15, `min_hours_above` 0 in core-api's
+`AnalysisProperties`. 0.1 is the floor of the tuning, not extended further: of the two events still missed, one
+adds about 5 kWh a day and stays under `abs_threshold` at any `rel_threshold`, and the simulator's 2–6 % noise
+flatters thresholds this low. The test split is scored once, in 6f.

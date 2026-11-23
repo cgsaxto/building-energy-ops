@@ -48,7 +48,7 @@ Both models use features built by one module (`analytics.features`), so they can
 | Feature | TOWT (MVP) | LightGBM challenger (Phase 6) |
 |---|---|---|
 | Hour-of-week (168 bins; non-working days mapped to the Sunday profile; planned-activity hours mapped to the Mon–Fri mean for that hour) | ✅ indicators | ✅ categorical |
-| `occupied` flag | ✅ splits the temperature terms | ✅ |
+| `occupied` flag and day type | ✅ split the temperature terms: occupied, unoccupied on working days, unoccupied on non-working days (detection; verification uses occupied/unoccupied until 6c) | ✅ |
 | Hourly air temperature | ✅ piecewise-linear, knots at 5/10/15/20/25 °C | ✅ |
 | 24-hour rolling mean temperature | — | ✅ |
 | Daylight flag (sun above horizon, computed from building lat/lon and time) | — | ✅ |
@@ -61,6 +61,12 @@ Both models use features built by one module (`analytics.features`), so they can
   For detection the window reaches back a week at a time, to at most 16 weeks, until it holds 4 non-working
   days that aren't excluded (`max_training_weeks`, `min_non_working_training_days` in core-api): after a fault
   over many weekends, every weekend of the plain window is an excluded candidate day.
+- **Non-working days have their own unoccupied temperature terms** (detection, chosen in Phase 6b-2):
+  "unoccupied" otherwise mixes working days' HVAC shoulder hours (pre-heat before opening, run-on after
+  closing), whose load follows the temperature, with non-working days, whose load hardly does. With shared
+  terms, the shoulder hours' slope moved weekend predictions with the weather: at the tuned thresholds, 75 false
+  cases on the development split instead of 1. Verification keeps the shared terms until Phase 6c evaluates the
+  variant there.
 - **Sparse temperature segments are merged** (CalTRACK's hourly rule): per occupancy group, a segment with
   fewer than 20 training hours is merged into its sparser neighbour, so no slope is fitted to a handful of hours.
   Found on the Phase 6 benchmark: 2 unoccupied hours above 15 °C gave −24.8 kWh/°C and a prediction of −60 kWh
@@ -92,10 +98,18 @@ event is still caught.
 
 | Parameter | Default | Tuned in |
 |---|---|---|
-| `rel_threshold` | 0.5 | Phase 6 (tuning split only) |
-| `abs_threshold` | 15 kWh | Phase 6 |
-| `min_hours` | 4 | Phase 6 |
+| `rel_threshold` | 0.1 (was 0.5) | Phase 6b-2, development split; 0.1 is the floor of the tuning |
+| `abs_threshold` | 15 kWh | Phase 6b-2 (unchanged) |
+| `min_hours` | 0 (was 4): the hours check is off | Phase 6b-2 |
 | `min_consecutive` | 2 | — |
+
+The thresholds and the separate non-working temperature terms were chosen **together**, by the rule in
+[evaluation/benchmark](../evaluation/benchmark/README.md#6b-2-tuning-on-the-development-split-2026-11-23):
+highest event recall within 0.25 false cases per building-year. On the development split: recall 0.983
+(lighting 0.957, HVAC 1.0), 1 false case in 37.4 building-years. `min_hours` is off because the 95 % band uses one
+σ for all hours, dominated by occupied working hours: on a quiet weekend night it is wider than a lighting fault's
+hourly excess. The rule stays in the code for buildings or models where it helps. The simulator's noise is
+cleaner than real meters, so 0.1 is a floor, not a target; the test split (6f) and real data may move it up.
 
 Each candidate carries its first and last day, actual/expected/excess kWh, a score (excess ÷ expected) and
 per-day figures. The result also lists **every evaluated non-working day** with its figures, so the absence

@@ -20,9 +20,9 @@ from simulator.weather import Weather
 from analytics import contracts, detection, extract, worker
 
 PARAMETERS = {
-    "rel_threshold": 0.5,
+    "rel_threshold": 0.1,
     "abs_threshold_kwh": 15.0,
-    "min_hours_above": 4,
+    "min_hours_above": 0,
     "min_consecutive_days": 2,
     "min_complete_share": 0.9,
     "min_training_weeks": 4,

@@ -11,8 +11,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Detection parameters sent to the analytics service in every manifest (docs/analytics.md §3). Defaults are the
- * documented values; Phase 6 tunes them on the development split only.
+ * Detection parameters sent to the analytics service in every manifest (docs/analytics.md §3). The thresholds were
+ * tuned on the Phase 6 benchmark's development split only (6b-2), together with analytics' TOWT variant that gives
+ * non-working days their own temperature terms: the two belong together. With the shared terms, the same thresholds
+ * raised 75 false cases instead of 1. {@code relThreshold} 0.1 is the floor of that tuning; {@code minHoursAbove}
+ * 0 switches the hours-above-the-band check off, because one band σ for all hours is too wide on quiet weekends.
  *
  * @param trainingWeeks length of the rolling training window before the evaluated days
  * @param maxTrainingWeeks how far the window may be extended back to find enough usable non-working days
@@ -21,9 +24,9 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("energyops.analysis.detection")
 record AnalysisProperties(
-		@DefaultValue("0.5") @DecimalMin(value = "0", inclusive = false) BigDecimal relThreshold,
+		@DefaultValue("0.1") @DecimalMin(value = "0", inclusive = false) BigDecimal relThreshold,
 		@DefaultValue("15") @DecimalMin("0") BigDecimal absThresholdKwh,
-		@DefaultValue("4") @Min(0) int minHoursAbove,
+		@DefaultValue("0") @Min(0) int minHoursAbove,
 		@DefaultValue("2") @Min(1) int minConsecutiveDays,
 		@DefaultValue("0.9") @DecimalMin("0") @DecimalMax("1") BigDecimal minCompleteShare,
 		@DefaultValue("4") @Min(1) int minTrainingWeeks,

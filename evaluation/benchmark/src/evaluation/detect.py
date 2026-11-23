@@ -25,9 +25,9 @@ MAX_TRAINING_WEEKS = 16  # AnalysisProperties.maxTrainingWeeks
 MIN_NON_WORKING_TRAINING_DAYS = 4  # AnalysisProperties.minNonWorkingTrainingDays
 MAX_EXTENSION_DAYS = 6  # DetectionWindows.MAX_EXTENSION_DAYS
 DEFAULTS = {  # AnalysisProperties
-    "rel_threshold": 0.5,
+    "rel_threshold": 0.1,
     "abs_threshold_kwh": 15.0,
-    "min_hours_above": 4,
+    "min_hours_above": 0,
     "min_consecutive_days": 2,
     "min_complete_share": 0.9,
     "min_training_weeks": 4,
@@ -85,7 +85,7 @@ def walk(
     parameters: dict | None = None,
     first: dt.date = FIRST_JOB,
     last: dt.date | None = None,
-    separate_non_working: bool = False,
+    separate_non_working: bool = True,
 ) -> BuildingRun:
     """``separate_non_working``: the TOWT variant (towt.temperature_groups)."""
     p = {**DEFAULTS, **(parameters or {})}

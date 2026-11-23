@@ -37,7 +37,7 @@ def evaluate(
     split: str,
     parameters: dict | None = None,
     workers: int | None = None,
-    separate_non_working: bool = False,
+    separate_non_working: bool = True,
 ) -> dict:
     bench = Benchmark.load(folder)
     codes = bench.codes
