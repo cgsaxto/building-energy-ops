@@ -228,3 +228,33 @@ and lights left on; 4+ fault days over 2+ weeks; a 14-day reporting period, exte
 cases, about 90 % of true savings fall inside: a frequency, not a probability for one case. It isn't guaranteed
 within a subgroup (the held-out figures above are estimates from 23–37 cases), and it isn't known for real
 buildings. `INDICATIVE` savings have no interval.
+
+## 6d: the LightGBM challenger, development split (2026-11-24)
+
+`make challenger` ([`challenger.py`](src/evaluation/challenger.py)). Same feature table for both models
+([`analytics.features`](../../services/analytics/src/analytics/features.py), ADR-0012); the challenger adds the 24-hour
+rolling temperature and a daylight flag, never lagged consumption. The ship rule is decided on held-out weeks, once,
+in 6f; here the challenger is only tuned and compared provisionally.
+
+**Hyperparameters** by out-of-sample baseline error (25 settings, extended downwards when the first grid's best was
+its smallest corner): 5 leaves, 150 trees, learning rate 0.05, median CV(RMSE) 8.2 %; neighbouring settings
+8.2–8.4 %. One finding first: with LightGBM's default categorical handling (100 rows per category group), the
+hour-of-week slot, about 8 rows per slot in 8 training weeks, couldn't be split on at all, and CV(RMSE) was 36 %;
+allowing groups of 5 gives 8 %.
+
+| Development split | TOWT (production) | LightGBM | Better |
+|---|---|---|---|
+| Baseline CV(RMSE), median / P90 | 8.9 % / 12.3 % | 8.2 % / 10.5 % | LightGBM, on 44 of 50 buildings |
+| Relative CV(RMSE) improvement | | +8.7 % | short of the ship rule's 10 % |
+| Detection thresholds (rel / abs / min hours) | 0.1 / 15 / 0 | 0.1 / 15 / 0, own grid | |
+| Event recall (lighting) | 0.983 (0.957) | 0.983 (0.957) | tie |
+| False cases (per building-year) | 1 (0.03) | 3 (0.08) | TOWT |
+| Verification: recovery exactly right | 0.969 | 0.929 | TOWT (LightGBM reopened 3 recovered cases) |
+| ESTIMATED median abs error | 2.5 % | 3.0 % | TOWT |
+| ESTIMATED raw interval coverage (width) | 0.667 (6.8 %) | 0.683 (8.0 %) | |
+| Own `ci_scale`; held-out coverage (width) | 2.099; 0.933 (18.0 %) | 1.676; 0.933 (14.7 %) | LightGBM: narrower at equal coverage |
+
+**Provisional verdict: TOWT stays**, for detection and for verification. LightGBM fits normal hours better, but not by
+the 10 % the ship rule asks, and the better fit doesn't carry over: on non-working days, which is what detection
+and verification judge, it raises more false cases and reopens recovered ones. Its one clear advantage is a
+narrower calibrated savings interval. Both go into 6f, where the test split decides once.

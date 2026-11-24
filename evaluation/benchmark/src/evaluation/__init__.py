@@ -19,7 +19,7 @@ from pathlib import Path
 
 from analytics import towt
 
-from evaluation import baseline, calibrate, detect, score, tune, verify
+from evaluation import baseline, calibrate, challenger, detect, score, tune, verify
 from evaluation.data import SPLITS, Benchmark
 
 
@@ -127,7 +127,30 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("--verification", type=Path, required=True, help="verification-dev.json from `verify`")
     cal.add_argument("--model", default="separate_non_working")
     cal.add_argument("--out", type=Path, required=True)
+    for name, what in (
+        ("challenger-hyperparameters", "LightGBM settings by out-of-sample baseline error"),
+        ("challenger", "LightGBM vs TOWT: baseline, detection, verification"),
+    ):
+        ch = sub.add_parser(name, help=f"6d, development split: {what}")
+        ch.add_argument("--data", type=Path, required=True)
+        ch.add_argument("--out", type=Path, required=True)
+        ch.add_argument("--workers", type=int)
     args = parser.parse_args(argv)
+
+    if args.command in ("challenger-hyperparameters", "challenger"):
+        args.out.mkdir(parents=True, exist_ok=True)
+        if args.command == "challenger-hyperparameters":
+            result, text, name = None, None, "challenger-hyperparameters"
+            result = challenger.hyperparameters(args.data, "dev", workers=args.workers)
+            text = challenger.markdown_hyperparameters(result)
+        else:
+            name = "challenger"
+            result = challenger.compare(args.data, "dev", workers=args.workers)
+            text = challenger.markdown(result)
+        (args.out / f"{name}.json").write_text(json.dumps(result, indent=2, default=str) + "\n", encoding="utf-8")
+        (args.out / f"{name}.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     if args.command == "calibrate":
         v = json.loads(args.verification.read_text(encoding="utf-8"))

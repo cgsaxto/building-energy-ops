@@ -52,7 +52,7 @@
       ],
       "properties": {
         "type": {
-          "const": "TOWT"
+          "enum": ["TOWT", "LIGHTGBM"], "description": "LIGHTGBM: the ADR-0012 challenger, evaluated on the benchmark, not produced by the worker"
         },
         "status": {
           "enum": [

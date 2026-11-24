@@ -33,6 +33,8 @@ dev = [
     "simulator",
     "pytest>=9.2.0",
     "ruff>=0.17.4",
+    # The ADR-0012 challenger (analytics.gbm), evaluated on the benchmark: not in the image unless it ships.
+    "lightgbm>=4.5",
 ]
 
 [tool.pytest.ini_options]

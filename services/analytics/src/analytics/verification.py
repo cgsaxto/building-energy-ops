@@ -21,12 +21,20 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from analytics import contracts, extract, towt
+from analytics import baseline, contracts, extract, towt
 
 DUBLIN = ZoneInfo("Europe/Dublin")
 
 
-def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working: bool = True) -> dict:
+def run(
+    manifest: dict,
+    data: bytes,
+    model_version: str,
+    *,
+    separate_non_working: bool = True,
+    model: str = "TOWT",
+    location: tuple[float, float] | None = None,
+) -> dict:
     """``separate_non_working``: TOWT with the non-working days' unoccupied hours on temperature terms of
     their own, as detection (towt.temperature_groups); chosen for verification in Phase 6c. False only to
     compare with the shared-terms model."""
@@ -60,7 +68,7 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
 
     if len(training) < int(p["min_training_weeks"] * 168 * 0.8):
         result["model"] = {
-            "type": "TOWT",
+            "type": model,
             "status": "INSUFFICIENT_TRAINING_DATA",
             "training_hours": len(training),
             "parameters": 0,
@@ -82,9 +90,10 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
         contracts.validate(result, "verification-result.schema.json")
         return result
 
-    model = towt.fit(training, separate_non_working)
+    chosen = baseline.choose(frame, model, separate_non_working=separate_non_working, location=location)
+    model = chosen.fit(training)
     result["model"] = {
-        "type": "TOWT",
+        "type": chosen.name,
         "status": "FITTED",
         "training_hours": model.hours,
         "parameters": model.parameters,
@@ -94,8 +103,8 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
     }
     result["low_confidence"] = not model.passes_ashrae_g14
 
-    fault = _with_prediction(fault, model)
-    reporting = _with_prediction(reporting, model)
+    fault = _with_prediction(fault, model, chosen.predict)
+    reporting = _with_prediction(reporting, model, chosen.predict)
     fault_days = _days(fault, model, p)
     report_days = _days(reporting, model, p)
     rng = np.random.default_rng(p["seed"])
@@ -128,11 +137,11 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
 # --- Days -----------------------------------------------------------------------------------------
 
 
-def _with_prediction(hours: pd.DataFrame, model: towt.Model) -> pd.DataFrame:
+def _with_prediction(hours: pd.DataFrame, model, predict) -> pd.DataFrame:
     hours = hours.copy()
     predictable = hours[hours["air_temp_c"].notna()]
     prediction = (
-        towt.predict(model, predictable)
+        predict(model, predictable)
         if len(predictable)
         else pd.DataFrame(columns=["expected", "lower", "upper"])
     )

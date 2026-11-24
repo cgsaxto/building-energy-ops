@@ -119,6 +119,13 @@ class Benchmark:
     def faults(self, code: str | None = None) -> list[dict]:
         return [f for f in self.spec["faults"] if code is None or f["building"] == code]
 
+    def location(self, code: str) -> tuple[float, float]:
+        """The building's weather station's latitude and longitude (the challenger's daylight feature)."""
+        from simulator.weather import STATION_COORDINATES
+
+        station = next(b["station"] for b in self.spec["buildings"] if b["code"] == code)
+        return STATION_COORDINATES[station]
+
     def planned_days(self, code: str) -> set[dt.date]:
         return {
             dt.date.fromisoformat(p["start"][:10]) for p in self.spec["planned_activities"] if p["building"] == code

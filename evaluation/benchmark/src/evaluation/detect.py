@@ -87,8 +87,11 @@ def walk(
     first: dt.date = FIRST_JOB,
     last: dt.date | None = None,
     separate_non_working: bool = True,
+    model: str = "TOWT",
+    location: tuple[float, float] | None = None,
 ) -> BuildingRun:
-    """``separate_non_working``: the TOWT variant (towt.temperature_groups)."""
+    """``separate_non_working``: the TOWT variant (towt.temperature_groups); ``model``/``location``: the
+    baseline (analytics.baseline.choose), LIGHTGBM being the ADR-0012 challenger."""
     p = {**DEFAULTS, **(parameters or {})}
     last = last or max(b.dates)
     excluded: set[dt.date] = set()
@@ -101,7 +104,9 @@ def walk(
             training = training_window(b, start, excluded)
             data = b.extract(training[0], day, excluded)
             job = manifest(b.code, training, (start, day), data, p)
-            result = detection.run(job, data, "evaluation", separate_non_working=separate_non_working)
+            result = detection.run(
+                job, data, "evaluation", separate_non_working=separate_non_working, model=model, location=location
+            )
             jobs += 1
             low += bool(result["low_confidence"])
             for c in result["candidates"]:

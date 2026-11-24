@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from analytics import contracts, extract, towt
+from analytics import baseline, contracts, extract
 
 CANDIDATE_TYPE = "NON_WORKING_DAY_HIGH_USAGE"
 # Below this many complete non-working training days, the 24 non-working hour indicators have (almost) nothing
@@ -16,10 +16,19 @@ CANDIDATE_TYPE = "NON_WORKING_DAY_HIGH_USAGE"
 MIN_NON_WORKING_TRAINING_DAYS = 2
 
 
-def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working: bool = True) -> dict:
+def run(
+    manifest: dict,
+    data: bytes,
+    model_version: str,
+    *,
+    separate_non_working: bool = True,
+    model: str = "TOWT",
+    location: tuple[float, float] | None = None,
+) -> dict:
     """``separate_non_working``: TOWT with the non-working days' unoccupied hours on temperature terms of
     their own (towt.temperature_groups), chosen in Phase 6b-2 together with the thresholds core-api sends.
-    False only to compare with the shared-terms model."""
+    False only to compare with the shared-terms model. ``model``/``location``: the baseline (baseline.choose);
+    LIGHTGBM is the ADR-0012 challenger, for evaluation."""
     contracts.validate(manifest, "manifest.schema.json")
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
@@ -48,7 +57,7 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
     }
     if len(training) < min_hours:
         result["model"] = {
-            "type": "TOWT",
+            "type": model,
             "status": "INSUFFICIENT_TRAINING_DATA",
             "training_hours": len(training),
             "parameters": 0,
@@ -63,9 +72,10 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
         contracts.validate(result, "result.schema.json")
         return result
 
-    model = towt.fit(training, separate_non_working)
+    chosen = baseline.choose(frame, model, separate_non_working=separate_non_working, location=location)
+    model = chosen.fit(training)
     result["model"] = {
-        "type": "TOWT",
+        "type": chosen.name,
         "status": "FITTED",
         "training_hours": model.hours,
         "parameters": model.parameters,
@@ -80,7 +90,7 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
     predictable = evaluation[evaluation["air_temp_c"].notna()]
     if not learnt_non_working:  # no basis for non-working hours: don't publish them as expected consumption
         predictable = predictable[predictable["day_type"].ne("NON_WORKING")]
-    prediction = towt.predict(model, predictable)
+    prediction = chosen.predict(model, predictable)
     evaluation = evaluation.join(prediction)
     result["expected"] = [
         {

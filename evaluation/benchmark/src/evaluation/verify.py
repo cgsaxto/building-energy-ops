@@ -124,10 +124,13 @@ def _manifest(
 
 
 def verify_building(
-    bench: Benchmark, code: str, separate_non_working: bool, parameters: dict | None = None
+    bench: Benchmark, code: str, separate_non_working: bool, parameters: dict | None = None, model: str = "TOWT"
 ) -> list[Verified]:
+    """``model``: the verification's baseline. Which faults become cases is always decided by the production
+    detector, so both baselines verify the same cases."""
     b = bench.building(code)
     alerts = detect.walk(b).alerts  # the production detector decides which faults become cases
+    location = bench.location(code)
     events = {e.fault: e for e in score.events(bench) if e.building == code}
     truth = bench.truth[bench.truth["building"] == code].set_index("day")
     out = []
@@ -150,7 +153,9 @@ def verify_building(
             data = b.extract(baseline[0], reporting[1], excluded)
             reference = f"EN-2025-{zlib.crc32(code.encode()) % 9000 + 1000:04d}{n}"
             m = _manifest(code, reference, baseline, first_affected, resolved_at, reporting, data, seed, parameters)
-            r = verification.run(m, data, "evaluation", separate_non_working=separate_non_working)
+            r = verification.run(
+                m, data, "evaluation", separate_non_working=separate_non_working, model=model, location=location
+            )
             if r["recovery_outcome"] != "INSUFFICIENT_DATA" or extensions == MAX_EXTENSIONS:
                 break
             reporting = (reporting[0], reporting[1] + dt.timedelta(days=EXTENSION_DAYS))
@@ -189,8 +194,8 @@ def verify_building(
     return out
 
 
-def _worker(folder: Path, code: str, separate: bool, parameters: dict | None = None) -> list[dict]:
-    return [asdict(v) for v in verify_building(Benchmark.load(folder), code, separate, parameters)]
+def _worker(folder: Path, code: str, separate: bool, parameters: dict | None = None, model: str = "TOWT") -> list[dict]:
+    return [asdict(v) for v in verify_building(Benchmark.load(folder), code, separate, parameters, model)]
 
 
 def summarise(rows: list[dict], split: str) -> dict:

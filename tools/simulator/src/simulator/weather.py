@@ -14,6 +14,12 @@ import urllib.request
 from pathlib import Path
 
 STATION_NUMBERS = {"dublin-airport": 532, "cork-airport": 3904, "athenry": 1875}
+# Latitude and longitude from the Met Éireann file headers (evaluation/weather/model_choice.py).
+STATION_COORDINATES = {
+    "dublin-airport": (53.428, -6.241),
+    "cork-airport": (51.847, -8.486),
+    "athenry": (53.289, -8.786),
+}
 MET_URL = "https://clidata.met.ie/cli/climate_data/webdata/hly{number}.csv"
 USER_AGENT = "building-energy-ops-simulator/0.1"
 

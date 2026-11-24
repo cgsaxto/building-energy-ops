@@ -43,6 +43,8 @@ past jobs aren't recomputed.
 ### Feature set (single source of truth)
 
 Both models use features built by one module (`analytics.features`), so they can't drift apart.
+The challenger (`analytics.gbm`) is evaluated on the benchmark only, not produced by the worker; its settings and
+the comparison are in [evaluation/benchmark](../evaluation/benchmark/README.md#6d-the-lightgbm-challenger-development-split-2026-11-24).
 [ADR-0012](adr/0012-statistical-baseline-before-ml.md) refers to this table.
 
 | Feature | TOWT (MVP) | LightGBM challenger (Phase 6) |

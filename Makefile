@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -94,3 +94,7 @@ evaluate-verification: benchmark-data ## Phase 6c: every case's verification aga
 
 calibrate: ## Phase 6c-2: split-conformal ci_scale from the development verifications (after evaluate-verification)
 	cd $(EVALUATION) && uv run evaluation calibrate --verification $(CURDIR)/evaluation/artifacts/verification-dev.json --out $(CURDIR)/evaluation/artifacts
+
+challenger: benchmark-data ## Phase 6d: LightGBM challenger vs TOWT on the development split (hyperparameters, then comparison)
+	cd $(EVALUATION) && uv run evaluation challenger-hyperparameters --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
+	cd $(EVALUATION) && uv run evaluation challenger --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
