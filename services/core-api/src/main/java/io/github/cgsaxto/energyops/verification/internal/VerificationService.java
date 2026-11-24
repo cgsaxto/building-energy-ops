@@ -172,7 +172,8 @@ class VerificationService implements VerificationScheduler {
 				       avoided_ci_low_kwh = ?, avoided_ci_high_kwh = ?, avoided_kwh_per_affected_day = ?,
 				       estimated_read_share = ?, cv_rmse = ?, nmbe = ?, low_confidence = ?, naive_before_kwh = ?,
 				       naive_after_kwh = ?, avoided_eur = ?, avoided_kg_co2 = ?, affected_days_per_year = ?,
-				       annual_kwh = ?, annual_eur = ?, annual_kg_co2 = ?
+				       annual_kwh = ?, annual_eur = ?, annual_kg_co2 = ?, avoided_bootstrap_ci_low_kwh = ?,
+				       avoided_bootstrap_ci_high_kwh = ?, ci_scale = ?
 				WHERE id = ?
 				""").params(utc(clock.instant()), e.modelVersion(), e.resultKey(), e.recoveryOutcome(),
 					e.savings().status(), e.savings().reason(), e.savings().faultDaysUsed(), e.fault().meanExcessKwh(),
@@ -182,7 +183,8 @@ class VerificationService implements VerificationScheduler {
 					e.savings().avoidedKwhPerAffectedDay(), e.reporting().estimatedReadShare(), e.model().cvRmse(),
 					e.model().nmbe(), e.model().lowConfidence(), e.naive().beforeMeanKwh(), e.naive().afterMeanKwh(),
 					priced.avoidedEur(), priced.avoidedKgCo2(), priced.affectedDaysPerYear(), priced.annualKwh(),
-					priced.annualEur(), priced.annualKgCo2(), v.id())
+					priced.annualEur(), priced.annualKgCo2(), e.savings().bootstrapCiLowKwh(),
+					e.savings().bootstrapCiHighKwh(), e.savings().ciScale(), v.id())
 			.update();
 		boolean extension = "INSUFFICIENT_DATA".equals(e.recoveryOutcome()) && v.extensions() < MAX_EXTENSIONS;
 		String previousOutcome = previousOutcome(v.id());

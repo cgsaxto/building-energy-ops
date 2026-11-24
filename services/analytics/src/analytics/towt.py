@@ -13,8 +13,7 @@ Design matrix, one row per building-hour:
   the design as zeros, so the column layout doesn't change.
 * With ``separate_non_working``, the unoccupied hours of non-working days get 6 terms of their own:
   "unoccupied" otherwise mixes working days' HVAC shoulder hours, whose load follows the temperature, with
-  non-working days, whose load hardly does. Detection uses it (chosen in Phase 6b-2); verification still uses
-  the shared terms until Phase 6c evaluates it there.
+  non-working days, whose load hardly does. Detection (Phase 6b-2) and verification (6c) use it.
 
 Fitted by ordinary least squares; prediction intervals use the usual OLS formula, with 1.96 standing in
 for the t quantile (training sets have hundreds of degrees of freedom).

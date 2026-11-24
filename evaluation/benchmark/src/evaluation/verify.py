@@ -43,7 +43,7 @@ MAX_EXTENSIONS = 2
 PARAMETERS = {  # VerificationProperties
     "min_training_weeks": 4,
     "min_complete_share": 0.9,
-    "abs_threshold_kwh": 15.0,
+    "abs_threshold_kwh": 10.0,
     "recovered_band_share": 0.8,
     "recovered_rel_excess": 0.1,
     "partial_rel_excess": 0.5,
@@ -54,6 +54,7 @@ PARAMETERS = {  # VerificationProperties
     "temperature_term_min_fault_days": 8,
     "bootstrap_iterations": 1000,
     "naive_window_days": 14,
+    "ci_scale": 2.099,  # 6c-2, fitted by `evaluation calibrate` on the development split
 }
 OUTCOMES = ("RECOVERED", "PARTIALLY_RECOVERED", "NOT_RECOVERED", "WORSENED", "INSUFFICIENT_DATA")
 
@@ -74,8 +75,10 @@ class Verified:
     weather_adjusted: bool | None
     avoided_kwh: float | None
     ci_low_kwh: float | None
-    ci_high_kwh: float | None
+    ci_high_kwh: float | None  # the calibrated interval (ci_scale applied)
     true_avoided_kwh: float | None
+    bootstrap_ci_low_kwh: float | None = None  # the raw day-block bootstrap interval
+    bootstrap_ci_high_kwh: float | None = None
 
 
 def reporting_period(b: BuildingData, resolved_on: dt.date) -> tuple[dt.date, dt.date]:
@@ -179,6 +182,8 @@ def verify_building(
                 ci_low_kwh=s["ci_low_kwh"],
                 ci_high_kwh=s["ci_high_kwh"],
                 true_avoided_kwh=None if true_avoided is None else round(true_avoided, 3),
+                bootstrap_ci_low_kwh=s["bootstrap_ci_low_kwh"],
+                bootstrap_ci_high_kwh=s["bootstrap_ci_high_kwh"],
             )
         )
     return out
@@ -213,9 +218,17 @@ def summarise(rows: list[dict], split: str) -> dict:
             "p90_abs_error": round(sorted(abs(x) for x in rel)[int(0.9 * (len(rel) - 1))], 3) if rel else None,
             "median_bias": round(statistics.median(rel), 3) if rel else None,
         }
-        if status == "ESTIMATED":
-            covered = [r["ci_low_kwh"] <= r["true_avoided_kwh"] <= r["ci_high_kwh"] for r in group]
-            out["ci_coverage"] = round(sum(covered) / len(covered), 3) if covered else None
+        if status == "ESTIMATED" and group:
+
+            def coverage_and_width(lo: str, hi: str) -> tuple[float, float]:
+                inside = [r[lo] <= r["true_avoided_kwh"] <= r[hi] for r in group]
+                widths = [(r[hi] - r[lo]) / r["avoided_kwh"] for r in group]
+                return round(sum(inside) / len(inside), 3), round(statistics.median(widths), 3)
+
+            out["ci_coverage"], out["ci_median_rel_width"] = coverage_and_width("ci_low_kwh", "ci_high_kwh")
+            out["bootstrap_ci_coverage"], out["bootstrap_ci_median_rel_width"] = coverage_and_width(
+                "bootstrap_ci_low_kwh", "bootstrap_ci_high_kwh"
+            )
         return out
 
     statuses: dict[str, int] = {}
@@ -291,11 +304,13 @@ def markdown(v: dict) -> str:
             f"Savings statuses: `{s['savings_statuses']}`; savings claimed while the fault persists: "
             f"{s['savings_claimed_while_fault_persists']}.",
             "",
-            "| Savings vs truth | n | Median abs error | P90 abs error | Median bias | 90 % CI coverage |",
-            "|---|---|---|---|---|---|",
+            "| Savings vs truth | n | Median abs error | P90 abs error | Median bias | 90 % CI coverage (width) | "
+            "Bootstrap CI coverage (width) |",
+            "|---|---|---|---|---|---|---|",
             f"| ESTIMATED | {e['n']} | {e['median_abs_error']} | {e['p90_abs_error']} | {e['median_bias']} | "
-            f"{e.get('ci_coverage')} |",
-            f"| INDICATIVE | {i['n']} | {i['median_abs_error']} | {i['p90_abs_error']} | {i['median_bias']} | — |",
+            f"{e.get('ci_coverage')} ({e.get('ci_median_rel_width')}) | {e.get('bootstrap_ci_coverage')} "
+            f"({e.get('bootstrap_ci_median_rel_width')}) |",
+            f"| INDICATIVE | {i['n']} | {i['median_abs_error']} | {i['p90_abs_error']} | {i['median_bias']} | — | — |",
             "",
         ]
     return "\n".join(lines)

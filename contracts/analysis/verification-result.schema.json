@@ -217,7 +217,10 @@
         "avoided_kwh",
         "ci_low_kwh",
         "ci_high_kwh",
-        "avoided_kwh_per_affected_day"
+        "avoided_kwh_per_affected_day",
+        "bootstrap_ci_low_kwh",
+        "bootstrap_ci_high_kwh",
+        "ci_scale"
       ],
       "properties": {
         "status": {
@@ -261,7 +264,7 @@
             "number",
             "null"
           ],
-          "description": "ESTIMATED only"
+          "description": "ESTIMATED only: the calibrated 90 % interval, the bootstrap one with its half-widths times ci_scale"
         },
         "ci_high_kwh": {
           "type": [
@@ -274,6 +277,27 @@
             "number",
             "null"
           ]
+        },
+        "bootstrap_ci_low_kwh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ESTIMATED only: the raw day-block bootstrap interval (5th percentile)"
+        },
+        "bootstrap_ci_high_kwh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ESTIMATED only: the raw day-block bootstrap interval (95th percentile)"
+        },
+        "ci_scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ESTIMATED only: the scale applied (from the manifest)"
         }
       }
     },

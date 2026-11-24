@@ -76,6 +76,7 @@ final class Manifest {
 		parameters.put("bootstrap_iterations", p.bootstrapIterations());
 		parameters.put("seed", seed);
 		parameters.put("naive_window_days", p.naiveWindowDays());
+		parameters.put("ci_scale", p.ciScale());
 		return parameters;
 	}
 

@@ -40,6 +40,7 @@ PARAMETERS = {
     "bootstrap_iterations": 1000,
     "seed": 42,
     "naive_window_days": 14,
+    "ci_scale": 2.099,
 }
 
 
@@ -358,3 +359,28 @@ class _Queue:
 
     def extend_visibility(self, receipt, seconds):
         pass
+
+
+def test_the_interval_is_the_bootstrap_one_scaled_by_ci_scale_and_the_raw_one_is_kept():
+    calibrated = run(*GALWAY)["savings"]
+    raw = run(*GALWAY, ci_scale=1.0)["savings"]
+
+    est = calibrated["avoided_kwh"]
+    assert (
+        raw["ci_low_kwh"] == raw["bootstrap_ci_low_kwh"]
+        and raw["ci_high_kwh"] == raw["bootstrap_ci_high_kwh"]
+    )
+    assert calibrated["bootstrap_ci_low_kwh"] == raw["bootstrap_ci_low_kwh"]  # same seed, same bootstrap
+    assert calibrated["ci_scale"] == 2.099
+    assert calibrated["ci_low_kwh"] == pytest.approx(
+        est - 2.099 * (est - calibrated["bootstrap_ci_low_kwh"]), abs=0.01
+    )
+    assert calibrated["ci_high_kwh"] == pytest.approx(
+        est + 2.099 * (calibrated["bootstrap_ci_high_kwh"] - est), abs=0.01
+    )
+
+
+def test_only_estimated_savings_have_an_interval():
+    savings = run(*CORK)["savings"]  # INDICATIVE
+    assert savings["status"] == "INDICATIVE"
+    assert savings["ci_low_kwh"] is savings["bootstrap_ci_low_kwh"] is savings["ci_scale"] is None

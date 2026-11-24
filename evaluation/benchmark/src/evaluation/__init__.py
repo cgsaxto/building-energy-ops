@@ -3,6 +3,7 @@
     evaluation run --data .benchmark --split dev --out evaluation/artifacts
     evaluation tune --data .benchmark --out evaluation/artifacts      (development split only)
     evaluation verify --data .benchmark --split dev --out evaluation/artifacts
+    evaluation calibrate --verification evaluation/artifacts/verification-dev.json --out evaluation/artifacts
 
 The development split (January-September) is for looking and tuning. The test split (October-December) is
 scored once, at the end of Phase 6, with the parameters and model chosen on the development split.
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from analytics import towt
 
-from evaluation import baseline, detect, score, tune, verify
+from evaluation import baseline, calibrate, detect, score, tune, verify
 from evaluation.data import SPLITS, Benchmark
 
 
@@ -122,7 +123,23 @@ def main(argv: list[str] | None = None) -> int:
     checking.add_argument("--split", choices=sorted(SPLITS), required=True)
     checking.add_argument("--out", type=Path, required=True)
     checking.add_argument("--workers", type=int)
+    cal = sub.add_parser("calibrate", help="split-conformal ci_scale from the development verifications")
+    cal.add_argument("--verification", type=Path, required=True, help="verification-dev.json from `verify`")
+    cal.add_argument("--model", default="separate_non_working")
+    cal.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+
+    if args.command == "calibrate":
+        v = json.loads(args.verification.read_text(encoding="utf-8"))
+        if v["split"] != "dev":
+            parser.error("calibrate on the development split only")
+        c = calibrate.calibrate(v["models"][args.model]["verifications"])
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "calibration.json").write_text(json.dumps(c, indent=2) + "\n", encoding="utf-8")
+        text = calibrate.markdown(c)
+        (args.out / "calibration.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     if args.command == "verify":
         v = verify.run(args.data, args.split, workers=args.workers)

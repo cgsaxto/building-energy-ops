@@ -70,6 +70,11 @@ After the 6b detection defaults (separate non-working temperature terms, `rel_th
 `INDICATIVE` 711 kWh, truth 681); not fixed 2 cases (`NOT_RECOVERED`, `NOT_ESTIMABLE`); Galway 1 case
 (`ESTIMATED`, 90 % CI 462–495 kWh around a true 469).
 
+After the 6c verification defaults (separate temperature terms, 10 kWh recovery floor, calibrated interval),
+2026-11-24, all three green: Cork `RECOVERED` + `INDICATIVE` 683 kWh (truth 681); not fixed `NOT_RECOVERED`,
+`NOT_ESTIMABLE`, and the 24–26 Oct occurrence with 25 Oct not judged; Galway `ESTIMATED` 470 kWh, calibrated 90 %
+interval 433–513 kWh (raw bootstrap 452–490, `ci_scale` 2.099) around a true 469.
+
 **What the story runner doesn't check.** People in the story act as soon as the platform lets them, so the run
 doesn't depend on the day it's started. In scenario 4, Niamh's leave is the story's background only: the runner
 acknowledges her case at once, and no SLA is breached. SLA timing and its emails are integration tests, run

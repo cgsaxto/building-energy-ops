@@ -117,6 +117,32 @@ class VerificationIT extends IntegrationTestSupport {
 	}
 
 	@Test
+	void anEstimatedSavingKeepsTheCalibratedIntervalTheBootstrapOneAndTheScale() throws Exception {
+		Fixture f = resolvedCase("VFR-01", "10000001097");
+		importDay(f, REPORTING_END, 48);
+		await(() -> "RUNNING".equals(verification(f.building()).get("status")), "the verification to start");
+		UUID job = (UUID) verification(f.building()).get("job_id");
+		VerificationAnalysed indicative = result(job);
+		// Galway-like figures: bootstrap 470-490 around 478.6, half-widths times 2.099 (docs/analytics.md §4.3).
+		publish(new VerificationAnalysed(indicative.jobId(), indicative.resultKey(), indicative.modelVersion(),
+				indicative.seed(), indicative.model(), indicative.recoveryOutcome(), indicative.fault(),
+				indicative.reporting(),
+				new VerificationAnalysed.Savings("ESTIMATED", null, 6, 3, false, new BigDecimal("478.584"),
+						new BigDecimal("459.116"), new BigDecimal("502.051"), new BigDecimal("119.646"),
+						new BigDecimal("469.309"), new BigDecimal("489.765"), new BigDecimal("2.099")),
+				indicative.naive(), indicative.days()));
+
+		await(() -> "COMPLETED".equals(verification(f.building()).get("status")), "the result");
+		Map<String, Object> v = verification(f.building());
+		assertThat(v.get("savings_status")).isEqualTo("ESTIMATED");
+		assertThat((BigDecimal) v.get("avoided_ci_low_kwh")).isEqualByComparingTo("459.116");
+		assertThat((BigDecimal) v.get("avoided_ci_high_kwh")).isEqualByComparingTo("502.051");
+		assertThat((BigDecimal) v.get("avoided_bootstrap_ci_low_kwh")).isEqualByComparingTo("469.309");
+		assertThat((BigDecimal) v.get("avoided_bootstrap_ci_high_kwh")).isEqualByComparingTo("489.765");
+		assertThat((BigDecimal) v.get("ci_scale")).isEqualByComparingTo("2.099");
+	}
+
+	@Test
 	void aJobTheWatchdogGaveUpOnFailsTheVerification() throws Exception {
 		Fixture f = resolvedCase("VFE-01", "10000001084");
 		importDay(f, REPORTING_END, 48);
@@ -461,9 +487,9 @@ class VerificationIT extends IntegrationTestSupport {
 				insufficient || faultPersists
 						? new VerificationAnalysed.Savings("NOT_ESTIMABLE",
 								insufficient ? "INSUFFICIENT_DATA" : "FAULT_NOT_RECOVERED", 2, 0, false, null, null,
-								null, null)
+								null, null, null, null, null)
 						: new VerificationAnalysed.Savings("INDICATIVE", null, 2, 1, false, new BigDecimal("706.834"),
-								null, null, new BigDecimal("170")),
+								null, null, new BigDecimal("170"), null, null, null),
 				new VerificationAnalysed.Naive(new BigDecimal("230.211"), new BigDecimal("59.752"), 2, 4), days);
 	}
 

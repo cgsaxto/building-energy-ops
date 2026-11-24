@@ -187,3 +187,44 @@ verification counts only if its reporting period ends inside the split. Developm
   bootstrap only resamples days. Without a temperature term (4–7 fault days), coverage is 0.59 at 4.6 % median
   error, the fault period's weather differing from the reporting period's; with it (≥ 8), 0.78 at 1.2 %. A
   half-width about 1.8 times wider would cover 90 %.
+
+**Adopted (6c-2):** verification fits TOWT with the separate non-working terms and `abs_threshold_kwh` 10
+(core-api `VerificationProperties`); detection's stays 15. Recovery on the development split: 0.969 exact, none
+closed early, none reopened wrongly.
+
+## 6c-2: calibrating the ESTIMATED interval (2026-11-24)
+
+Baseline, recomputed at 10 kWh with the separate terms: 60 `ESTIMATED` savings, median absolute error 2.5 %, the
+nominal 90 % bootstrap interval covering **66.7 %** of true savings at a median width of 6.8 % of the estimate.
+
+`make calibrate`, i.e. `evaluation calibrate` ([`calibrate.py`](src/evaluation/calibrate.py)): split-conformal
+calibration of the bootstrap half-widths, which stay the raw interval. A case's score is its error in raw
+half-widths, on the side the truth lies; the scale is the ⌈0.9 (n + 1)⌉-th smallest score of the calibration set.
+
+**Independent data.** Coverage is reported only where the scale wasn't fitted: buildings in two folds (odd and even
+numbers), each fold checked with the other's scale.
+
+| Calibrated on | Checked on | `ci_scale` | Cases | Raw coverage | Raw width | Calibrated coverage | Calibrated width |
+|---|---|---|---|---|---|---|---|
+| odd buildings (36) | even | 2.847 | 24 | 0.625 | 6.6 % | 1.000 | 18.7 % |
+| even buildings (24) | odd | 2.099 | 36 | 0.694 | 7.8 % | 0.889 | 16.3 % |
+
+Held out, each case with the other fold's scale:
+
+| Group | Cases | Raw coverage | Raw width | Calibrated coverage | Calibrated width |
+|---|---|---|---|---|---|
+| All | 60 | 0.667 | 6.8 % | **0.933** | 18.0 % |
+| Temperature term (≥ 8 fault days) | 23 | 0.783 | 5.4 % | 0.957 | 13.1 % |
+| No temperature term (4–7 fault days) | 37 | 0.595 | 7.3 % | 0.919 | 19.9 % |
+| HVAC weekend schedule | 30 | 0.633 | 7.2 % | 0.933 | 19.6 % |
+| Lights left on | 30 | 0.700 | 6.2 % | 0.933 | 15.5 % |
+
+**Production `ci_scale` = 2.099**, fitted on all 60 development cases (median width 14.2 %). The development
+split's 0.90 with it is in-sample, so not a result; the test split checks it once, in 6f. The two folds' scales
+(2.85 and 2.10) differ because each fold is small: the scale itself is uncertain at this number of cases.
+
+**What the 90 % applies to.** `ESTIMATED` savings of cases like these: simulated offices; HVAC weekend schedules
+and lights left on; 4+ fault days over 2+ weeks; a 14-day reporting period, extended at most twice. Over many such
+cases, about 90 % of true savings fall inside: a frequency, not a probability for one case. It isn't guaranteed
+within a subgroup (the held-out figures above are estimates from 23–37 cases), and it isn't known for real
+buildings. `INDICATIVE` savings have no interval.

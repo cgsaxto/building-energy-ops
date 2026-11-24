@@ -181,7 +181,7 @@ values, ≥ 3 consecutive days of estimated reads ([requirements DQ](requirement
 | `recovery_outcome` | Rule (evaluated top to bottom) |
 |---|---|
 | `INSUFFICIENT_DATA` | Reporting period < 90 % complete hours, or < 4 complete affected days |
-| `RECOVERED` | `band_share ≥ 0.8` **and** upper CI of `E_r` ≤ max(0.1 × `F`, `abs_threshold`) |
+| `RECOVERED` | `band_share ≥ 0.8` **and** upper CI of `E_r` ≤ max(0.1 × `F`, `abs_threshold`), `abs_threshold` 10 kWh (detection's stays 15) |
 | `WORSENED` | only with a weather-adjusted `F` (case 1): lower CI of `E_r` > `F` |
 | `PARTIALLY_RECOVERED` | `E_r` ≤ 0.5 × `F` |
 | `NOT_RECOVERED` | otherwise |
@@ -198,8 +198,18 @@ also left on after the "fix" make the adjusted excess clearly larger: `WORSENED`
   fault days, a linear temperature term is added (HVAC excess depends on weather).
 - **Adjusted baseline** (fault persisted) = `normal_expected(h) + x(h)` over reporting affected hours.
 - **Avoided energy** = Σ (adjusted baseline − actual).
-- **Uncertainty:** joint bootstrap, resampling fault days (for `x`) and reporting days (for residuals).
-  Seeded, so results are reproducible.
+- **Uncertainty:** joint bootstrap, resampling fault days (for `x`) and reporting days (for residuals): the
+  **raw interval**, kept as `bootstrap_ci_low_kwh`/`bootstrap_ci_high_kwh`. It only sees day-to-day variation,
+  not systematic error: on the Phase 6 benchmark it covered 66.7 % of true savings, the fault period's weather
+  differing from the reporting period's. Seeded, so results are reproducible.
+- **Calibrated 90 % interval** (`ci_low_kwh`/`ci_high_kwh`, the one shown): the raw half-widths times
+  `ci_scale` = 2.099, from split-conformal calibration on the benchmark's development split
+  ([evaluation/benchmark](../evaluation/benchmark/README.md#6c-2-calibrating-the-estimated-interval-2026-11-24)).
+  **What the 90 % means:** of `ESTIMATED` savings like the ones it was calibrated on (simulated offices, HVAC
+  weekend schedules and lights left on, 4+ fault days over 2+ weeks, a 14-day reporting period), about 90 % of
+  true savings fall inside. It is a frequency over many cases, not a probability for one case; it isn't
+  guaranteed within subgroups (held out on the development split: 0.96 with a temperature term, 0.92 without),
+  and it isn't known for real buildings, whose noise and faults may differ from the simulator's.
 
 | `savings_status` | Rule (evaluated top to bottom) | What's reported |
 |---|---|---|
@@ -207,7 +217,7 @@ also left on after the "fix" make the adjusted excess clearly larger: `WORSENED`
 | `NOT_ESTIMABLE` | 0 complete fault days: `reason = NO_FAULT_DAYS` | The reason only |
 | `NOT_ESTIMABLE` | Recovery is `INSUFFICIENT_DATA`: `reason = INSUFFICIENT_DATA` | The reason only |
 | `NOT_ESTIMABLE` | Recovery is `NOT_RECOVERED` or `WORSENED`: `reason = FAULT_NOT_RECOVERED` ("fault not recovered") | The reason only |
-| `ESTIMATED` | ≥ 4 fault-state affected days spanning ≥ 2 distinct weeks, and ≤ 25 % estimated reads | Avoided kWh + 90 % CI; annualised kWh, €, kgCO₂ |
+| `ESTIMATED` | ≥ 4 fault-state affected days spanning ≥ 2 distinct weeks, and ≤ 25 % estimated reads | Avoided kWh + calibrated 90 % interval (and the raw bootstrap one); annualised kWh, €, kgCO₂ |
 | `INDICATIVE` | otherwise | Point estimate and annualised figures labelled "indicative, based on *N* fault days"; no CI claimed |
 
 **Why no saving while the fault persists:** "baseline (fault persisted) − actual" is then only how much the fault

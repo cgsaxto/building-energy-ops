@@ -36,6 +36,8 @@ def row(true: str, found: str, resolved="2025-05-08", reporting_to="2025-05-22",
         "ci_low_kwh": None,
         "ci_high_kwh": None,
         "true_avoided_kwh": None,
+        "bootstrap_ci_low_kwh": None,
+        "bootstrap_ci_high_kwh": None,
     }
     return {**base, **savings}
 
@@ -51,6 +53,8 @@ def test_a_case_closed_while_the_fault_is_still_there_is_counted_and_reporting_b
             ci_low_kwh=90.0,
             ci_high_kwh=110.0,
             true_avoided_kwh=105.0,
+            bootstrap_ci_low_kwh=97.0,
+            bootstrap_ci_high_kwh=103.0,
         ),
         row("PARTIALLY_RECOVERED", "RECOVERED"),
         row("RECOVERED", "PARTIALLY_RECOVERED"),
@@ -62,4 +66,6 @@ def test_a_case_closed_while_the_fault_is_still_there_is_counted_and_reporting_b
     assert s["verifications"] == 3 and s["outside_split"] == 1
     assert s["false_verified"] == 1 and s["recovered_but_reopened"] == 1
     assert s["estimated"]["n"] == 1 and s["estimated"]["ci_coverage"] == 1.0
+    assert s["estimated"]["bootstrap_ci_coverage"] == 0.0  # 105 is outside the raw 97-103
+    assert s["estimated"]["ci_median_rel_width"] == 0.2
     assert s["estimated"]["median_bias"] == pytest.approx(-0.048, abs=1e-3)

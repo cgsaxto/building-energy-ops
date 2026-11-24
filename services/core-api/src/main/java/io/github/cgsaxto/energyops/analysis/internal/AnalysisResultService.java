@@ -184,7 +184,9 @@ class AnalysisResultService {
 						s.get("fault_days_used").asInt(),
 						s.get("fault_weeks").asInt(), s.get("temperature_term").asBoolean(),
 						decimalOrNull(s.get("avoided_kwh")), decimalOrNull(s.get("ci_low_kwh")),
-						decimalOrNull(s.get("ci_high_kwh")), decimalOrNull(s.get("avoided_kwh_per_affected_day"))),
+						decimalOrNull(s.get("ci_high_kwh")), decimalOrNull(s.get("avoided_kwh_per_affected_day")),
+						decimalOrNull(s.get("bootstrap_ci_low_kwh")), decimalOrNull(s.get("bootstrap_ci_high_kwh")),
+						decimalOrNull(s.get("ci_scale"))),
 				new VerificationAnalysed.Naive(decimalOrNull(n.get("before_mean_kwh")),
 						decimalOrNull(n.get("after_mean_kwh")), n.get("before_days").asInt(), n.get("after_days").asInt()),
 				days));

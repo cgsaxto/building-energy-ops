@@ -29,7 +29,8 @@
       "type": "object", "additionalProperties": false,
       "required": ["min_training_weeks", "min_complete_share", "abs_threshold_kwh", "recovered_band_share", "recovered_rel_excess",
                    "partial_rel_excess", "min_reporting_days", "estimated_min_fault_days", "estimated_min_fault_weeks",
-                   "estimated_max_estimated_share", "temperature_term_min_fault_days", "bootstrap_iterations", "seed", "naive_window_days"],
+                   "estimated_max_estimated_share", "temperature_term_min_fault_days", "bootstrap_iterations", "seed", "naive_window_days",
+                   "ci_scale"],
       "properties": {
         "min_training_weeks": {"type": "integer", "minimum": 1},
         "min_complete_share": {"type": "number", "minimum": 0, "maximum": 1, "description": "A day counts when at least this share of its hours is complete (0.9)"},
@@ -44,7 +45,9 @@
         "temperature_term_min_fault_days": {"type": "integer", "minimum": 1},
         "bootstrap_iterations": {"type": "integer", "minimum": 100},
         "seed": {"type": "integer", "minimum": 0},
-        "naive_window_days": {"type": "integer", "minimum": 1}
+        "naive_window_days": {"type": "integer", "minimum": 1},
+        "ci_scale": {"type": "number", "exclusiveMinimum": 0,
+                     "description": "Split-conformal scale for the ESTIMATED interval: the bootstrap half-widths times this (docs/analytics.md \u00a74.3); 1 keeps the raw bootstrap interval"}
       }
     },
     "extract": {

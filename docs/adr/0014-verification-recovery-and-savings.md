@@ -54,6 +54,11 @@ The two questions need different data:
   level, weather-adjusted only when ≥ 8 fault days allow a temperature term). The report states it.
 - The simulator (ADR-0015) can check both outputs against ground truth, including how often `INDICATIVE`
   estimates are far off.
+- **Amended in Phase 6c (2026-11-24):** the benchmark showed the bootstrap interval covering 66.7 % of true
+  savings, not 90 %, because it misses systematic error. The `ESTIMATED` interval is now the bootstrap one with its
+  half-widths times a split-conformal `ci_scale` (2.099), calibrated on independent benchmark cases; the raw interval
+  is kept beside it. Its 90 % holds over cases like the calibration set, not per case or for real buildings
+  ([analytics §4.3](../analytics.md#43-savings-estimate)).
 
 ## Alternatives considered
 - **Single IPMVP Option C fit on padded baseline period:** rejected, for the reason above.

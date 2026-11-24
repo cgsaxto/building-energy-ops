@@ -31,12 +31,16 @@ public record VerificationAnalysed(UUID jobId, String resultKey, String modelVer
 	}
 
 	/**
+	 * @param ciLowKwh           the calibrated 90 % interval (ESTIMATED only)
+	 * @param bootstrapCiLowKwh  the raw day-block bootstrap interval it was scaled from
+	 * @param ciScale            the split-conformal scale applied
 	 * @param status ESTIMATED, INDICATIVE or NOT_ESTIMABLE
 	 * @param reason why NOT_ESTIMABLE (NO_VALID_BASELINE, NO_FAULT_DAYS, INSUFFICIENT_DATA, FAULT_NOT_RECOVERED);
 	 *               null otherwise
 	 */
 	public record Savings(String status, String reason, int faultDaysUsed, int faultWeeks, boolean temperatureTerm,
-			BigDecimal avoidedKwh, BigDecimal ciLowKwh, BigDecimal ciHighKwh, BigDecimal avoidedKwhPerAffectedDay) {
+			BigDecimal avoidedKwh, BigDecimal ciLowKwh, BigDecimal ciHighKwh, BigDecimal avoidedKwhPerAffectedDay,
+			BigDecimal bootstrapCiLowKwh, BigDecimal bootstrapCiHighKwh, BigDecimal ciScale) {
 	}
 
 	public record Naive(BigDecimal beforeMeanKwh, BigDecimal afterMeanKwh, int beforeDays, int afterDays) {

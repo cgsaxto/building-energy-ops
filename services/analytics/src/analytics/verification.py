@@ -26,9 +26,10 @@ from analytics import contracts, extract, towt
 DUBLIN = ZoneInfo("Europe/Dublin")
 
 
-def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working: bool = False) -> dict:
-    """``separate_non_working``: the TOWT variant detection uses (towt.temperature_groups); evaluated for
-    verification in Phase 6c."""
+def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working: bool = True) -> dict:
+    """``separate_non_working``: TOWT with the non-working days' unoccupied hours on temperature terms of
+    their own, as detection (towt.temperature_groups); chosen for verification in Phase 6c. False only to
+    compare with the shared-terms model."""
     contracts.validate(manifest, "verification-manifest.schema.json")
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
@@ -256,6 +257,7 @@ def _savings(model, fault, reporting, fault_days, report_days, recovery, estimat
                 )
             )
         ci_low, ci_high = float(np.percentile(totals, 5)), float(np.percentile(totals, 95))
+    calibrated = _calibrated(total, ci_low, ci_high, p["ci_scale"]) if estimated else (None, None)
     return {
         "status": "ESTIMATED" if estimated else "INDICATIVE",
         "reason": None,
@@ -263,10 +265,21 @@ def _savings(model, fault, reporting, fault_days, report_days, recovery, estimat
         "fault_weeks": weeks,
         "temperature_term": with_temperature,
         "avoided_kwh": round(total, 3),
-        "ci_low_kwh": None if ci_low is None else round(ci_low, 3),
-        "ci_high_kwh": None if ci_high is None else round(ci_high, 3),
+        "ci_low_kwh": None if calibrated[0] is None else round(calibrated[0], 3),
+        "ci_high_kwh": None if calibrated[1] is None else round(calibrated[1], 3),
         "avoided_kwh_per_affected_day": round(total / len(report_dates), 3) if report_dates else None,
+        "bootstrap_ci_low_kwh": None if ci_low is None else round(ci_low, 3),
+        "bootstrap_ci_high_kwh": None if ci_high is None else round(ci_high, 3),
+        "ci_scale": p["ci_scale"] if estimated else None,
     }, by_day
+
+
+def _calibrated(estimate: float, low: float, high: float, scale: float) -> tuple[float, float]:
+    """§4.3: the bootstrap interval with its half-widths times the split-conformal ``ci_scale``. The
+    bootstrap only resamples days, so it misses systematic error (the fault period's weather isn't the
+    reporting period's); the scale is fitted on independent benchmark cases so that 90 % of their true
+    savings fall inside."""
+    return estimate - scale * (estimate - low), estimate + scale * (high - estimate)
 
 
 def _arrays(hours: pd.DataFrame, day: dt.date) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -331,6 +344,9 @@ def _not_estimable(reason: str, fault_days: int = 0) -> dict:
         "ci_low_kwh": None,
         "ci_high_kwh": None,
         "avoided_kwh_per_affected_day": None,
+        "bootstrap_ci_low_kwh": None,
+        "bootstrap_ci_high_kwh": None,
+        "ci_scale": None,
     }
 
 
