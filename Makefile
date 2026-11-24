@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -88,3 +88,6 @@ evaluate: benchmark-data ## Walk-forward detection and baseline error on a split
 
 tune: benchmark-data ## Phase 6b-2: both TOWT variants over the threshold grid, development split only (~50 min)
 	cd $(EVALUATION) && uv run evaluation tune --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
+
+evaluate-verification: benchmark-data ## Phase 6c: every case's verification against the truth, both TOWT variants (SPLIT=dev)
+	cd $(EVALUATION) && uv run evaluation verify --data $(BENCHMARK) --split $(or $(SPLIT),dev) --out $(CURDIR)/evaluation/artifacts

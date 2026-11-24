@@ -26,7 +26,9 @@ from analytics import contracts, extract, towt
 DUBLIN = ZoneInfo("Europe/Dublin")
 
 
-def run(manifest: dict, data: bytes, model_version: str) -> dict:
+def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working: bool = False) -> dict:
+    """``separate_non_working``: the TOWT variant detection uses (towt.temperature_groups); evaluated for
+    verification in Phase 6c."""
     contracts.validate(manifest, "verification-manifest.schema.json")
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
@@ -79,7 +81,7 @@ def run(manifest: dict, data: bytes, model_version: str) -> dict:
         contracts.validate(result, "verification-result.schema.json")
         return result
 
-    model = towt.fit(training)
+    model = towt.fit(training, separate_non_working)
     result["model"] = {
         "type": "TOWT",
         "status": "FITTED",

@@ -261,7 +261,11 @@ def test_without_enough_normal_history_nothing_is_claimed():
 
 def test_a_baseline_failing_ashrae_still_answers_recovery_but_not_savings(monkeypatch):
     original = towt.fit
-    monkeypatch.setattr(verification.towt, "fit", lambda t: dataclasses.replace(original(t), cv_rmse=0.5))
+
+    def failing(training, *args):
+        return dataclasses.replace(original(training, *args), cv_rmse=0.5)
+
+    monkeypatch.setattr(verification.towt, "fit", failing)
 
     result = run(*CORK)
 

@@ -156,3 +156,34 @@ time repeats at the autumn clock change are dropped, as the platform rejects the
 days, before and after; no alert bridges an unjudged day. Of the split's 28 incomplete non-working days, one has
 fault days on both sides, and neither neighbour was flagged (a 10 % creep). The case the rule exists for, the
 clock change, is on 26 Oct 2025, in the test split: it shows there in 6f, and on the live not-fixed story now.
+
+## 6c-1: verification against the truth (2026-11-24)
+
+`make evaluate-verification`, i.e. `evaluation verify` ([`verify.py`](src/evaluation/verify.py)): every fault
+that became a case (an alert before its claimed fix, production detection defaults) is verified as core-api would:
+baseline the 8 weeks before the case's first affected day, reporting from the day after the fix with up to two
+extensions, the extract excluding every alert's days. Recovery is compared with what really happened after the
+fix; savings with the counterfactual "fault persisted" minus metered, over the reporting days actually used. A
+verification counts only if its reporting period ends inside the split. Development split: 98 verifications.
+
+| Development split | Shared terms | Separate non-working terms | Separate, `abs_threshold_kwh` 10 |
+|---|---|---|---|
+| Recovery exactly right | 0.857 | 0.939 | **0.969** |
+| Closed although the fault is still there | 1 | 3 | **0** |
+| Recovered but reopened | 9 | 0 | **0** |
+| Savings claimed while the fault persists | 0 | 0 | 0 |
+| ESTIMATED: median abs error / bias | 3.6 % / −0.7 % | 2.5 % / +0.6 % | |
+| ESTIMATED: 90 % CI coverage | 0.64 | 0.67 | |
+| INDICATIVE: median abs error | 5.7 % | 3.9 % | |
+
+- **Shared terms reopen recovered cases:** 9 of 75 judged `PARTIALLY_RECOVERED`, the weekday shoulder-hour slope
+  moving weekend predictions with the weather, as in detection.
+- **The three cases closed too early** are lights left partly on, 10–12 kWh a day still (32–39 % of the fault).
+  The `RECOVERED` limit is max(0.1 × F, `abs_threshold_kwh`); with 15 kWh the floor decides for small faults.
+  At 10 or 5 kWh all three stay open and no recovered case is reopened (identical results).
+- **WORSENED → NOT_RECOVERED (3 of 5)** is by design: with fewer than 8 fault days, WORSENED isn't claimed
+  (analytics §4.2); the case is reopened either way.
+- **The ESTIMATED interval is too narrow**, not the estimate wrong: errors are small, but systematic, while the
+  bootstrap only resamples days. Without a temperature term (4–7 fault days), coverage is 0.59 at 4.6 % median
+  error, the fault period's weather differing from the reporting period's; with it (≥ 8), 0.78 at 1.2 %. A
+  half-width about 1.8 times wider would cover 90 %.

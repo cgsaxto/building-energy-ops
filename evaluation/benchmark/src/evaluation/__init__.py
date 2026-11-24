@@ -2,6 +2,7 @@
 
     evaluation run --data .benchmark --split dev --out evaluation/artifacts
     evaluation tune --data .benchmark --out evaluation/artifacts      (development split only)
+    evaluation verify --data .benchmark --split dev --out evaluation/artifacts
 
 The development split (January-September) is for looking and tuning. The test split (October-December) is
 scored once, at the end of Phase 6, with the parameters and model chosen on the development split.
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from analytics import towt
 
-from evaluation import baseline, detect, score, tune
+from evaluation import baseline, detect, score, tune, verify
 from evaluation.data import SPLITS, Benchmark
 
 
@@ -116,7 +117,21 @@ def main(argv: list[str] | None = None) -> int:
     tuning.add_argument("--out", type=Path, required=True)
     tuning.add_argument("--workers", type=int)
     tuning.add_argument("--reuse", type=Path, help="an earlier tuning.json on the same benchmark and code")
+    checking = sub.add_parser("verify", help="verification of every case against the truth, both TOWT variants")
+    checking.add_argument("--data", type=Path, required=True)
+    checking.add_argument("--split", choices=sorted(SPLITS), required=True)
+    checking.add_argument("--out", type=Path, required=True)
+    checking.add_argument("--workers", type=int)
     args = parser.parse_args(argv)
+
+    if args.command == "verify":
+        v = verify.run(args.data, args.split, workers=args.workers)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / f"verification-{args.split}.json").write_text(json.dumps(v, indent=2) + "\n", encoding="utf-8")
+        text = verify.markdown(v)
+        (args.out / f"verification-{args.split}.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     if args.command == "tune":
         reuse = json.loads(args.reuse.read_text(encoding="utf-8")) if args.reuse else None
