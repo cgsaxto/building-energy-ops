@@ -96,6 +96,22 @@ A **candidate** is emitted when flagged days form a run of ≥ `min_consecutive`
 activity hours raise `expected` (occupied profile); the day still counts as non-working, so waste *after* an
 event is still caught.
 
+**Days that couldn't be judged (6b-3).** Within one run of consecutive non-working dates, a day skipped for
+`INCOMPLETE_DATA` between two flagged days doesn't break the run: the clock change's rejected HDF rows
+(ADR-0019) or a meter gap say nothing either way. Only `INCOMPLETE_DATA` bridges; any evaluated day that isn't
+flagged, or a gap in the dates, ends the run, and a run starts and ends on flagged days. The candidate keeps the
+two apart:
+
+- **span** `first_day..last_day`, used for the case occurrence and for training exclusions;
+- **evidence** `days`: the flagged days, the only source of kWh, € and severity, and the only days counted
+  towards `min_consecutive`;
+- `unassessed_days`: inside the span, not judged. core-api stores them on the candidate and the occurrence and
+  shows each occurrence's `evidenceDays` and `unassessedDays`; a result whose unassessed day lies outside the
+  span or is also evidence is rejected.
+
+Found on the live not-fixed story: 24 and 26 Oct 2026 (bank holiday Monday) were flagged, 25 Oct was skipped
+for the clock change, and the fault still there went unreported.
+
 | Parameter | Default | Tuned in |
 |---|---|---|
 | `rel_threshold` | 0.1 (was 0.5) | Phase 6b-2, development split; 0.1 is the floor of the tuning |

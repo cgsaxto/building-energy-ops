@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -37,12 +38,17 @@ class CaseRepository {
 	}
 
 	/**
-	 * @param excessKwh   anomaly candidates only
-	 * @param estCostEur  anomaly candidates only
-	 * @param findingType data-quality findings only
+	 * @param unassessedDays inside firstDay..lastDay, not judged (anomaly candidates only; 6b-3)
+	 * @param excessKwh      anomaly candidates only
+	 * @param estCostEur     anomaly candidates only
+	 * @param findingType    data-quality findings only
 	 */
-	record Occurrence(Source source, UUID sourceId, LocalDate firstDay, LocalDate lastDay, BigDecimal excessKwh,
-			BigDecimal estCostEur, String findingType) {
+	record Occurrence(Source source, UUID sourceId, LocalDate firstDay, LocalDate lastDay,
+			List<LocalDate> unassessedDays, BigDecimal excessKwh, BigDecimal estCostEur, String findingType) {
+
+		Occurrence {
+			unassessedDays = List.copyOf(unassessedDays);
+		}
 	}
 
 	private final JdbcClient jdbc;
@@ -121,8 +127,9 @@ class CaseRepository {
 		return jdbc.sql(sql.toString()).params(params).query(CaseRepository::row).list();
 	}
 
-	record OccurrenceRow(String source, UUID sourceId, LocalDate firstDay, LocalDate lastDay, BigDecimal excessKwh,
-			BigDecimal estCostEur, String findingType, Instant detectedAt) {
+	record OccurrenceRow(String source, UUID sourceId, LocalDate firstDay, LocalDate lastDay,
+			List<LocalDate> unassessedDays, BigDecimal excessKwh, BigDecimal estCostEur, String findingType,
+			Instant detectedAt) {
 	}
 
 	List<OccurrenceRow> occurrences(UUID caseId) {
@@ -130,8 +137,8 @@ class CaseRepository {
 			.param(caseId)
 			.query((rs, n) -> new OccurrenceRow(rs.getString("source"), rs.getObject("source_id", UUID.class),
 					rs.getObject("first_day", LocalDate.class), rs.getObject("last_day", LocalDate.class),
-					rs.getBigDecimal("excess_kwh"), rs.getBigDecimal("est_cost_eur"), rs.getString("finding_type"),
-					instant(rs, "detected_at")))
+					dates(rs, "unassessed_days"), rs.getBigDecimal("excess_kwh"), rs.getBigDecimal("est_cost_eur"),
+					rs.getString("finding_type"), instant(rs, "detected_at")))
 			.list();
 	}
 
@@ -222,12 +229,25 @@ class CaseRepository {
 
 	void insertOccurrence(UUID caseId, Occurrence o, Instant at) {
 		jdbc.sql("""
-				INSERT INTO case_occurrence (id, case_id, source, source_id, first_day, last_day, excess_kwh,
-				                             est_cost_eur, finding_type, detected_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				INSERT INTO case_occurrence (id, case_id, source, source_id, first_day, last_day, unassessed_days,
+				                             excess_kwh, est_cost_eur, finding_type, detected_at)
+				VALUES (?, ?, ?, ?, ?, ?, CAST(? AS date[]), ?, ?, ?, ?)
 				""").params(Uuids.v7(), caseId, o.source().name(), o.sourceId(), o.firstDay(), o.lastDay(),
+					o.unassessedDays().stream().map(LocalDate::toString).collect(Collectors.joining(",", "{", "}")),
 					o.excessKwh(), o.estCostEur(), o.findingType(), utc(at))
 			.update();
+	}
+
+	private static List<LocalDate> dates(ResultSet rs, String column) throws SQLException {
+		java.sql.Array array = rs.getArray(column);
+		if (array == null) {
+			return List.of();
+		}
+		List<LocalDate> days = new ArrayList<>();
+		for (Object d : (Object[]) array.getArray()) {
+			days.add(((java.sql.Date) d).toLocalDate());
+		}
+		return List.copyOf(days);
 	}
 
 	private static AnomalyCase row(ResultSet rs, int n) throws SQLException {

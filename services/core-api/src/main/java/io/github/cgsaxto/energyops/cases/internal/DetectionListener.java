@@ -1,6 +1,8 @@
 package io.github.cgsaxto.energyops.cases.internal;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import io.github.cgsaxto.energyops.analysis.AnomalyDetected;
@@ -32,18 +34,19 @@ class DetectionListener {
 		BigDecimal cost = opening.weeklyCost(event.buildingId(), event.firstDay(), event.excessKwh());
 		opening.record(new Detection(type, event.buildingId(), null,
 				new Occurrence(Source.ANOMALY_CANDIDATE, event.candidateId(), event.firstDay(), event.lastDay(),
-						event.excessKwh(), cost, null),
+						event.unassessedDays(), event.excessKwh(), cost, null),
 				opening.severityFor(cost), event.batchId(),
 				Map.of("candidate", event.candidateId().toString(), "firstDay", event.firstDay().toString(),
-						"lastDay", event.lastDay().toString(), "excessKwh", event.excessKwh().toPlainString(),
-						"estCostEurPerWeek", cost.toPlainString())));
+						"lastDay", event.lastDay().toString(), "unassessedDays",
+						event.unassessedDays().stream().map(LocalDate::toString).toList(), "excessKwh",
+						event.excessKwh().toPlainString(), "estCostEurPerWeek", cost.toPlainString())));
 	}
 
 	@ApplicationModuleListener
 	void on(DataQualityIssueFound event) {
 		opening.record(new Detection(CaseType.DATA_QUALITY, event.buildingId(), event.meterId(),
-				new Occurrence(Source.DATA_QUALITY_FINDING, event.findingId(), event.day(), event.day(), null, null,
-						event.type()),
+				new Occurrence(Source.DATA_QUALITY_FINDING, event.findingId(), event.day(), event.day(), List.of(),
+						null, null, event.type()),
 				opening.dataQualitySeverity(), event.batchId(),
 				Map.of("finding", event.findingId().toString(), "findingType", event.type(), "day",
 						event.day().toString())));

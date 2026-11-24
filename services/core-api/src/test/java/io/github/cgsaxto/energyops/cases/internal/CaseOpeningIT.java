@@ -288,7 +288,7 @@ class CaseOpeningIT extends IntegrationTestSupport {
 	private static AnomalyDetected anomaly(UUID candidate, UUID building, String first, String last, String excess) {
 		BigDecimal e = new BigDecimal(excess);
 		return new AnomalyDetected(candidate, UUID.randomUUID(), building, "NON_WORKING_DAY_HIGH_USAGE",
-				LocalDate.parse(first), LocalDate.parse(last), e.add(BigDecimal.TEN), BigDecimal.TEN, e,
+				LocalDate.parse(first), LocalDate.parse(last), List.of(), e.add(BigDecimal.TEN), BigDecimal.TEN, e,
 				new BigDecimal("2.5"), null);
 	}
 

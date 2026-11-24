@@ -131,8 +131,14 @@ class CaseService {
 			Dismissal dismissal, int reopenCount, int extensions, boolean unverified, long version) {
 	}
 
-	record Occurrence(String source, LocalDate firstDay, LocalDate lastDay, BigDecimal excessKwh,
-			BigDecimal estCostEurPerWeek, String findingType, Instant detectedAt) {
+	/**
+	 * One detection of the case. {@code firstDay..lastDay} is the event's span; {@code evidenceDays} are the days in
+	 * it that were judged and flagged, and {@code unassessedDays} the ones that couldn't be judged (INCOMPLETE_DATA,
+	 * 6b-3). The excess comes from the evidence days only.
+	 */
+	record Occurrence(String source, LocalDate firstDay, LocalDate lastDay, List<LocalDate> evidenceDays,
+			List<LocalDate> unassessedDays, BigDecimal excessKwh, BigDecimal estCostEurPerWeek, String findingType,
+			Instant detectedAt) {
 	}
 
 	record HistoryEntry(String kind, String from, String to, Person actor, JsonNode details, Instant at) {
@@ -192,8 +198,10 @@ class CaseService {
 		LocalDate to = occurrences.stream().map(OccurrenceRow::lastDay).max(Comparator.naturalOrder())
 			.orElse(DublinTime.localDate(s.openedAt())).plusDays(CONTEXT_DAYS);
 		return new CaseDetail(views.view(c),
-				occurrences.stream().map(o -> new Occurrence(o.source(), o.firstDay(), o.lastDay(), o.excessKwh(),
-						o.estCostEur(), o.findingType(), o.detectedAt())).toList(),
+				occurrences.stream().map(o -> new Occurrence(o.source(), o.firstDay(), o.lastDay(),
+						o.firstDay().datesUntil(o.lastDay().plusDays(1)).filter(d -> !o.unassessedDays().contains(d))
+							.toList(),
+						o.unassessedDays(), o.excessKwh(), o.estCostEur(), o.findingType(), o.detectedAt())).toList(),
 				cases.history(s.id()).stream().map(e -> new HistoryEntry(e.kind(), e.from(), e.to(),
 						views.person(e.actor()), json.readTree(e.details()), e.at())).toList(),
 				cases.comments(s.id()).stream().map(m -> new Comment(m.id(), views.person(m.author()), m.body(), m.at()))

@@ -141,3 +141,18 @@ in `detection.run`, and `rel_threshold` 0.1, `abs_threshold_kwh` 15, `min_hours_
 `AnalysisProperties`. 0.1 is the floor of the tuning, not extended further: of the two events still missed, one
 adds about 5 kWh a day and stays under `abs_threshold` at any `rel_threshold`, and the simulator's 2–6 % noise
 flatters thresholds this low. The test split is scored once, in 6f.
+
+## 6b-3: runs across days that couldn't be judged (2026-11-24)
+
+The rule ([analytics §3](../../docs/analytics.md#non_working_day_high_usage-mvp)): inside one run of non-working
+dates, a day skipped for `INCOMPLETE_DATA` between two flagged days no longer breaks the run. It is part of the
+candidate's span, listed in `unassessed_days`, and adds no evidence.
+
+The benchmark now reproduces the HDF gap it was found on: the four half-hour intervals per meter whose end wall
+time repeats at the autumn clock change are dropped, as the platform rejects them (ADR-0019). That leaves 22 of
+25 hours complete on 26 Oct 2025, so the day is skipped, as on the live stack.
+
+**Effect on the development split, thresholds fixed at 6b-2's: none.** Recall 0.983, 1 false case, delay 2
+days, before and after; no alert bridges an unjudged day. Of the split's 28 incomplete non-working days, one has
+fault days on both sides, and neither neighbour was flagged (a 10 % creep). The case the rule exists for, the
+clock change, is on 26 Oct 2025, in the test split: it shows there in 6f, and on the live not-fixed story now.

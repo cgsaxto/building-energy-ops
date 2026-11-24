@@ -87,6 +87,7 @@ STORIES = {
         savings="NOT_ESTIMABLE",  # the fault is still there: no saving to report yet
         savings_reason="FAULT_NOT_RECOVERED",
         case_after="INVESTIGATING",
+        final_checks=("clock-change-weekend-occurrence",),
         **CORK,
     ),
     # Secondary scenario 4: three faulty weekends before the fix, so savings can be ESTIMATED.
@@ -325,4 +326,26 @@ def _dublin_data_quality_case(api, check, await_value):
     )
 
 
-FINAL_CHECKS = {"no-galway-case": _no_galway_case, "dublin-meter-2-data-quality-case": _dublin_data_quality_case}
+def _clock_change_weekend_occurrence(api, check, await_value):
+    """6b-3: the fault still there on 24-26 Oct (bank holiday Monday) is found although 25 Oct, the clock change,
+    can't be judged; the occurrence keeps its span apart from the days with evidence."""
+
+    def occurrence():
+        _, detail, _ = api.call("GET", "/api/v1/cases/EN-2026-0001", "energy.manager")
+        return next((o for o in detail["occurrences"] if o["firstDay"] == "2026-10-24"), None)
+
+    o = await_value(occurrence, "the 24-26 Oct occurrence of EN-2026-0001")
+    check(
+        o["lastDay"] == "2026-10-26"
+        and o["evidenceDays"] == ["2026-10-24", "2026-10-26"]
+        and o["unassessedDays"] == ["2026-10-25"],
+        f"EN-2026-0001 spans {o['firstDay']}..{o['lastDay']}: evidence {o['evidenceDays']}, "
+        f"not judged {o['unassessedDays']} (the clock change)",
+    )
+
+
+FINAL_CHECKS = {
+    "no-galway-case": _no_galway_case,
+    "dublin-meter-2-data-quality-case": _dublin_data_quality_case,
+    "clock-change-weekend-occurrence": _clock_change_weekend_occurrence,
+}

@@ -109,4 +109,7 @@ real results, which a Java integration test would have to fake.
    and before it sends completion. On redelivery the result is reused and completion is sent; the case is
    opened exactly once.
 7. **Clock change.** Sun 25 Oct 2026 has 50 half-hour intervals. If the sample shows the ambiguous hour
-   can't be resolved, those rows are rejected and shown as a gap, not guessed.
+   can't be resolved, those rows are rejected and shown as a gap, not guessed. The day then can't be judged
+   (22 of 25 hours complete), but it doesn't hide a fault around it: in the not-fixed variant, 24–26 Oct is one
+   occurrence with evidence on 24 and 26 Oct and 25 Oct listed as not judged (`make demo-check
+   STORY=brightwater-oct-2026-not-fixed` checks it).

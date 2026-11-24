@@ -123,8 +123,12 @@ def run(manifest: dict, data: bytes, model_version: str, *, separate_non_working
         )
 
     result["evaluated_days"] = [_rounded(d) for d in days]
+    skipped = result["skipped_days"]
+    incomplete = {dt.date.fromisoformat(d["date"]) for d in skipped if d["reason"] == "INCOMPLETE_DATA"}
     result["candidates"] = [
-        _candidate(run_days) for run_days in _flagged_runs(days) if len(run_days) >= p["min_consecutive_days"]
+        _candidate(evidence, unassessed)
+        for evidence, unassessed in _flagged_runs(days, incomplete)
+        if len(evidence) >= p["min_consecutive_days"]
     ]
     contracts.validate(result, "result.schema.json")
     return result
@@ -143,22 +147,51 @@ def _dates(date_range: dict) -> tuple[dt.date, dt.date]:
     return dt.date.fromisoformat(date_range["from"]), dt.date.fromisoformat(date_range["to"])
 
 
-def _flagged_runs(days: list[dict]) -> list[list[dict]]:
-    """Runs of flagged non-working days on consecutive calendar dates (Sat + Sun, or a holiday weekend)."""
-    runs, current = [], []
-    for day in days:
-        if day["flagged"] and current and day["date"] == current[-1]["date"] + dt.timedelta(days=1):
-            current.append(day)
+def _flagged_runs(days: list[dict], incomplete: set[dt.date]) -> list[tuple[list[dict], list[dt.date]]]:
+    """Runs of flagged non-working days on consecutive calendar dates (Sat + Sun, or a holiday weekend), each
+    with the days inside it that couldn't be judged.
+
+    A day skipped for ``INCOMPLETE_DATA`` between two flagged days of the same run of non-working dates
+    doesn't break the run: the clock change's rejected HDF rows (ADR-0019) or a meter gap say nothing either
+    way. It is part of the run's span but not of its evidence: it adds no kWh and doesn't count towards
+    ``min_consecutive_days``. Only ``INCOMPLETE_DATA`` bridges; an evaluated day that isn't flagged, or a gap
+    in the dates, ends the run. A run starts and ends on flagged days.
+    """
+    judged = [(d["date"], d) for d in days]
+    entries = sorted(judged + [(date, None) for date in incomplete], key=lambda e: e[0])
+    runs: list[tuple[list[dict], list[dt.date]]] = []
+    evidence: list[dict] = []
+    unassessed: list[dt.date] = []
+    pending: list[dt.date] = []  # incomplete days after the run's last flagged day
+    previous: dt.date | None = None
+
+    def close() -> None:
+        if evidence:
+            runs.append((list(evidence), list(unassessed)))
+        evidence.clear()
+        unassessed.clear()
+        pending.clear()
+
+    for date, day in entries:
+        consecutive = previous is not None and date == previous + dt.timedelta(days=1)
+        if not consecutive:
+            close()
+        if day is None:
+            if evidence:
+                pending.append(date)
+        elif day["flagged"]:
+            unassessed.extend(pending)
+            pending.clear()
+            evidence.append(day)
         else:
-            if current:
-                runs.append(current)
-            current = [day] if day["flagged"] else []
-    if current:
-        runs.append(current)
+            close()
+        previous = date
+    close()
     return runs
 
 
-def _candidate(days: list[dict]) -> dict:
+def _candidate(days: list[dict], unassessed: list[dt.date]) -> dict:
+    """``days``: the evidence, one entry per judged day; ``unassessed``: inside first..last, not judged."""
     actual = sum(d["actual_kwh"] for d in days)
     expected = sum(d["expected_kwh"] for d in days)
     return {
@@ -170,6 +203,7 @@ def _candidate(days: list[dict]) -> dict:
         "excess_kwh": round(actual - expected, 3),
         "score": round((actual - expected) / expected, 4) if expected > 0 else 0.0,
         "days": [_rounded(d) for d in days],
+        "unassessed_days": [d.isoformat() for d in unassessed],
     }
 
 

@@ -136,7 +136,8 @@
           "expected_kwh",
           "excess_kwh",
           "score",
-          "days"
+          "days",
+          "unassessed_days"
         ],
         "properties": {
           "type": {
@@ -144,11 +145,13 @@
           },
           "first_day": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "First day of the span: always a flagged day with evidence"
           },
           "last_day": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Last day of the span: always a flagged day with evidence"
           },
           "actual_kwh": {
             "type": "number"
@@ -167,7 +170,16 @@
             "type": "array",
             "items": {
               "$ref": "#/$defs/day"
-            }
+            },
+            "description": "The evidence: one entry per flagged day of the span, with its figures"
+          },
+          "unassessed_days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Days inside first_day..last_day that weren't judged (INCOMPLETE_DATA): part of the span, not of the evidence; they add no kWh (docs/analytics.md §3)"
           }
         }
       }
@@ -192,7 +204,7 @@
               "NO_MODEL",
               "NO_NON_WORKING_TRAINING_DAYS"
             ],
-            "description": "NO_NON_WORKING_TRAINING_DAYS: fewer than 2 complete, non-excluded non-working days in the training window (docs/analytics.md \u00a73)"
+            "description": "NO_NON_WORKING_TRAINING_DAYS: fewer than 2 complete, non-excluded non-working days in the training window (docs/analytics.md §3)"
           }
         }
       }

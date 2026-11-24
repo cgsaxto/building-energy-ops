@@ -148,6 +148,49 @@ class AnalysisPipelineIT extends IntegrationTestSupport {
 			.containsEntry("low_confidence", false);
 	}
 
+	/** 24-26 Oct 2026 (bank holiday Monday) with the clock change's 25 Oct unjudged, as analytics reports it. */
+	private static String spanningTheClockChange(String unassessed) {
+		return """
+				{"type":"NON_WORKING_DAY_HIGH_USAGE","first_day":"2026-10-24","last_day":"2026-10-26",
+				 "actual_kwh":469.367,"expected_kwh":120.548,"excess_kwh":348.819,"score":2.8936,
+				 "days":[{"date":"2026-10-24","actual_kwh":243.189,"expected_kwh":60.303,"excess_kwh":182.886,
+				          "hours_above_upper":12,"complete_share":1.0,"flagged":true},
+				         {"date":"2026-10-26","actual_kwh":226.178,"expected_kwh":60.245,"excess_kwh":165.933,
+				          "hours_above_upper":11,"complete_share":1.0,"flagged":true}],
+				 "unassessed_days":["%s"]}""".formatted(unassessed);
+	}
+
+	@Test
+	void aSpanKeepsTheDayThatCouldntBeJudgedApartFromItsEvidence() throws Exception {
+		UUID job = newWeekendJob("APK-01", "10000000971", LocalDate.of(2026, 10, 26));
+		awaitRequests(job, 1);
+
+		sendCompletion(job, writeResult(job, spanningTheClockChange("2026-10-25"), null));
+
+		await(() -> "COMPLETED".equals(status(job)), "job completed");
+		assertThat(candidates(job)).singleElement().satisfies(c -> assertThat(c.get("unassessed_days").toString())
+			.isEqualTo("{2026-10-25}"));
+		assertThat(anomalies(job)).singleElement().satisfies(a -> {
+			assertThat(a.firstDay()).isEqualTo(LocalDate.of(2026, 10, 24));
+			assertThat(a.lastDay()).isEqualTo(LocalDate.of(2026, 10, 26));
+			assertThat(a.unassessedDays()).containsExactly(LocalDate.of(2026, 10, 25));
+			assertThat(a.evidenceDays()).containsExactly(LocalDate.of(2026, 10, 24), LocalDate.of(2026, 10, 26));
+		});
+	}
+
+	@Test
+	void anUnassessedDayThatIsAlsoEvidenceOrOutsideTheSpanIsRejected() throws Exception {
+		UUID job = newWeekendJob("APL-01", "10000000972", LocalDate.of(2026, 10, 26));
+		awaitRequests(job, 1);
+
+		sendCompletion(job, writeResult(job, spanningTheClockChange("2026-10-24"), null)); // also an evidence day
+
+		Thread.sleep(4000);
+		assertThat(status(job)).isEqualTo("QUEUED");
+		assertThat(appliedCount(job)).isZero();
+		assertThat(candidates(job)).isEmpty();
+	}
+
 	@Test
 	void duplicateCompletionMessagesAreAppliedOnce() throws Exception {
 		UUID job = newWeekendJob("APB-01", "10000000962");
@@ -319,12 +362,16 @@ class AnalysisPipelineIT extends IntegrationTestSupport {
 
 	/** Writes a contract-valid results.json; returns its SHA-256. */
 	private String writeResult(UUID job, boolean withCandidate, String extractShaOverride) {
-		JsonNode manifest = Contracts.JSON.readTree(object("jobs/" + job + "/manifest.json"));
 		String candidates = !withCandidate ? "" : """
 				{"type":"NON_WORKING_DAY_HIGH_USAGE","first_day":"2026-10-03","last_day":"2026-10-04",
 				 "actual_kwh":460.422,"expected_kwh":125.073,"excess_kwh":335.349,"score":2.6812,
 				 "days":[{"date":"2026-10-03","actual_kwh":252.981,"expected_kwh":65.644,"excess_kwh":187.337,
-				          "hours_above_upper":12,"complete_share":1.0,"flagged":true}]}""";
+				          "hours_above_upper":12,"complete_share":1.0,"flagged":true}],"unassessed_days":[]}""";
+		return writeResult(job, candidates, extractShaOverride);
+	}
+
+	private String writeResult(UUID job, String candidates, String extractShaOverride) {
+		JsonNode manifest = Contracts.JSON.readTree(object("jobs/" + job + "/manifest.json"));
 		String result = """
 				{"schema_version":1,"job_id":"%s","kind":"DETECTION","extract_sha256":"%s","model_version":"fake-analytics",
 				 "model":{"type":"TOWT","status":"FITTED","training_hours":1344,"parameters":152,"cv_rmse":0.0636,
@@ -351,13 +398,17 @@ class AnalysisPipelineIT extends IntegrationTestSupport {
 	// --- Helpers ------------------------------------------------------------------------------------
 
 	private UUID newWeekendJob(String code, String mprn) throws Exception {
+		return newWeekendJob(code, mprn, LocalDate.of(2026, 10, 4));
+	}
+
+	/** A detection job for the run of non-working days up to {@code day}, whose file is imported. */
+	private UUID newWeekendJob(String code, String mprn, LocalDate day) throws Exception {
 		postJson("/api/v1/buildings", userToken("energy.manager"), """
 				{"code":"%s","name":"%s","latitude":51.9,"longitude":-8.47,"stationId":"cork-airport"}
 				""".formatted(code, code));
 		postJson("/api/v1/buildings/" + code + "/meters", userToken("energy.manager"), "{\"mprn\":\"" + mprn + "\"}");
-		LocalDate sunday = LocalDate.of(2026, 10, 4);
 		upload("/api/v1/imports", ingestionToken("readings:write"), code + ".csv",
-				SyntheticHdf.file(SyntheticHdf.lines(mprn, sunday, sunday, "kW", false)), Map.of());
+				SyntheticHdf.file(SyntheticHdf.lines(mprn, day, day, "kW", false)), Map.of());
 		imports.processPending();
 		await(() -> !jobIds(code).isEmpty(), "job for " + code);
 		return jobIds(code).getFirst();

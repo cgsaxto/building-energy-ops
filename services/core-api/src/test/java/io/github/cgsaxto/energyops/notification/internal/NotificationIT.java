@@ -266,7 +266,7 @@ class NotificationIT extends IntegrationTestSupport {
 
 	private static AnomalyDetected anomaly(UUID building, UUID batch) {
 		return new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(), building, "NON_WORKING_DAY_HIGH_USAGE",
-				LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), new BigDecimal("460"), new BigDecimal("125"),
+				LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), List.of(), new BigDecimal("460"), new BigDecimal("125"),
 				new BigDecimal("335"), new BigDecimal("2.68"), batch);
 	}
 

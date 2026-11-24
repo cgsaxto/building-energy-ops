@@ -233,6 +233,35 @@ class CaseApiIT extends IntegrationTestSupport {
 
 	// --- Helpers ------------------------------------------------------------------------------------
 
+	@Test
+	void anOccurrenceShowsItsSpanTheDaysWithEvidenceAndTheDayThatCouldntBeJudged() throws Exception {
+		String ref = openCase("CAZ-01", "10000001197", "fm.cork");
+		UUID building = jdbc.sql("SELECT id FROM building WHERE code = 'CAZ-01'").query(UUID.class).single();
+		// The fault still there on the clock-change weekend: 25 Oct couldn't be judged (6b-3).
+		AnomalyDetected later = new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(), building,
+				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 24), LocalDate.of(2026, 10, 26),
+				List.of(LocalDate.of(2026, 10, 25)), new BigDecimal("469.367"), new BigDecimal("120.548"),
+				new BigDecimal("348.819"), new BigDecimal("2.89"), null);
+		tx.executeWithoutResult(s -> publisher.publishEvent(later));
+		await(() -> JSON.readTree(get("/api/v1/cases/" + ref, token("fm.cork")).body()).get("occurrences").size() == 2);
+
+		JsonNode detail = JSON.readTree(get("/api/v1/cases/" + ref, token("fm.cork")).body());
+		JsonNode first = detail.get("occurrences").get(0);
+		assertThat(first.get("evidenceDays").valueStream().map(JsonNode::asString))
+			.containsExactly("2026-10-03", "2026-10-04");
+		assertThat(first.get("unassessedDays")).isEmpty();
+		JsonNode second = detail.get("occurrences").get(1);
+		assertThat(second.get("firstDay").asString()).isEqualTo("2026-10-24");
+		assertThat(second.get("lastDay").asString()).isEqualTo("2026-10-26");
+		assertThat(second.get("evidenceDays").valueStream().map(JsonNode::asString))
+			.containsExactly("2026-10-24", "2026-10-26");
+		assertThat(second.get("unassessedDays").valueStream().map(JsonNode::asString)).containsExactly("2026-10-25");
+		JsonNode added = detail.get("history").valueStream()
+			.filter(h -> h.get("kind").asString().equals("OCCURRENCE_ADDED")).findFirst().orElseThrow();
+		assertThat(added.get("details").get("unassessedDays").valueStream().map(JsonNode::asString))
+			.containsExactly("2026-10-25");
+	}
+
 	/** A building with one meter and these facility managers, and a High case from a fault weekend. */
 	private String openCase(String code, String mprn, String... facilityManagers) throws InterruptedException {
 		String manager = token("energy.manager");
@@ -247,7 +276,7 @@ class CaseApiIT extends IntegrationTestSupport {
 		UUID building = jdbc.sql("SELECT id FROM building WHERE code = ?").param(code).query(UUID.class).single();
 		BigDecimal excess = new BigDecimal("335.349");
 		AnomalyDetected event = new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(), building,
-				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4),
+				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), List.of(),
 				new BigDecimal("460.422"), new BigDecimal("125.073"), excess, new BigDecimal("2.68"), null);
 		tx.executeWithoutResult(s -> publisher.publishEvent(event));
 		await(() -> !references(building).isEmpty());

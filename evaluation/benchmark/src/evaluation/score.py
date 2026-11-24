@@ -147,5 +147,6 @@ def score(bench: Benchmark, alerts: list[Alert], split: str) -> dict:
             }
             for e in sorted(misses, key=lambda e: -e.rel_size)
         ],
+        "alerts_bridging_unjudged_days": sum(bool(a.unassessed) for a in mine),
         "false_alarm_list": [a.as_dict() for a, k in zip(mine, kinds, strict=True) if k == "false"],
     }

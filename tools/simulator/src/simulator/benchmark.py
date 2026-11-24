@@ -13,8 +13,8 @@ Each building gets up to four non-overlapping faults, each with a claimed fix an
 
 After the claimed fix the fault is ``RECOVERED`` (it ends), ``NOT_RECOVERED`` (it goes on), ``WORSENED`` (it goes
 on and lights are now also left on) or, for lighting, ``PARTIALLY_RECOVERED`` (some lights stay on). Planned
-activities (registered, so not faults), meter gaps and a Christmas shutdown of organisation non-working days
-make it harder.
+activities (registered, so not faults), meter gaps, the clock change's rejected HDF rows (ADR-0019) and a
+Christmas shutdown of organisation non-working days make it harder.
 
 Output folder::
 
@@ -313,7 +313,7 @@ def _building(benchmark: Benchmark, code: str, weather: Weather, out: Path) -> l
                 if lo <= local < hi:
                     kwp = building_kw(b, start, weather, persisted[fid]) * noise
                     row[2] = (row[2] or 0.0) + kwp * 0.5
-            if any(g.window.contains(local) for g in gaps if g.mprn == meter.mprn):
+            if any(g.window.contains(local) for g in gaps if g.mprn == meter.mprn) or ambiguous_end(start):
                 continue
             hour = start.replace(minute=0)
             hourly_kwh[hour] = hourly_kwh.get(hour, 0.0) + kw * 0.5
@@ -326,6 +326,14 @@ def _building(benchmark: Benchmark, code: str, weather: Weather, out: Path) -> l
         [code, day.isoformat(), f"{v[0]:.3f}", f"{v[1]:.3f}", "" if v[2] is None else f"{v[2]:.3f}", v[3]]
         for day, v in sorted(daily.items())
     ]
+
+
+def ambiguous_end(start_utc: dt.datetime) -> bool:
+    """True if the interval's end, as Irish wall time (how HDF labels it), occurs twice: the autumn clock change.
+    The platform rejects those rows rather than guess which is which (ADR-0019), so the benchmark drops them too:
+    4 half-hour intervals per meter on the last Sunday of October."""
+    wall = (start_utc + dt.timedelta(minutes=30)).astimezone(DUBLIN).replace(tzinfo=None)
+    return wall.replace(tzinfo=DUBLIN, fold=0).utcoffset() != wall.replace(tzinfo=DUBLIN, fold=1).utcoffset()
 
 
 def _after_fix(fault: Fault) -> tuple[dt.datetime, dt.datetime]:

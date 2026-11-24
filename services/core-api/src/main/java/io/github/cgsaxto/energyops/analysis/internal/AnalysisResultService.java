@@ -9,6 +9,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 import software.amazon.awssdk.services.s3.S3Client;
@@ -248,21 +252,50 @@ class AnalysisResultService {
 		BigDecimal expected = c.get("expected_kwh").decimalValue();
 		BigDecimal excess = c.get("excess_kwh").decimalValue();
 		BigDecimal score = c.get("score").decimalValue();
+		List<LocalDate> unassessed = unassessedDays(c, first, last);
 		Map<String, Object> row = jdbc.sql("""
 				INSERT INTO anomaly_candidate (id, job_id, building_id, type, first_day, last_day, actual_kwh,
-				                               expected_kwh, excess_kwh, score)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				                               expected_kwh, excess_kwh, score, unassessed_days)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS date[]))
 				ON CONFLICT (building_id, type, first_day, last_day) DO UPDATE
 				SET job_id = EXCLUDED.job_id, actual_kwh = EXCLUDED.actual_kwh, expected_kwh = EXCLUDED.expected_kwh,
-				    excess_kwh = EXCLUDED.excess_kwh, score = EXCLUDED.score, updated_at = now()
+				    excess_kwh = EXCLUDED.excess_kwh, score = EXCLUDED.score,
+				    unassessed_days = EXCLUDED.unassessed_days, updated_at = now()
 				RETURNING id, (xmax = 0) AS inserted
 				""").params(Uuids.v7(), jobId, buildingId, c.get("type").asString(), first, last, actual, expected,
-					excess, score)
+					excess, score, dateArray(unassessed))
 			.query().singleRow();
 		if (Boolean.TRUE.equals(row.get("inserted"))) {
 			events.publishEvent(new AnomalyDetected((UUID) row.get("id"), jobId, buildingId, c.get("type").asString(),
-					first, last, actual, expected, excess, score, batchId));
+					first, last, unassessed, actual, expected, excess, score, batchId));
 		}
+	}
+
+	/**
+	 * The candidate's days inside its span that weren't judged (6b-3). Each must lie strictly inside first..last
+	 * and not be one of its evidence days: otherwise span and evidence would contradict each other (threat model
+	 * T3: results are checked, not trusted).
+	 */
+	private static List<LocalDate> unassessedDays(JsonNode c, LocalDate first, LocalDate last) {
+		Set<LocalDate> evidence = new HashSet<>();
+		for (JsonNode d : c.get("days")) {
+			evidence.add(LocalDate.parse(d.get("date").asString()));
+		}
+		List<LocalDate> unassessed = new ArrayList<>();
+		for (JsonNode d : c.path("unassessed_days")) {
+			LocalDate day = LocalDate.parse(d.asString());
+			if (!day.isAfter(first) || !day.isBefore(last) || evidence.contains(day)) {
+				throw new InvalidAnalysisResultException("unassessed day " + day + " isn't strictly inside the span "
+						+ first + ".." + last + " or is also evidence");
+			}
+			unassessed.add(day);
+		}
+		return List.copyOf(new TreeSet<>(unassessed));
+	}
+
+	/** A PostgreSQL date[] literal, e.g. {2026-10-25}. */
+	static String dateArray(List<LocalDate> days) {
+		return days.stream().map(LocalDate::toString).collect(Collectors.joining(",", "{", "}"));
 	}
 
 	private static String textOrNull(JsonNode node) {

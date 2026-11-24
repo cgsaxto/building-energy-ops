@@ -247,7 +247,7 @@ class TrainingExclusionIT extends IntegrationTestSupport {
 				 "candidates":[{"type":"NON_WORKING_DAY_HIGH_USAGE","first_day":"2026-10-03","last_day":"2026-10-04",
 				   "actual_kwh":460.422,"expected_kwh":125.073,"excess_kwh":335.349,"score":2.6812,
 				   "days":[{"date":"2026-10-03","actual_kwh":252.981,"expected_kwh":65.644,"excess_kwh":187.337,
-				            "hours_above_upper":12,"complete_share":1.0,"flagged":true}]}]}
+				            "hours_above_upper":12,"complete_share":1.0,"flagged":true}],"unassessed_days":[]}]}
 				""".formatted(job, sha);
 		assertThat(Contracts.validate(Contracts.JSON.readTree(result), "result.schema.json")).isEmpty();
 		byte[] bytes = result.getBytes(StandardCharsets.UTF_8);

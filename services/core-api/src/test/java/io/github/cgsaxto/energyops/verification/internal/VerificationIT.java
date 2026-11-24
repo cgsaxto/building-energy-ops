@@ -398,7 +398,7 @@ class VerificationIT extends IntegrationTestSupport {
 	private Fixture openCase(String code, String mprn) throws Exception {
 		UUID building = building(code, mprn);
 		publish(new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(), building, "NON_WORKING_DAY_HIGH_USAGE",
-				LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), new BigDecimal("460.422"),
+				LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), List.of(), new BigDecimal("460.422"),
 				new BigDecimal("125.073"), new BigDecimal("335.349"), new BigDecimal("2.68"), null));
 		return new Fixture(building, mprn, awaitCase(building));
 	}

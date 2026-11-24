@@ -108,3 +108,25 @@ def test_the_extract_marks_the_christmas_shutdown_and_meter_gaps(generated):
     gaps = [g for g in spec(generated)["meter_gaps"] if g["mprn"].startswith("200001")]
     incomplete = [r for r in rows if r["intervals_present"] != r["intervals_expected"]]
     assert bool(gaps) == bool(incomplete)
+
+
+def test_the_autumn_clock_change_loses_the_rows_hdf_cant_label_as_the_platform_does(generated):
+    # As in core-api's contract sample: 23:00Z, 00:00Z and 01:00Z incomplete, 22 of 25 hours complete (< 90 %).
+    rows = [r for r in extract_rows(generated, "BEN-01") if r["local_date"] == "2025-10-26"]
+    meters = int(rows[0]["intervals_expected"]) // 2
+    present = {r["hour_start_utc"]: int(r["intervals_present"]) for r in rows}  # the day has two 23:00Z hours
+    assert len(rows) == 25
+    assert sum(int(r["intervals_expected"]) - int(r["intervals_present"]) for r in rows) == 4 * meters
+    incomplete = {h for h, n in present.items() if n < 2 * meters}
+    assert incomplete == {"2025-10-25T23:00:00Z", "2025-10-26T00:00:00Z", "2025-10-26T01:00:00Z"}
+    # Spring forward loses nothing: no wall time repeats.
+    spring = [r for r in extract_rows(generated, "BEN-01") if r["local_date"] == "2025-03-30"]
+    assert len(spring) == 23 and all(r["intervals_present"] == r["intervals_expected"] for r in spring)
+
+
+def test_ambiguous_end_matches_the_hdf_parser():
+    utc = dt.UTC
+    assert not benchmark.ambiguous_end(dt.datetime(2025, 10, 25, 23, 0, tzinfo=utc))  # ends 00:30 IST
+    assert benchmark.ambiguous_end(dt.datetime(2025, 10, 25, 23, 30, tzinfo=utc))  # ends 01:00 IST, and again GMT
+    assert benchmark.ambiguous_end(dt.datetime(2025, 10, 26, 1, 0, tzinfo=utc))  # ends 01:30 GMT
+    assert not benchmark.ambiguous_end(dt.datetime(2025, 10, 26, 1, 30, tzinfo=utc))  # ends 02:00 GMT

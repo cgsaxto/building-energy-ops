@@ -90,6 +90,7 @@ def markdown(r: dict) -> str:
         f"{d['cases']['false']} (precision {d['case_precision']}) |",
         f"| Alert precision / event recall / F1 | {d['precision']} / {d['recall']} / {d['f1']} |",
         f"| Delay, days (median / P90) | {d['delay_days']['median']} / {d['delay_days']['p90']} |",
+        f"| Alerts bridging a day that couldn't be judged | {d['alerts_bridging_unjudged_days']} |",
         "",
         "| Recall by | Events | Detected | Recall |",
         "|---|---|---|---|",

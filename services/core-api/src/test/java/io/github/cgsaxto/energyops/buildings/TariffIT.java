@@ -147,7 +147,7 @@ class TariffIT extends IntegrationTestSupport {
 
 	private void detect(UUID building, String first, String last) {
 		AnomalyDetected event = new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(), building,
-				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.parse(first), LocalDate.parse(last), new BigDecimal("460.422"),
+				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.parse(first), LocalDate.parse(last), List.of(), new BigDecimal("460.422"),
 				new BigDecimal("125.073"), new BigDecimal("335.349"), new BigDecimal("2.68"), null);
 		tx.executeWithoutResult(s -> publisher.publishEvent(event));
 	}

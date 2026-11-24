@@ -118,7 +118,7 @@ class BuildingManagementIT extends IntegrationTestSupport {
 		create("BMD-01", null); // no meters, but a case refers to it
 		UUID building = jdbc.sql("SELECT id FROM building WHERE code = 'BMD-01'").query(UUID.class).single();
 		tx.executeWithoutResult(s -> publisher.publishEvent(new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(),
-				building, "NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4),
+				building, "NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), List.of(),
 				new BigDecimal("460"), new BigDecimal("125"), new BigDecimal("335"), new BigDecimal("2.68"), null)));
 		await(() -> jdbc.sql("SELECT count(*) FROM anomaly_case WHERE building_id = ?").param(building)
 			.query(Long.class).single() == 1);

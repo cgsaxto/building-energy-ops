@@ -43,6 +43,7 @@ class Alert:
     raised_on: dt.date  # the morning the case would open
     excess_kwh: float
     score: float
+    unassessed: tuple[str, ...] = ()  # inside the span, not judged (INCOMPLETE_DATA)
 
     def days(self) -> set[dt.date]:
         n = (self.last_day - self.first_day).days + 1
@@ -110,9 +111,18 @@ def walk(
                 same = next((a for a in alerts if a.first_day == first_day), None)
                 if same:  # the same run, re-evaluated with one more day: still one case
                     same.last_day, same.excess_kwh, same.score = last_day, c["excess_kwh"], c["score"]
+                    same.unassessed = tuple(c["unassessed_days"])
                 else:
                     alerts.append(
-                        Alert(b.code, first_day, last_day, day + dt.timedelta(days=1), c["excess_kwh"], c["score"])
+                        Alert(
+                            b.code,
+                            first_day,
+                            last_day,
+                            day + dt.timedelta(days=1),
+                            c["excess_kwh"],
+                            c["score"],
+                            tuple(c["unassessed_days"]),
+                        )
                     )
         day += dt.timedelta(days=1)
     return BuildingRun(b.code, alerts, jobs, low)

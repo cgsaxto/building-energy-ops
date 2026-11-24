@@ -183,7 +183,7 @@ class CaseSlaIT extends IntegrationTestSupport {
 			.PUT(HttpRequest.BodyPublishers.noBody()).build());
 		UUID building = jdbc.sql("SELECT id FROM building WHERE code = ?").param(code).query(UUID.class).single();
 		AnomalyDetected event = new AnomalyDetected(UUID.randomUUID(), UUID.randomUUID(), building,
-				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4),
+				"NON_WORKING_DAY_HIGH_USAGE", LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 4), List.of(),
 				new BigDecimal("460"), new BigDecimal("125"), new BigDecimal("335"), new BigDecimal("2.68"), null);
 		tx.executeWithoutResult(s -> publisher.publishEvent(event));
 		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();

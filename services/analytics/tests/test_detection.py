@@ -207,6 +207,71 @@ def test_without_two_complete_non_working_training_days_the_days_are_skipped_not
     assert [(c["first_day"], c["last_day"]) for c in two_left["candidates"]] == [("2026-10-03", "2026-10-04")]
 
 
+# --- Runs across days that couldn't be judged (6b-3) -----------------------------------------------------
+
+
+def _day(date: str, flagged: bool = True) -> dict:
+    return {"date": dt.date.fromisoformat(date), "flagged": flagged}
+
+
+def _runs(days: list[dict], incomplete: tuple[str, ...] = ()) -> list[tuple[list[str], list[str]]]:
+    found = detection._flagged_runs(days, {dt.date.fromisoformat(d) for d in incomplete})
+    return [([d["date"].isoformat() for d in e], [u.isoformat() for u in un]) for e, un in found]
+
+
+def test_an_incomplete_day_between_two_flagged_days_bridges_the_run_but_isnt_evidence():
+    days = [_day("2026-10-24"), _day("2026-10-26")]
+    assert _runs(days, ("2026-10-25",)) == [(["2026-10-24", "2026-10-26"], ["2026-10-25"])]
+
+
+def test_only_flagged_days_start_or_end_a_run_and_an_unflagged_day_still_breaks_it():
+    # Incomplete at either end: outside the span.
+    assert _runs([_day("2026-10-25"), _day("2026-10-26")], ("2026-10-24", "2026-10-27")) == [
+        (["2026-10-25", "2026-10-26"], [])
+    ]
+    # Flagged, incomplete, not flagged: the run is the Saturday alone.
+    days = [_day("2026-10-24"), _day("2026-10-26", flagged=False)]
+    assert _runs(days, ("2026-10-25",)) == [(["2026-10-24"], [])]
+    # Two incomplete days in a row still bridge inside one run of non-working dates.
+    days = [_day("2026-12-24"), _day("2026-12-27")]
+    assert _runs(days, ("2026-12-25", "2026-12-26")) == [
+        (["2026-12-24", "2026-12-27"], ["2026-12-25", "2026-12-26"])
+    ]
+
+
+def test_a_gap_in_the_dates_is_a_new_run_even_with_an_incomplete_day_in_it():
+    # Saturday, then the next Saturday: the working week between them isn't part of any run.
+    days = [_day("2026-10-24"), _day("2026-10-31")]
+    assert _runs(days, ("2026-10-25",)) == [(["2026-10-24"], []), (["2026-10-31"], [])]
+
+
+def test_one_flagged_day_and_an_incomplete_one_arent_two_days_of_evidence():
+    result = run(
+        "brightwater-oct-2026-not-fixed", "CRK-01", "2026-10-24", "2026-10-25", excluded=_cork_fault_days()
+    )
+    assert {d["date"]: d["reason"] for d in result["skipped_days"]} == {"2026-10-25": "INCOMPLETE_DATA"}
+    assert [d["date"] for d in result["evaluated_days"] if d["flagged"]] == ["2026-10-24"]
+    assert result["candidates"] == []  # min_consecutive_days counts evidence only
+
+
+def _cork_fault_days() -> tuple[str, ...]:
+    return ("2026-10-03", "2026-10-04", "2026-10-10", "2026-10-11", "2026-10-17", "2026-10-18")
+
+
+def test_the_clock_change_weekend_of_a_fault_still_found_is_one_candidate_with_its_span_and_evidence():
+    # Found on the live not-fixed story: 24 and 26 Oct (bank holiday) were flagged, 25 Oct skipped for the
+    # clock change's rejected HDF rows, and the skipped day broke the run: the fault went unreported.
+    result = run(
+        "brightwater-oct-2026-not-fixed", "CRK-01", "2026-10-24", "2026-10-26", excluded=_cork_fault_days()
+    )
+
+    (candidate,) = result["candidates"]
+    assert (candidate["first_day"], candidate["last_day"]) == ("2026-10-24", "2026-10-26")
+    assert candidate["unassessed_days"] == ["2026-10-25"]
+    assert [d["date"] for d in candidate["days"]] == ["2026-10-24", "2026-10-26"]
+    assert candidate["excess_kwh"] == pytest.approx(sum(d["excess_kwh"] for d in candidate["days"]), abs=0.01)
+
+
 def test_extract_hash_must_match_the_manifest():
     data = _extract("brightwater-oct-2026", "CRK-01")
     manifest = {
