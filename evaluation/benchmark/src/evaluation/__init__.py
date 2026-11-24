@@ -19,7 +19,7 @@ from pathlib import Path
 
 from analytics import towt
 
-from evaluation import baseline, calibrate, challenger, detect, score, tune, verify
+from evaluation import baseline, calibrate, challenger, creep_tune, detect, score, tune, verify
 from evaluation.data import SPLITS, Benchmark
 
 
@@ -135,7 +135,21 @@ def main(argv: list[str] | None = None) -> int:
         ch.add_argument("--data", type=Path, required=True)
         ch.add_argument("--out", type=Path, required=True)
         ch.add_argument("--workers", type=int)
+    ct = sub.add_parser("tune-creep", help="6e-1: AFTER_HOURS_BASELOAD_CREEP thresholds, development split only")
+    ct.add_argument("--data", type=Path, required=True)
+    ct.add_argument("--out", type=Path, required=True)
+    ct.add_argument("--workers", type=int)
     args = parser.parse_args(argv)
+
+    if args.command == "tune-creep":
+        t = creep_tune.grid(args.data, "dev", workers=args.workers)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "tuning-creep.json").write_text(json.dumps(t, indent=2, default=str) + "\n", encoding="utf-8")
+        text = creep_tune.markdown(t)
+        (args.out / "tuning-creep.md").write_text(text, encoding="utf-8")
+        print(text)
+        print(f"selected: {t['selected'] and t['selected']['parameters']}")
+        return 0
 
     if args.command in ("challenger-hyperparameters", "challenger"):
         args.out.mkdir(parents=True, exist_ok=True)

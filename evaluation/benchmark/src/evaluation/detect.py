@@ -44,6 +44,7 @@ class Alert:
     excess_kwh: float
     score: float
     unassessed: tuple[str, ...] = ()  # inside the span, not judged (INCOMPLETE_DATA)
+    type: str = "NON_WORKING_DAY_HIGH_USAGE"
 
     def days(self) -> set[dt.date]:
         n = (self.last_day - self.first_day).days + 1
@@ -112,8 +113,9 @@ def walk(
             for c in result["candidates"]:
                 first_day = dt.date.fromisoformat(c["first_day"])
                 last_day = dt.date.fromisoformat(c["last_day"])
-                excluded |= {first_day + dt.timedelta(days=i) for i in range((last_day - first_day).days + 1)}
-                same = next((a for a in alerts if a.first_day == first_day), None)
+                if c["type"] == "NON_WORKING_DAY_HIGH_USAGE":  # creep spans weeks: never excluded (core-api)
+                    excluded |= {first_day + dt.timedelta(days=i) for i in range((last_day - first_day).days + 1)}
+                same = next((a for a in alerts if a.first_day == first_day and a.type == c["type"]), None)
                 if same:  # the same run, re-evaluated with one more day: still one case
                     same.last_day, same.excess_kwh, same.score = last_day, c["excess_kwh"], c["score"]
                     same.unassessed = tuple(c["unassessed_days"])
@@ -127,6 +129,7 @@ def walk(
                             c["excess_kwh"],
                             c["score"],
                             tuple(c["unassessed_days"]),
+                            c["type"],
                         )
                     )
         day += dt.timedelta(days=1)

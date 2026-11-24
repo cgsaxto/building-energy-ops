@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from analytics import baseline, contracts, extract
+from analytics import baseline, contracts, creep, extract
 
 CANDIDATE_TYPE = "NON_WORKING_DAY_HIGH_USAGE"
 # Below this many complete non-working training days, the 24 non-working hour indicators have (almost) nothing
@@ -55,6 +55,7 @@ def run(
         "candidates": [],
         "skipped_days": [],
     }
+    creep_candidate = creep.detect(frame, evaluation_range[1], p)  # measured, needs no baseline model
     if len(training) < min_hours:
         result["model"] = {
             "type": model,
@@ -69,6 +70,7 @@ def run(
         result["skipped_days"] = [
             {"date": d.isoformat(), "reason": "NO_MODEL"} for d in sorted(evaluation["local_date"].unique())
         ]
+        result["candidates"] = [creep_candidate] if creep_candidate else []
         contracts.validate(result, "result.schema.json")
         return result
 
@@ -140,6 +142,8 @@ def run(
         for evidence, unassessed in _flagged_runs(days, incomplete)
         if len(evidence) >= p["min_consecutive_days"]
     ]
+    if creep_candidate:
+        result["candidates"].append(creep_candidate)
     contracts.validate(result, "result.schema.json")
     return result
 

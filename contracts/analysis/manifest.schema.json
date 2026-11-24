@@ -24,7 +24,13 @@
         "min_hours_above": {"type": "integer", "minimum": 0},
         "min_consecutive_days": {"type": "integer", "minimum": 1},
         "min_complete_share": {"type": "number", "minimum": 0, "maximum": 1},
-        "min_training_weeks": {"type": "integer", "minimum": 1}
+        "min_training_weeks": {"type": "integer", "minimum": 1},
+        "creep_weeks": {"type": "integer", "minimum": 3,
+                        "description": "AFTER_HOURS_BASELOAD_CREEP: weeks of night-time levels; with creep_min_rise, enables the detector (docs/analytics.md \u00a73)"},
+        "creep_min_rise": {"type": "number", "exclusiveMinimum": 0,
+                           "description": "AFTER_HOURS_BASELOAD_CREEP: the Theil-Sen line's rise over the weeks, as a share of its first-week level, above which a candidate is raised"},
+        "creep_max_step_share": {"type": "number", "exclusiveMinimum": 0, "maximum": 1,
+                                 "description": "AFTER_HOURS_BASELOAD_CREEP: optional; no candidate when one week-to-week jump is more than this share of the rise (a step, not a creep)"}
       }
     },
     "extract": {

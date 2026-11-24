@@ -52,7 +52,11 @@
       ],
       "properties": {
         "type": {
-          "enum": ["TOWT", "LIGHTGBM"], "description": "LIGHTGBM: the ADR-0012 challenger, evaluated on the benchmark, not produced by the worker"
+          "enum": [
+            "TOWT",
+            "LIGHTGBM"
+          ],
+          "description": "LIGHTGBM: the ADR-0012 challenger, evaluated on the benchmark, not produced by the worker"
         },
         "status": {
           "enum": [
@@ -141,7 +145,10 @@
         ],
         "properties": {
           "type": {
-            "const": "NON_WORKING_DAY_HIGH_USAGE"
+            "enum": [
+              "NON_WORKING_DAY_HIGH_USAGE",
+              "AFTER_HOURS_BASELOAD_CREEP"
+            ]
           },
           "first_day": {
             "type": "string",
@@ -179,9 +186,87 @@
               "type": "string",
               "format": "date"
             },
-            "description": "Days inside first_day..last_day that weren't judged (INCOMPLETE_DATA): part of the span, not of the evidence; they add no kWh (docs/analytics.md §3)"
+            "description": "Days inside first_day..last_day that weren't judged (INCOMPLETE_DATA): part of the span, not of the evidence; they add no kWh (docs/analytics.md \u00a73)"
+          },
+          "creep": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "weeks",
+              "slope_kw_per_week",
+              "start_kw",
+              "end_kw",
+              "levels",
+              "largest_step_share"
+            ],
+            "description": "AFTER_HOURS_BASELOAD_CREEP only (docs/analytics.md \u00a73): the weekly night-time levels and their Theil-Sen line. Its candidate's actual/expected kWh are the line's last/first level times 168 hours, excess_kwh one week's extra energy, score the rise",
+            "properties": {
+              "weeks": {
+                "type": "integer",
+                "minimum": 3
+              },
+              "slope_kw_per_week": {
+                "type": "number"
+              },
+              "start_kw": {
+                "type": "number"
+              },
+              "end_kw": {
+                "type": "number"
+              },
+              "levels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "week_ending",
+                    "level_kw"
+                  ],
+                  "properties": {
+                    "week_ending": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "level_kw": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "largest_step_share": {
+                "type": "number",
+                "description": "The largest rise between consecutive weeks as a share of the line's rise: near 1 for one step (lights left on), small for a creep"
+              }
+            }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "AFTER_HOURS_BASELOAD_CREEP"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "creep"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "creep"
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     "skipped_days": {
@@ -204,7 +289,7 @@
               "NO_MODEL",
               "NO_NON_WORKING_TRAINING_DAYS"
             ],
-            "description": "NO_NON_WORKING_TRAINING_DAYS: fewer than 2 complete, non-excluded non-working days in the training window (docs/analytics.md §3)"
+            "description": "NO_NON_WORKING_TRAINING_DAYS: fewer than 2 complete, non-excluded non-working days in the training window (docs/analytics.md \u00a73)"
           }
         }
       }

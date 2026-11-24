@@ -64,6 +64,8 @@ def bucket(size: float) -> str:
 
 
 def score(bench: Benchmark, alerts: list[Alert], split: str) -> dict:
+    """NON_WORKING_DAY_HIGH_USAGE only; creep alerts are scored by ``score_creep``."""
+    alerts = [a for a in alerts if a.type == "NON_WORKING_DAY_HIGH_USAGE"]
     all_events = events(bench)
     by_building: dict[str, list[Event]] = {}
     for e in all_events:
@@ -149,4 +151,74 @@ def score(bench: Benchmark, alerts: list[Alert], split: str) -> dict:
         ],
         "alerts_bridging_unjudged_days": sum(bool(a.unassessed) for a in mine),
         "false_alarm_list": [a.as_dict() for a, k in zip(mine, kinds, strict=True) if k == "false"],
+    }
+
+
+CREEP = "AFTER_HOURS_BASELOAD_CREEP"
+
+
+def fault_days(bench: Benchmark) -> dict[str, tuple[str, str, set[dt.date]]]:
+    """Every fault: building, type and every day it changed consumption (working days too)."""
+    kinds = {f["id"]: f["type"] for f in bench.faults()}
+    t = bench.truth[bench.truth["fault"] != ""]
+    return {fault: (g["building"].iloc[0], kinds[fault], set(g["day"])) for fault, g in t.groupby("fault")}
+
+
+def score_creep(bench: Benchmark, alerts: list[Alert], split: str) -> dict:
+    """AFTER_HOURS_BASELOAD_CREEP: an alert is true if its span overlaps a baseload creep's days, other if it
+    overlaps only another fault's (lights left on raise the night load too), false otherwise. Events are the
+    creep faults, by their first affected day; consecutive weekly alerts about the same thing are one case."""
+    faults = fault_days(bench)
+    mine = sorted(
+        (a for a in alerts if a.type == CREEP and split_of(a.first_day) == split),
+        key=lambda a: (a.building, a.first_day),
+    )
+
+    def about(a: Alert) -> tuple[str, str | None]:
+        hits = [(f, kind) for f, (b, kind, days) in faults.items() if b == a.building and days & a.days()]
+        creep_hit = next((f for f, kind in hits if kind == "baseload_creep"), None)
+        return ("true", creep_hit) if creep_hit else (("other", hits[0][0]) if hits else ("false", None))
+
+    labels = [about(a) for a in mine]
+    cases = {"true": 0, "other": 0, "false": 0}
+    for i, (a, (kind, fault)) in enumerate(zip(mine, labels, strict=True)):
+        prev = mine[i - 1] if i else None
+        continues = (
+            prev is not None
+            and prev.building == a.building
+            and labels[i - 1] == (kind, fault)
+            and (a.first_day - prev.last_day).days <= CASE_GAP_DAYS
+        )
+        cases[kind] += not continues
+    first_alert: dict[str, dt.date] = {}
+    for a, (kind, fault) in zip(mine, labels, strict=True):
+        if kind == "true":
+            first_alert[fault] = min(first_alert.get(fault, a.raised_on), a.raised_on)
+    for a in alerts:  # an alert from an earlier split can detect this split's creep too
+        if a.type == CREEP:
+            for f, (b, kind, days) in faults.items():
+                if kind == "baseload_creep" and b == a.building and days & a.days():
+                    first_alert[f] = min(first_alert.get(f, a.raised_on), a.raised_on)
+    targets = {f: v for f, v in faults.items() if v[1] == "baseload_creep" and split_of(min(v[2])) == split}
+    detected = [f for f in targets if f in first_alert]
+    delays = [(first_alert[f] - min(targets[f][2])).days for f in detected]
+    building_years = len(bench.codes) * years(split)
+    sizes = {f["id"]: f["size"] for f in bench.faults()}
+    return {
+        "split": split,
+        "events": len(targets),
+        "detected": len(detected),
+        "recall": round(len(detected) / len(targets), 3) if targets else None,
+        "cases": cases,
+        "false_cases_per_building_year": round(cases["false"] / building_years, 3),
+        "case_precision": round(cases["true"] / (cases["true"] + cases["false"]), 3)
+        if cases["true"] + cases["false"]
+        else None,
+        "delay_days": {"median": statistics.median(delays) if delays else None, "max": max(delays) if delays else None},
+        "missed": [
+            {"fault": f, "percent_per_week": sizes[f], "days": len(targets[f][2])}
+            for f in targets
+            if f not in first_alert
+        ],
+        "false_alarm_list": [a.as_dict() for a, (k, _) in zip(mine, labels, strict=True) if k == "false"],
     }

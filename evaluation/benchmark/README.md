@@ -258,3 +258,33 @@ allowing groups of 5 gives 8 %.
 the 10 % the ship rule asks, and the better fit doesn't carry over: on non-working days, which is what detection
 and verification judge, it raises more false cases and reopens recovered ones. Its one clear advantage is a
 narrower calibrated savings interval. Both go into 6f, where the test split decides once.
+
+## 6e-1: `AFTER_HOURS_BASELOAD_CREEP`, development split (2026-11-24)
+
+`make tune-creep`, i.e. `evaluation tune-creep` ([`creep_tune.py`](src/evaluation/creep_tune.py)); the detector is
+[`analytics.creep`](../../services/analytics/src/analytics/creep.py) (docs/analytics.md §3): the weekly 10th
+percentile of night-time kW, a Theil–Sen line through the weeks, a candidate when its rise exceeds `creep_min_rise`.
+It runs once a week (the job ending on a Sunday), needs no baseline model, and its candidates aren't excluded from
+training. One week's impact, the rise in kW times 168 h, is its `excess_kwh`. The weekend detector's results are the
+same in every combination (recall 0.983, 1 false case). 17 baseload creeps on the development split.
+
+The first grid (3–6 weeks, rise 0.1–0.3) put its best on its edge (6 weeks, 0.1: recall 0.82, 0 false), and showed a
+second problem: **48 cases were lights left on**, a step in the night load, which a Theil–Sen line also rises
+through. Those faults mostly have a weekend case already. Extended grid, with an optional step condition (no
+candidate when one week-to-week jump is more than half the rise):
+
+| Weeks | Min rise | Max step | Recall | Cases: true / other fault / false | Median delay (max) |
+|---|---|---|---|---|---|
+| 6 | 0.075 | — | **1.000** | 16 / **53** / 2 | 25 (41) days |
+| 8 | 0.075 | — | 0.941 | 16 / 43 / 0 | 27 (41) |
+| 8 | 0.075 | 0.5 | 0.882 | 15 / **1** / 0 | 32 (41) |
+| 8 | 0.05 | 0.5 | 0.882 | 15 / 2 / 0 | 32 (41) |
+| 6 | 0.1 | 0.5 | 0.765 | 13 / 1 / 0 | 29 (55) |
+
+The selection rule counts only false cases against the budget, so it picks 6 weeks / 0.075 without the step
+condition: every creep found, but 53 lighting faults reported a second time as creep (1.4 per building-year). With
+the step condition, 1 such case and recall 0.88. Which one becomes the default is decided with the case flow (6e-2).
+
+Also: at the weekend detector's tuned `rel_threshold` 0.1, a base load 10 % higher already flags weekends, so a
+creep can open a weekend case before the creep detector raises its own (benchmark: weekend alerts on creep days
+are "other anomaly" for that detector).
