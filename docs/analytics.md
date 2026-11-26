@@ -136,8 +136,36 @@ of an alarm can be explained. € and severity are computed by core-api from the
 
 ### `AFTER_HOURS_BASELOAD_CREEP` (Phase 6)
 
-Weekly 10th percentile of night-time (00:00–05:00) demand on complete hours, with a Theil–Sen slope over
-≥ 3 weeks. Flag when the slope is positive and the cumulative rise is > 20 %.
+Once a week (the detection job whose evaluation ends on a Sunday), over the last `creep_weeks` weeks:
+
+1. Each week's **night-time level**: the 10th percentile of the hourly kWh (average kW) from 00:00 to 05:00 local,
+   on complete hours outside planned activities; a week needs 80 % of its night hours.
+2. A **Theil–Sen line** through the weekly levels (robust to one odd week), with at least 3 weeks known and the last.
+3. A candidate when the line rises by more than `creep_min_rise` of its first-week level, and no single week-to-week
+   jump is more than `creep_max_step_share` of that rise: one jump is a step (lights left on, which the weekend
+   detector reports), not a creep.
+
+| Parameter | Default | Tuned in |
+|---|---|---|
+| `creep_weeks` | 8 | Phase 6e-1, development split |
+| `creep_min_rise` | 0.075 | Phase 6e-1 |
+| `creep_max_step_share` | 0.5 | Phase 6e-1 |
+
+**Severity by one week's impact:** the candidate's `excess_kwh` is the rise in kW × 168 h, the energy the higher
+base load adds in a week at its current level; core-api prices it at the tariff for the case's severity, on the
+same € per week scale as a weekend's excess. No baseline model is needed: the level is measured, not predicted.
+Creep candidates are never excluded from training: they span weeks, and excluding them would empty the weekend
+detector's training window.
+
+On the development split ([evaluation/benchmark](../evaluation/benchmark/README.md)): 15 of 17 creeps found, no
+false case, one light left on reported again as creep, median 32 days from the creep's start. Choosing the
+thresholds, a case about another fault counted against the false-alarm budget: without the step condition every
+creep was found, but 53 lights-left-on faults became a second, wrongly typed case.
+
+**Verification is deferred.** Whether a creep is fixed means the night-time level is back down, which needs rules
+of its own; until then a resolved creep case gets a `DEFERRED` verification and the energy manager closes it as
+unverified after an on-site check ([case lifecycle](case-lifecycle.md)). The 8-week window also lags a fix: the
+first week after it can still flag, which becomes an occurrence of the resolved case while it is in `MONITORING`.
 
 ### Data quality (in core-api, not here)
 

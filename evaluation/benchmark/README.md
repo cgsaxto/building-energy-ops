@@ -288,3 +288,16 @@ the step condition, 1 such case and recall 0.88. Which one becomes the default i
 Also: at the weekend detector's tuned `rel_threshold` 0.1, a base load 10 % higher already flags weekends, so a
 creep can open a weekend case before the creep detector raises its own (benchmark: weekend alerts on creep days
 are "other anomaly" for that detector).
+
+## 6e-2: baseload creep through the case flow (2026-11-26)
+
+**Defaults chosen (B):** a case about another fault counts against the false-alarm budget like a false one, so the
+creep detector runs with **8 weeks, a 7.5 % rise, the step condition at 0.5**: 15 of 17 creeps found, no false case,
+one light left on reported again as creep, median delay 32 days. `make tune-creep` applies the same rule (shown
+above, the rule picks it). Option A, the rule counting false cases only (6 weeks / 7.5 %, no step condition), found
+every creep but reported 53 lights-left-on faults a second time. The weekend detector is the same either way.
+
+core-api now sends the creep parameters, so the detector runs in production; candidates of this type open
+`AFTER_HOURS_BASELOAD_CREEP` cases, priced by one week's impact, never excluded from training. Verification is
+deferred in the case flow: `DEFERRED` verification, `VERIFICATION_DEFERRED` in the history, an email to the assignee
+and energy managers, close-unverified at once.

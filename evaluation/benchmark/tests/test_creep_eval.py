@@ -56,8 +56,3 @@ def test_creep_scoring_counts_the_event_and_one_case(bench, walked):
     assert s["events"] == 1 and s["detected"] == 1
     assert s["cases"]["true"] >= 1 and s["cases"]["false"] == 0
     assert 0 < s["delay_days"]["median"] <= 70
-
-
-def test_without_creep_parameters_there_are_no_creep_alerts(bench):
-    run = detect.walk(bench.building("BEN-01"), first=dt.date(2025, 3, 1), last=dt.date(2025, 5, 31))
-    assert not [a for a in run.alerts if a.type == score.CREEP]

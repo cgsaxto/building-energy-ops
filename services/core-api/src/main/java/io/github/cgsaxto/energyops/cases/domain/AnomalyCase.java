@@ -235,14 +235,29 @@ public final class AnomalyCase {
 				Map.of("outcome", outcome.name(), "reverification", true)));
 	}
 
+	/**
+	 * The system records that this resolved case won't be verified from readings (its type's verification is
+	 * deferred). The state stays MONITORING; the energy manager closes the case as unverified.
+	 */
+	public CaseChange recordVerificationDeferred(String reason) {
+		if (state != CaseState.MONITORING || type.verifiable()) {
+			throw new CaseRuleViolation(ILLEGAL_TRANSITION, "No deferred verification for a " + type + " case that is "
+					+ state);
+		}
+		return move("VERIFICATION_DEFERRED", state, Actor.SYSTEM, Map.of("reason", reason));
+	}
+
 	public CaseChange close(Actor actor) {
 		return move("CLOSE", CaseTransitions.check(state, CaseAction.CLOSE, actor), actor, Map.of());
 	}
 
-	/** Only after {@link #MAX_EXTENSIONS} extensions, with a note; the case's outcome is UNVERIFIED. */
+	/**
+	 * Only after {@link #MAX_EXTENSIONS} extensions, or at once for a type whose verification is deferred
+	 * ({@link CaseType#verifiable()}), with a note; the case's outcome is UNVERIFIED.
+	 */
 	public CaseChange closeUnverified(Actor actor, String note) {
 		CaseState to = CaseTransitions.check(state, CaseAction.CLOSE_UNVERIFIED, actor);
-		if (extensions < MAX_EXTENSIONS) {
+		if (type.verifiable() && extensions < MAX_EXTENSIONS) {
 			throw new CaseRuleViolation(ILLEGAL_TRANSITION,
 					"A case can be closed as unverified only after " + MAX_EXTENSIONS + " extensions");
 		}

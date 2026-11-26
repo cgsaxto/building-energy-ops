@@ -89,6 +89,19 @@ against a fixed clock:
 This replaces the `DemoScenarioIT` first planned in Java: the story's point is the real analytics worker computing
 real results, which a Java integration test would have to fake.
 
+### Baseload creep (`STORY=crk-creep-2026`, Phase 6e)
+
+Cork's night-time base load creeps up 5 % a week from Mon 3 Aug 2026: a controls change loses a little of the BMS
+night setback every week. `make demo-check STORY=crk-creep-2026` checks:
+
+1. up to Mon 17 Aug: case `EN-2026-0001`, `AFTER_HOURS_BASELOAD_CREEP`, **Low** (one week at the first alert's
+   rise: about 46 kWh, €11), assigned to Aoife, who acknowledges;
+2. up to Thu 3 Sep: Aoife records the fix and resolves it; the case collects the later weeks' alerts as
+   occurrences;
+3. up to Mon 7 Sep: the verification is `DEFERRED`, the history shows `VERIFICATION_DEFERRED`, and Ciarán closes the
+   case as unverified after checking on site;
+4. the rest: no other case is opened.
+
 ## Secondary scenarios (also covered by tests)
 
 1. **Data gap on one of two meters.** `DUB-01` meter 2 misses 10 hours on Tue 13 Oct. The ingestion

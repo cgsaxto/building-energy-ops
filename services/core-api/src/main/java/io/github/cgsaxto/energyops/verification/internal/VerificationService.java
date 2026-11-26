@@ -26,6 +26,7 @@ import io.github.cgsaxto.energyops.shared.calendar.OrganisationCalendar;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import io.github.cgsaxto.energyops.verification.VerificationCompleted;
+import io.github.cgsaxto.energyops.verification.VerificationDeferred;
 import io.github.cgsaxto.energyops.verification.VerificationScheduler;
 import io.github.cgsaxto.energyops.verification.internal.ReportingPeriods.Period;
 import org.slf4j.Logger;
@@ -52,6 +53,11 @@ class VerificationService implements VerificationScheduler {
 
 	/** Types verified on their meter, in core-api: clean days in a row (docs/case-lifecycle.md). */
 	static final Set<String> METER_TYPES = Set.of("DATA_QUALITY");
+
+	/** Types whose verification is deferred (CaseType#verifiable): recorded, not run. */
+	static final Map<String, String> DEFERRED_TYPES = Map.of("AFTER_HOURS_BASELOAD_CREEP",
+			"Baseload creep isn't verified from readings yet: check on site that the night-time base load is back "
+					+ "down, then the energy manager closes the case as unverified.");
 
 	/** The share of a day's meter-intervals that must have arrived before its data counts as delivered. */
 	static final double ARRIVED_SHARE = 0.9;
@@ -99,6 +105,10 @@ class VerificationService implements VerificationScheduler {
 	public void schedule(ResolvedCase resolved) {
 		LocalDate resolvedOn = DublinTime.localDate(resolved.resolvedAt());
 		boolean onMeter = METER_TYPES.contains(resolved.type());
+		if (DEFERRED_TYPES.containsKey(resolved.type())) {
+			defer(resolved, resolvedOn);
+			return;
+		}
 		if (!onMeter && !ANALYSED_TYPES.contains(resolved.type())) {
 			log.warn("No verification defined for {} ({})", resolved.reference(), resolved.type());
 			return;
@@ -115,6 +125,29 @@ class VerificationService implements VerificationScheduler {
 		if (arrived(scheduled)) {
 			start(scheduled); // the data was already there, e.g. a case resolved after the fact
 		}
+	}
+
+	/**
+	 * Records a DEFERRED verification: no baseline, no job; its reporting period is the one an analysed verification
+	 * would have had, for reference. Announced so the case history and the people concerned learn of it.
+	 */
+	private void defer(ResolvedCase resolved, LocalDate resolvedOn) {
+		String reason = DEFERRED_TYPES.get(resolved.type());
+		Period reporting = ReportingPeriods.reporting(resolvedOn, day -> !calendar.current().isWorkingDay(day));
+		UUID id = Uuids.v7();
+		jdbc.sql("""
+				INSERT INTO verification (id, case_id, case_reference, building_id, case_type, first_affected_day,
+				                          resolved_at, reporting_from, reporting_to, extensions, status, seed,
+				                          created_at, assignee_subject, deferral_reason)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'DEFERRED', 0, ?, ?, ?)
+				""").params(id, resolved.caseId(), resolved.reference(), resolved.buildingId(), resolved.type(),
+					resolved.firstAffectedDay(), utc(resolved.resolvedAt()), reporting.from(), reporting.to(),
+					utc(clock.instant()), resolved.assignee(), reason)
+			.update();
+		log.info("Verification of {} deferred: {} isn't verified from readings yet", resolved.reference(),
+				resolved.type());
+		events.publishEvent(new VerificationDeferred(id, resolved.caseId(), resolved.reference(), resolved.buildingId(),
+				resolved.assignee(), resolved.type(), reason));
 	}
 
 	/** After each import: run the scheduled verifications of the buildings whose reporting data is now in. */

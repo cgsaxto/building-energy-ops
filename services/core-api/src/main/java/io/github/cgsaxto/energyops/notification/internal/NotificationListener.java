@@ -19,6 +19,7 @@ import io.github.cgsaxto.energyops.notification.internal.NotificationStore.Item;
 import io.github.cgsaxto.energyops.staff.StaffDirectory;
 import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
 import io.github.cgsaxto.energyops.verification.VerificationCompleted;
+import io.github.cgsaxto.energyops.verification.VerificationDeferred;
 
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
@@ -88,6 +89,22 @@ class NotificationListener {
 		}
 		to.addAll(energyManagers());
 		add("SLA_BREACHED", to, "sla:" + e.caseId() + ":" + e.sla() + ":" + e.dueOn() + ":breached", null, p);
+	}
+
+	/** Phase 6e: the assignee who resolved the case and every energy manager learn it won't be verified. */
+	@ApplicationModuleListener
+	void on(VerificationDeferred e) {
+		Map<String, Object> p = new HashMap<>();
+		p.put("reference", e.caseReference());
+		p.put("building", code(e.buildingId()));
+		p.put("type", e.caseType());
+		p.put("reason", e.reason());
+		Set<String> to = new LinkedHashSet<>();
+		if (e.assignee() != null) {
+			to.add(e.assignee());
+		}
+		to.addAll(energyManagers());
+		add("VERIFICATION_DEFERRED", to, "verification:" + e.verificationId(), null, p);
 	}
 
 	/** NOT-01: the assignee who resolved the case and every energy manager. */

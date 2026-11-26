@@ -49,6 +49,10 @@ class Story:
     case_after: str  # the case's state once the verification is applied
     planned_activities: tuple[dict, ...] = ()
     final_checks: tuple[str, ...] = field(default=())
+    case_type: str = "NON_WORKING_DAY_HIGH_USAGE"
+    fix_comment: str = "Weekend HVAC schedule restored after the BMS firmware update."
+    action_taken: str = "Restored the weekend setback; vendor to preserve schedules"
+    verification: str = "ANALYSED"  # DEFERRED: the type isn't verified from readings (6e); closed as unverified
 
 
 CORK = dict(
@@ -77,7 +81,7 @@ STORIES = {
         savings="INDICATIVE",
         savings_reason=None,
         case_after="VERIFIED",
-        final_checks=("no-galway-case", "dublin-meter-2-data-quality-case"),
+        final_checks=("no-galway-case", "dublin-meter-2-data-quality-case", "only-corks-case-and-dublins-data-quality"),
         **CORK,
     ),
     # Secondary scenario 3: the fix didn't work.
@@ -87,8 +91,27 @@ STORIES = {
         savings="NOT_ESTIMABLE",  # the fault is still there: no saving to report yet
         savings_reason="FAULT_NOT_RECOVERED",
         case_after="INVESTIGATING",
-        final_checks=("clock-change-weekend-occurrence",),
+        final_checks=("clock-change-weekend-occurrence", "only-corks-case-and-dublins-data-quality"),
         **CORK,
+    ),
+    # Phase 6e: the night-time base load creeps up 5 % a week; its verification is deferred.
+    "crk-creep-2026": Story(
+        preset="crk-creep-2026",
+        building="CRK-01",
+        facility_manager="fm.cork",
+        severity="LOW",  # one week at the first alert's rise: about 46 kWh, EUR 11 a week
+        detected_by="2026-08-17T04:00:00Z",  # Sunday 16 Aug's file, Mon 17 Aug 05:00 IST
+        resolved_at="2026-09-03T13:30:00Z",
+        verified_by="2026-09-07T04:00:00Z",  # a week on, the energy manager has checked on site
+        recovery="",
+        savings="",
+        savings_reason=None,
+        case_after="CLOSED",
+        case_type="AFTER_HOURS_BASELOAD_CREEP",
+        fix_comment="BMS night setback restored: the controls change had raised it a little every week.",
+        action_taken="Restored the night setback schedule on the BMS",
+        verification="DEFERRED",
+        final_checks=("no-other-case",),
     ),
     # Secondary scenario 4: three faulty weekends before the fix, so savings can be ESTIMATED.
     "gwy-sep-2026": Story(
@@ -103,6 +126,7 @@ STORIES = {
         savings="ESTIMATED",
         savings_reason=None,
         case_after="VERIFIED",
+        final_checks=("only-galways-case",),
     ),
 }
 
@@ -187,7 +211,7 @@ def play(
     case = await_value(case_of_building, f"a case for {story.building}")
     ref = case["reference"]
     check(ref == "EN-2026-0001", f"the first case of the year is {ref} (expected EN-2026-0001)")
-    check(case["type"] == "NON_WORKING_DAY_HIGH_USAGE", f"{ref} is {case['type']}")
+    check(case["type"] == story.case_type, f"{ref} is {case['type']}")
     check(case["severity"] == story.severity, f"{ref} is {case['severity']} (expected {story.severity})")
     check(
         case["state"] == "ASSIGNED" and case["assignee"]["username"] == story.facility_manager,
@@ -206,7 +230,7 @@ def play(
         "POST",
         f"/api/v1/cases/{ref}/comments",
         fm,
-        {"body": "Weekend HVAC schedule restored after the BMS firmware update."},
+        {"body": story.fix_comment},
     )
     check(status == 201, f"{fm} recorded the fix in a comment")
     status, _, _ = api.call(
@@ -215,7 +239,7 @@ def play(
         fm,
         {
             "rootCause": "HVAC_SCHEDULE",
-            "actionTaken": "Restored the weekend setback; vendor to preserve schedules",
+            "actionTaken": story.action_taken,
             "resolvedAt": story.resolved_at,
         },
         etag=etag,
@@ -224,6 +248,13 @@ def play(
 
     log(f"Replaying until {story.verified_by}")
     replay.replay(folder, uploader, until=story.verified_by, after=story.resolved_at, log=lambda _: None)
+    if story.verification == "DEFERRED":
+        _deferred(story, ref, api, check, await_value)
+        log("Replaying the rest")
+        replay.replay(folder, uploader, after=story.verified_by, log=lambda _: None)
+        for name in story.final_checks:
+            FINAL_CHECKS[name](api, check, await_value)
+        return
 
     def completed_verification():
         status, detail, _ = api.call("GET", f"/api/v1/cases/{ref}", "energy.manager")
@@ -288,6 +319,30 @@ def play(
         FINAL_CHECKS[name](api, check, await_value)
 
 
+def _deferred(story: Story, ref: str, api, check, await_value) -> None:
+    """6e: no verification from readings; recorded as DEFERRED, in the history, and closed as unverified by the
+    energy manager after checking on site."""
+
+    def deferred():
+        _, d, _ = api.call("GET", f"/api/v1/cases/{ref}", "energy.manager")
+        found = [v for v in d["verifications"] if v["status"] == "DEFERRED"]
+        return (d, found[0]) if found else None
+
+    detail, verification = await_value(deferred, f"the deferred verification of {ref}")
+    check(detail["state"] == "MONITORING", f"{ref} waits in MONITORING; verification {verification['status']}")
+    kinds = [h["kind"] for h in detail["history"]]
+    check("VERIFICATION_DEFERRED" in kinds, f"{ref}'s history: {' -> '.join(kinds)}")
+    _, _, etag = api.call("GET", f"/api/v1/cases/{ref}", "energy.manager")
+    status, closed, _ = api.call(
+        "POST",
+        f"/api/v1/cases/{ref}/close-unverified",
+        "energy.manager",
+        {"note": "Night-time base load back to its summer level, checked on site."},
+        etag=etag,
+    )
+    check(status == 200 and closed["state"] == "CLOSED", f"the energy manager closed {ref} as unverified")
+
+
 def true_avoided_kwh(folder: Path, story: Story) -> float:
     """Ground truth under the persistence assumption: the fault's mean real effect per faulty day before the fix
     (simulator labels and daily totals) times the reporting period's 4 affected days."""
@@ -344,7 +399,22 @@ def _clock_change_weekend_occurrence(api, check, await_value):
     )
 
 
+def _cases(*expected: str):
+    def check_cases(api, check, await_value):
+        _, page, _ = api.call("GET", "/api/v1/cases?limit=50", "energy.manager")
+        found = sorted((c["reference"], c["type"]) for c in page["items"])
+        check(found == sorted(expected_pairs), f"exactly these cases, no other: {found}")
+
+    expected_pairs = [tuple(e.split(" ")) for e in expected]
+    return check_cases
+
+
 FINAL_CHECKS = {
+    "no-other-case": _cases("EN-2026-0001 AFTER_HOURS_BASELOAD_CREEP"),
+    "only-galways-case": _cases("EN-2026-0001 NON_WORKING_DAY_HIGH_USAGE"),
+    "only-corks-case-and-dublins-data-quality": _cases(
+        "EN-2026-0001 NON_WORKING_DAY_HIGH_USAGE", "EN-2026-0002 DATA_QUALITY"
+    ),
     "no-galway-case": _no_galway_case,
     "dublin-meter-2-data-quality-case": _dublin_data_quality_case,
     "clock-change-weekend-occurrence": _clock_change_weekend_occurrence,

@@ -61,6 +61,14 @@ final class Mails {
 					.append(properties.linkTo(p.get("reference").asString())).append('\n');
 				yield "[" + p.get("reference").asString() + "] " + noun(p) + " overdue since " + day(p, "dueOn");
 			}
+			case "VERIFICATION_DEFERRED" -> {
+				String ref = p.get("reference").asString();
+				body.append("Case ").append(ref).append(" (").append(p.get("building").asString()).append(", ")
+					.append(label(p.get("type").asString())).append(") was resolved, but it won't be verified from the ")
+					.append("meter readings.\n\n").append(p.get("reason").asString()).append("\n\n")
+					.append(properties.linkTo(ref)).append('\n');
+				yield "[" + ref + "] Resolved: verification deferred, close it as unverified after checking";
+			}
 			case "VERIFICATION_RESULT" -> {
 				String ref = p.get("reference").asString();
 				String outcome = p.get("outcome").asString();
@@ -148,6 +156,7 @@ final class Mails {
 	private static String label(String type) {
 		return switch (type) {
 			case "NON_WORKING_DAY_HIGH_USAGE" -> "High usage on non-working days";
+			case "AFTER_HOURS_BASELOAD_CREEP" -> "Night-time base load creeping up";
 			case "DATA_QUALITY" -> "Data quality";
 			default -> type;
 		};

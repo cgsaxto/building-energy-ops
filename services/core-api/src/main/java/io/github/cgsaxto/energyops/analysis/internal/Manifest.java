@@ -89,6 +89,9 @@ final class Manifest {
 		parameters.put("min_consecutive_days", p.minConsecutiveDays());
 		parameters.put("min_complete_share", p.minCompleteShare());
 		parameters.put("min_training_weeks", p.minTrainingWeeks());
+		parameters.put("creep_weeks", p.creepWeeks());
+		parameters.put("creep_min_rise", p.creepMinRise());
+		parameters.put("creep_max_step_share", p.creepMaxStepShare());
 		return parameters;
 	}
 

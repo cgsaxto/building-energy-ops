@@ -24,6 +24,6 @@ public interface VerificationResults {
 			BigDecimal annualKwh, BigDecimal annualEur, BigDecimal annualKgCo2, BigDecimal estimatedReadShare,
 			BigDecimal cvRmse, BigDecimal nmbe, Boolean lowConfidence, BigDecimal naiveBeforeKwh,
 			BigDecimal naiveAfterKwh, String failureReason, BigDecimal avoidedBootstrapCiLowKwh,
-			BigDecimal avoidedBootstrapCiHighKwh, BigDecimal ciScale) {
+			BigDecimal avoidedBootstrapCiHighKwh, BigDecimal ciScale, String deferralReason) {
 	}
 }

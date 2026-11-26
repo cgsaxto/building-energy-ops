@@ -39,7 +39,8 @@ class VerificationQueries implements VerificationResults {
 						rs.getBigDecimal("cv_rmse"), rs.getBigDecimal("nmbe"), (Boolean) rs.getObject("low_confidence"),
 						rs.getBigDecimal("naive_before_kwh"), rs.getBigDecimal("naive_after_kwh"),
 						rs.getString("failure_reason"), rs.getBigDecimal("avoided_bootstrap_ci_low_kwh"),
-						rs.getBigDecimal("avoided_bootstrap_ci_high_kwh"), rs.getBigDecimal("ci_scale"));
+						rs.getBigDecimal("avoided_bootstrap_ci_high_kwh"), rs.getBigDecimal("ci_scale"),
+						rs.getString("deferral_reason"));
 			})
 			.list();
 	}

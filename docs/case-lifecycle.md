@@ -13,7 +13,7 @@ stateDiagram-v2
     MONITORING --> MONITORING: recovery INSUFFICIENT_DATA (period extended, max 2×)
     VERIFIED --> CLOSED: energy manager accepts
     VERIFIED --> INVESTIGATING: re-verification after revised readings no longer RECOVERED
-    MONITORING --> CLOSED: energy manager closes as UNVERIFIED (after 2 extensions)
+    MONITORING --> CLOSED: energy manager closes as UNVERIFIED (after 2 extensions, or at once if verification is deferred)
 
     OPEN --> DISMISSED
     ASSIGNED --> DISMISSED
@@ -35,7 +35,8 @@ stateDiagram-v2
 | MONITORING → MONITORING | System | `recovery_outcome = INSUFFICIENT_DATA`; reporting period extended by 7 days (max 2 times): the verification module schedules the longer period itself, and after the second extension the case waits for the energy manager |
 | VERIFIED → CLOSED | Energy Manager | — |
 | VERIFIED → INVESTIGATING | System | Revised readings inside the verified periods re-ran the verification (VER-06) and it is no longer `RECOVERED` (`INSUFFICIENT_DATA` leaves it `VERIFIED`); `reopen_count += 1`; resolve SLA restarts. A `CLOSED` case stays closed; the people are told |
-| MONITORING → CLOSED | Energy Manager | Only after 2 extensions; `verification_outcome = UNVERIFIED`, note required |
+| MONITORING → MONITORING | System | **Verification deferred** (Phase 6e): the case's type isn't verified from readings yet (`AFTER_HOURS_BASELOAD_CREEP`). The verification is recorded as `DEFERRED` with its reason, the history gets `VERIFICATION_DEFERRED`, and the assignee and energy managers are emailed to check on site |
+| MONITORING → CLOSED | Energy Manager | After 2 extensions, or at once when the verification is deferred; `verification_outcome = UNVERIFIED`, note required |
 | OPEN / ASSIGNED / INVESTIGATING → DISMISSED | Assignee or Energy Manager | `dismiss_reason` ∈ {`FALSE_POSITIVE`, `EXPECTED_ACTIVITY`, `DATA_ISSUE`}; note required |
 
 **Actions that don't change state:** reassign, comment, attach a photo or document (S3; optional in Phase 7 — until then, a comment records the evidence, e.g. "weekend HVAC schedule fixed", and verification checks it against the readings), add an

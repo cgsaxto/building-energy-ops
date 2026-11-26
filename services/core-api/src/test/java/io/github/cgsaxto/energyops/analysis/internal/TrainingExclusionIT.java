@@ -118,6 +118,20 @@ class TrainingExclusionIT extends IntegrationTestSupport {
 	}
 
 	@Test
+	void aBaseloadCreepsWeeksAreNeverKeptOutOfTraining() throws Exception {
+		// docs/analytics.md §3: a creep spans weeks; excluding it would empty the weekend detector's training window.
+		UUID building = building("PLE-01", "10000001054", "fm.cork");
+		UUID job = weekendJob("PLE-01", "10000001054");
+		jdbc.sql("""
+				INSERT INTO anomaly_candidate (id, job_id, building_id, type, first_day, last_day, actual_kwh,
+				                               expected_kwh, excess_kwh, score)
+				VALUES (?, ?, ?, 'AFTER_HOURS_BASELOAD_CREEP', '2026-08-10', '2026-10-04', 420, 336, 84, 0.25)
+				""").params(UUID.randomUUID(), job, building).update();
+
+		assertThat(excludedDays(building)).isEmpty();
+	}
+
+	@Test
 	void aCandidatesDaysAreKeptOutOfTrainingUntilItsCaseIsDismissedAsAFalsePositive() throws Exception {
 		UUID building = building("PLC-01", "10000001052", "fm.cork");
 		UUID job = weekendJob("PLC-01", "10000001052");

@@ -20,6 +20,10 @@ import org.springframework.validation.annotation.Validated;
  * @param trainingWeeks length of the rolling training window before the evaluated days
  * @param maxTrainingWeeks how far the window may be extended back to find enough usable non-working days
  * @param minNonWorkingTrainingDays usable (not excluded) non-working days the training window must hold
+ * @param creepWeeks             AFTER_HOURS_BASELOAD_CREEP: weeks of night-time levels (Phase 6e-1, development split)
+ * @param creepMinRise           the levels' Theil-Sen rise, as a share of the first week's, above which a case opens
+ * @param creepMaxStepShare      no case when one week-to-week jump is more than this share of the rise: a step (lights
+ *                               left on, which the weekend detector reports), not a creep
  */
 @Validated
 @ConfigurationProperties("energyops.analysis.detection")
@@ -32,5 +36,8 @@ record AnalysisProperties(
 		@DefaultValue("4") @Min(1) int minTrainingWeeks,
 		@DefaultValue("8") @Min(1) int trainingWeeks,
 		@DefaultValue("16") @Min(1) int maxTrainingWeeks,
-		@DefaultValue("4") @Min(0) int minNonWorkingTrainingDays) {
+		@DefaultValue("4") @Min(0) int minNonWorkingTrainingDays,
+		@DefaultValue("8") @Min(3) int creepWeeks,
+		@DefaultValue("0.075") @DecimalMin(value = "0", inclusive = false) BigDecimal creepMinRise,
+		@DefaultValue("0.5") @DecimalMin(value = "0", inclusive = false) @DecimalMax("1") BigDecimal creepMaxStepShare) {
 }

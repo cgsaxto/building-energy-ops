@@ -60,7 +60,7 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 | ANA-01 | After each completed import, core-api requests analysis for the affected buildings and dates. | ✅ |
 | ANA-02 | TOWT baseline per building on complete, non-excluded hours, with a 95 % prediction interval ([analytics §2](analytics.md#2-baseline-model)). | ✅ |
 | ANA-03 | Detector **`NON_WORKING_DAY_HIGH_USAGE`** ([analytics §3](analytics.md#3-detectors)). | ✅ |
-| ANA-04 | Detector **`AFTER_HOURS_BASELOAD_CREEP`**. | Phase 6 |
+| ANA-04 | Detector **`AFTER_HOURS_BASELOAD_CREEP`**: a case weighed by one week's impact; its verification is deferred, the case closed as unverified after an on-site check ([analytics §3](analytics.md#after_hours_baseload_creep-phase-6)). | ✅ |
 | ANA-05 | Confirmed anomaly periods and planned activities are excluded from baseline training. | ✅ |
 | ANA-06 | Results record model version, image digest, parameters, seed and extract SHA-256. | ✅ |
 | ANA-07 | A lost or crashed job never leaves a case waiting: results are reused, completion is always sent, results are applied once per `job_id`, and a watchdog re-requests stuck jobs ([ADR-0005](adr/0005-transactional-outbox-and-sqs.md)). | ✅ |

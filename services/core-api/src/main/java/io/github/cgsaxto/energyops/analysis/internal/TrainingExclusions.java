@@ -35,12 +35,16 @@ class TrainingExclusions implements CandidateLabels {
 		this.clock = clock.orElse(Clock.systemUTC());
 	}
 
-	/** Local days in {@code [from, to]} covered by a candidate not labelled FALSE_POSITIVE. */
+	/**
+	 * Local days in {@code [from, to]} covered by a NON_WORKING_DAY_HIGH_USAGE candidate not labelled FALSE_POSITIVE.
+	 * Baseload creep candidates span weeks and are never excluded: that would empty the training window.
+	 */
 	Set<LocalDate> excludedDays(UUID buildingId, LocalDate from, LocalDate to) {
 		Set<LocalDate> days = new TreeSet<>();
 		jdbc.sql("""
 				SELECT first_day, last_day FROM anomaly_candidate
 				WHERE building_id = ? AND first_day <= ? AND last_day >= ?
+				  AND type = 'NON_WORKING_DAY_HIGH_USAGE' -- creep spans weeks: never excluded (docs/analytics.md §3)
 				  AND label IS DISTINCT FROM 'FALSE_POSITIVE'
 				""").params(buildingId, to, from)
 			.query(rs -> {

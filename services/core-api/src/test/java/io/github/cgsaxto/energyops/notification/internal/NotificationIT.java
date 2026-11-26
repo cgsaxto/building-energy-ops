@@ -21,6 +21,7 @@ import io.github.cgsaxto.energyops.cases.CaseSlaBreached;
 import io.github.cgsaxto.energyops.ingestion.DataQualityIssueFound;
 import io.github.cgsaxto.energyops.ingestion.ImportFailed;
 import io.github.cgsaxto.energyops.verification.VerificationCompleted;
+import io.github.cgsaxto.energyops.verification.VerificationDeferred;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -170,6 +171,23 @@ class NotificationIT extends IntegrationTestSupport {
 		assertThat(text(changed)).contains("This replaces the earlier result (RECOVERED): readings in the period were revised.")
 			.contains("Fault still present: no saving confirmed yet.")
 			.doesNotContain("kWh");
+	}
+
+	@Test
+	void aDeferredVerificationTellsTheAssigneeAndTheEnergyManagerToCloseItAfterChecking() throws Exception {
+		UUID building = building("NTJ-01", "10000001037", "fm.cork");
+		publish(new VerificationDeferred(UUID.randomUUID(), UUID.randomUUID(), "EN-2026-9008", building, AOIFE,
+				"AFTER_HOURS_BASELOAD_CREEP", "Baseload creep isn't verified from readings yet: check on site."));
+		awaitRows("EN-2026-9008", 2);
+		sendLater();
+
+		for (String to : List.of("fm.cork@brightwater.example", "energy.manager@brightwater.example")) {
+			JsonNode mail = awaitMail("EN-2026-9008", to);
+			assertThat(mail.get("Subject").asString())
+				.isEqualTo("[EN-2026-9008] Resolved: verification deferred, close it as unverified after checking");
+			assertThat(text(mail)).contains("(NTJ-01, Night-time base load creeping up) was resolved")
+				.contains("check on site");
+		}
 	}
 
 	@Test

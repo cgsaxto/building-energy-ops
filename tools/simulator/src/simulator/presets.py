@@ -12,6 +12,7 @@ from dataclasses import replace
 
 from simulator.model import (
     DUBLIN,
+    BaseloadCreep,
     Building,
     EstimatedThenCorrected,
     HvacWeekendSchedule,
@@ -90,8 +91,21 @@ def gwy_sep_2026() -> Scenario:
     )
 
 
+def crk_creep_2026() -> Scenario:
+    """Phase 6e: Cork's night-time base load creeps up 5 % a week from Monday 3 August (a BMS night setback lost
+    bit by bit after a controls change), until fixed on Thursday 3 September."""
+    return Scenario(
+        name="crk-creep-2026",
+        first_day=FIRST_DAY,
+        last_day=LAST_DAY,
+        buildings=BUILDINGS,
+        events=[BaseloadCreep("CRK-01", Window(_local("2026-08-03T00:00"), _local("2026-09-03T14:00")), 5.0)],
+    )
+
+
 PRESETS = {
     "brightwater-oct-2026": brightwater_oct_2026,
     "brightwater-oct-2026-not-fixed": brightwater_oct_2026_not_fixed,
     "gwy-sep-2026": gwy_sep_2026,
+    "crk-creep-2026": crk_creep_2026,
 }

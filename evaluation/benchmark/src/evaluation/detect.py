@@ -31,6 +31,10 @@ DEFAULTS = {  # AnalysisProperties
     "min_consecutive_days": 2,
     "min_complete_share": 0.9,
     "min_training_weeks": 4,
+    # AFTER_HOURS_BASELOAD_CREEP (6e): chosen on the development split, other faults counted against the budget.
+    "creep_weeks": 8,
+    "creep_min_rise": 0.075,
+    "creep_max_step_share": 0.5,
 }
 FIRST_JOB = dt.date(2025, 1, 1)
 
@@ -93,7 +97,9 @@ def walk(
 ) -> BuildingRun:
     """``separate_non_working``: the TOWT variant (towt.temperature_groups); ``model``/``location``: the
     baseline (analytics.baseline.choose), LIGHTGBM being the ADR-0012 challenger."""
-    p = {**DEFAULTS, **(parameters or {})}
+    # A None value removes the default: e.g. creep_max_step_share None runs the creep detector without its step
+    # condition, as a manifest without that parameter would.
+    p = {k: v for k, v in {**DEFAULTS, **(parameters or {})}.items() if v is not None}
     last = last or max(b.dates)
     excluded: set[dt.date] = set()
     alerts: list[Alert] = []

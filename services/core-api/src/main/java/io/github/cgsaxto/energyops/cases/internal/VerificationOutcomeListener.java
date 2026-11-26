@@ -14,6 +14,7 @@ import io.github.cgsaxto.energyops.cases.domain.CaseState;
 import io.github.cgsaxto.energyops.cases.domain.RecoveryOutcome;
 import io.github.cgsaxto.energyops.shared.time.DublinTime;
 import io.github.cgsaxto.energyops.verification.VerificationCompleted;
+import io.github.cgsaxto.energyops.verification.VerificationDeferred;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -81,5 +82,21 @@ class VerificationOutcomeListener {
 		cases.appendEvent(e.caseId(), new CaseChange(change.kind(), change.from(), change.to(), null, details), now);
 		events.publishEvent(new CaseStateChanged(e.caseId(), e.caseReference(), e.buildingId(), change.kind(),
 				before.name(), c.snapshot().state().name(), null));
+	}
+
+	/** Phase 6e: the history says why no verification will move the case; it stays MONITORING. */
+	@ApplicationModuleListener
+	void on(VerificationDeferred e) {
+		Optional<AnomalyCase> found = cases.findForUpdate(e.caseId());
+		if (found.isEmpty() || found.get().snapshot().state() != CaseState.MONITORING) {
+			log.info("Deferred verification of {} not recorded: the case is {}", e.caseReference(),
+					found.map(c -> c.snapshot().state()).orElse(null));
+			return;
+		}
+		CaseChange change = found.get().recordVerificationDeferred(e.reason());
+		Map<String, Object> details = new HashMap<>(change.details());
+		details.put("verification", e.verificationId().toString());
+		cases.appendEvent(e.caseId(), new CaseChange(change.kind(), change.from(), change.to(), null, details),
+				clock.instant());
 	}
 }

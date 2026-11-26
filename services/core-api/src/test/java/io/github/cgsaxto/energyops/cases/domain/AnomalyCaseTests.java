@@ -200,6 +200,34 @@ class AnomalyCaseTests {
 
 	// --- Fixtures ------------------------------------------------------------------------------------
 
+	@Test
+	void aCreepCaseWhoseVerificationIsDeferredCanBeClosedAsUnverifiedAtOnce() {
+		AnomalyCase c = AnomalyCase.open(UUID.randomUUID(), "EN-2026-0003", UUID.randomUUID(), null,
+				CaseType.AFTER_HOURS_BASELOAD_CREEP, Severity.MEDIUM, MON_5_OCT_0630, CALENDAR, Map.of()).anomalyCase();
+		c.assign("aoife", SYSTEM);
+		c.acknowledge(AOIFE, MON_5_OCT_0630);
+		conflict(() -> c.recordVerificationDeferred("not yet")); // only once resolved
+		c.resolve(AOIFE, RootCause.HVAC_SCHEDULE, null, "Night setback restored", MON_5_OCT_0630, MON_5_OCT_0630);
+
+		CaseChange deferred = c.recordVerificationDeferred("Not verified from readings yet");
+		assertThat(deferred).isEqualTo(new CaseChange("VERIFICATION_DEFERRED", CaseState.MONITORING,
+				CaseState.MONITORING, null, Map.of("reason", "Not verified from readings yet")));
+
+		forbidden(() -> c.closeUnverified(AOIFE, "Checked on site"));
+		c.closeUnverified(MANAGER, "Night load back to 2.5 kW, checked on site"); // no extensions needed
+		assertThat(c.snapshot().state()).isEqualTo(CaseState.CLOSED);
+		assertThat(c.snapshot().unverified()).isTrue();
+	}
+
+	@Test
+	void aVerifiableCaseHasNoDeferredVerification() {
+		assertThat(CaseType.NON_WORKING_DAY_HIGH_USAGE.verifiable()).isTrue();
+		assertThat(CaseType.DATA_QUALITY.verifiable()).isTrue();
+		assertThat(CaseType.AFTER_HOURS_BASELOAD_CREEP.verifiable()).isFalse();
+		conflict(() -> monitoring().recordVerificationDeferred("no"));
+		conflict(() -> monitoring().closeUnverified(MANAGER, "No data")); // still needs its two extensions
+	}
+
 	private static AnomalyCase opened() {
 		return AnomalyCase.open(UUID.randomUUID(), "EN-2026-0001", UUID.randomUUID(), null,
 				CaseType.NON_WORKING_DAY_HIGH_USAGE, Severity.HIGH, MON_5_OCT_0630, CALENDAR, Map.of()).anomalyCase();
