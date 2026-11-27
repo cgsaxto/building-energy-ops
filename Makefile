@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web lint web-dev run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -29,7 +29,7 @@ logs: ## Follow logs (SERVICE=core-api to filter)
 smoke: ## End-to-end checks against the running stack
 	./scripts/smoke.sh
 
-test: test-core test-analytics test-simulator test-evaluation ## Run all tests
+test: test-core test-analytics test-simulator test-evaluation test-web ## Run all tests
 
 test-core: ## core-api unit + integration tests (needs Docker)
 	cd $(CORE) && ./mvnw -B verify
@@ -43,15 +43,22 @@ test-simulator: ## simulator tests
 test-evaluation: ## Phase 6 evaluation harness tests
 	cd $(EVALUATION) && uv run pytest
 
+test-web: ## Staff console tests (Vitest)
+	cd web && npm ci --no-audit --no-fund && npm test
+
 lint: ## Static checks
 	cd $(ANALYTICS) && uv run ruff check . && uv run ruff format --check .
 	cd $(SIMULATOR) && uv run ruff check . && uv run ruff format --check .
 	cd $(EVALUATION) && uv run ruff check . && uv run ruff format --check .
 	cd $(CORE) && ./mvnw -B -q -DskipTests compile
+	cd web && npm run typecheck
 
 run-core: ## Run core-api on the host against the Compose infrastructure (profile "local")
 	docker compose up -d --wait postgres keycloak s3 sqs mailpit
 	cd $(CORE) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+
+web-dev: ## Console dev server on :5173 against the running core-api (the Compose console is on :3000)
+	cd web && npm run dev
 
 # $(call token_for,<demo user>) prints an access token for that user.
 token_for = curl -sSf http://localhost:8180/realms/energyops/protocol/openid-connect/token \

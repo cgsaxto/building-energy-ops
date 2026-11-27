@@ -8,6 +8,7 @@ KC=${KEYCLOAK_URL:-http://localhost:8180}/realms/energyops/protocol/openid-conne
 SQS=${SQS_URL:-http://localhost:9324}
 S3=${S3_URL:-http://localhost:9090}
 MAILPIT=${MAILPIT_URL:-http://localhost:8025}
+WEB=${WEB_URL:-http://localhost:3000}
 
 failures=0
 check() { # check <description> <command...>
@@ -54,6 +55,11 @@ check "SQS has analysis queues and DLQs" sh -c \
   "[ \"\$(curl -sf '$SQS/?Action=ListQueues' | grep -o '<QueueUrl>' | wc -l | tr -d ' ')\" = 4 ]"
 check "S3 bucket 'energyops' exists"     sh -c "curl -sf $S3/ | grep -q '<Name>energyops</Name>'"
 check "Mailpit UI reachable"             curl -sf "$MAILPIT/api/v1/info"
+
+check "console serves the app on its routes" sh -c "curl -sf $WEB/cases | grep -q '<div id=\"root\">'"
+check "console sends a Content-Security-Policy" sh -c "curl -sfI $WEB/ | grep -qi '^content-security-policy:'"
+check "console proxies /api to core-api"  sh -c \
+  "curl -sf -H 'Authorization: Bearer $FM' $WEB/api/v1/me | grep -q '\"username\":\"fm.cork\"'"
 
 if [ "$failures" -eq 0 ]; then echo "All checks passed."; else echo "$failures check(s) failed."; fi
 exit "$failures"

@@ -21,6 +21,7 @@ jobs:
       analytics: ${{ steps.filter.outputs.analytics }}
       simulator: ${{ steps.filter.outputs.simulator }}
       evaluation: ${{ steps.filter.outputs.evaluation }}
+      web: ${{ steps.filter.outputs.web }}
       stack: ${{ steps.filter.outputs.stack }}
     steps:
       - uses: actions/checkout@v7
@@ -47,8 +48,12 @@ jobs:
               - 'tools/simulator/**'
               - 'contracts/**'
               - '.github/workflows/ci.yml'
+            web:
+              - 'web/**'
+              - '.github/workflows/ci.yml'
             stack:
               - 'services/**'
+              - 'web/**'
               - 'infra/compose/**'
               - 'docker-compose.yml'
               - 'scripts/**'
@@ -142,6 +147,29 @@ jobs:
         run: uv run ruff format --check .
       - name: Tests
         run: uv run pytest
+
+  web:
+    name: staff console (Node 24)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
 
   compose-smoke:
     name: Compose stack smoke test

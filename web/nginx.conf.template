@@ -1,0 +1,47 @@
+# Staff console (docs/architecture.md): static files, the SPA's routes, and /api proxied to core-api.
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    # A location with its own add_header drops the server's, so each one repeats these three.
+    # Keycloak is named because the browser talks to it directly (sign-in, token refresh). React's inline
+    # style attributes need style-src 'unsafe-inline'; scripts stay 'self' only.
+    set $csp "default-src 'self'; connect-src 'self' ${KEYCLOAK_ORIGIN}; frame-src ${KEYCLOAK_ORIGIN}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' ${KEYCLOAK_ORIGIN}; frame-ancestors 'none'";
+    add_header Content-Security-Policy $csp always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location /api/ {
+        proxy_pass ${CORE_API_URL};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Content-hashed by Vite: cache for good.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Content-Security-Policy $csp always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy same-origin always;
+        try_files $uri =404;
+    }
+
+    # Client-side routes (/buildings, /cases/…, /callback) all load the app; index.html is never cached so a
+    # new build is picked up on the next load.
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header Content-Security-Policy $csp always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy same-origin always;
+        try_files $uri /index.html;
+    }
+}

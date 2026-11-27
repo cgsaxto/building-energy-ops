@@ -2,7 +2,7 @@
 #   make up      build and start everything, wait until healthy
 #   make smoke   end-to-end checks against the running stack
 #
-# Host ports: core-api 8080 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
+# Host ports: console 3000 · core-api 8080 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
 name: building-energy-ops
 
 x-aws-local: &aws-local
@@ -133,6 +133,15 @@ services:
       analytics: { condition: service_healthy }   # ensures the shared image is built first
       s3: { condition: service_started }
       sqs: { condition: service_started }
+
+  # Staff console (Phase 7): nginx serves the build and proxies /api to core-api. Vite's dev server (5173)
+  # does the same during development: `cd web && npm run dev`.
+  web:
+    build:
+      context: web
+    ports: ["3000:80"]
+    depends_on:
+      core-api: { condition: service_healthy }
 
 volumes:
   pgdata:

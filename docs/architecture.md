@@ -19,7 +19,7 @@ flowchart TB
 |---|---|---|
 | `core-api` | Java 25, Spring Boot 4, Spring Modulith | Configuration, ingestion, job orchestration, case workflow, SLAs, verification scheduling, REST API |
 | `analytics` | Python 3.12, FastAPI, pandas, NumPy | Baseline fitting, detectors, verification maths. Stateless: reads extracts from S3 and writes results back |
-| `web` | React, TypeScript, Vite, a chart library | Console (Phase 7) |
+| `web` | React 19, TypeScript, Vite; nginx in Compose ([ADR-0023](adr/0023-console-stack.md)) | Staff console (Phase 7): signs in with Keycloak (PKCE), calls `/api` on its own origin |
 | `simulator` | Python CLI (`tools/simulator`) | Generates three Irish offices' HDF files with injected faults; *replay* mode drops one day per tick for demos |
 | PostgreSQL 17 | — | System of record (readings, cases, results, outbox) |
 | Keycloak | — | OIDC for staff; client-credentials client for ingestion |
