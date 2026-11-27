@@ -18,7 +18,7 @@ flowchart TB
 | Container | Tech | Responsibility |
 |---|---|---|
 | `core-api` | Java 25, Spring Boot 4, Spring Modulith | Configuration, ingestion, job orchestration, case workflow, SLAs, verification scheduling, REST API |
-| `analytics` | Python 3.12, FastAPI, pandas, statsmodels | Baseline fitting, detectors, verification maths. Stateless: reads extracts from S3 and writes results back |
+| `analytics` | Python 3.12, FastAPI, pandas, NumPy | Baseline fitting, detectors, verification maths. Stateless: reads extracts from S3 and writes results back |
 | `web` | React, TypeScript, Vite, a chart library | Console (Phase 7) |
 | `simulator` | Python CLI (`tools/simulator`) | Generates three Irish offices' HDF files with injected faults; *replay* mode drops one day per tick for demos |
 | PostgreSQL 17 | — | System of record (readings, cases, results, outbox) |

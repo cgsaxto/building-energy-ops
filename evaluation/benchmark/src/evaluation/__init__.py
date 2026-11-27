@@ -143,7 +143,18 @@ def main(argv: list[str] | None = None) -> int:
     fin.add_argument("--data", type=Path, required=True)
     fin.add_argument("--out", type=Path, required=True)
     fin.add_argument("--workers", type=int)
+    rep = sub.add_parser("report", help="6f-2: the figures of docs/evaluation-report.md from the scored results")
+    rep.add_argument("--data", type=Path, required=True)
+    rep.add_argument("--artifacts", type=Path, required=True)
+    rep.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+
+    if args.command == "report":
+        from evaluation import report
+
+        facts = report.build(args.data, args.artifacts, args.out)
+        print(json.dumps(facts, indent=2, default=str))
+        return 0
 
     if args.command == "final":
         r = final.run(args.data, args.out, workers=args.workers)

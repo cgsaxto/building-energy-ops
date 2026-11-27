@@ -294,6 +294,7 @@ weather adjustment.
 | Savings | Error of avoided kWh vs truth, separately for `ESTIMATED` and `INDICATIVE`; CI coverage for `ESTIMATED` (target ≈ 90 %) |
 | Failure cases | A gallery of the worst misses, false alarms and savings errors, with charts and a short explanation each |
 
+- **Results: [the evaluation report](evaluation-report.md)**, test split scored once (2026-11-27).
 - **TOWT vs LightGBM is reported per metric, including where the simpler model wins.** The ship rule is in
   ADR-0012.
 - Synthetic results overstate real-world performance; the report says so. If access is granted, real-data

@@ -94,9 +94,11 @@ def walk(
     separate_non_working: bool = True,
     model: str = "TOWT",
     location: tuple[float, float] | None = None,
+    record: dict | None = None,
 ) -> BuildingRun:
     """``separate_non_working``: the TOWT variant (towt.temperature_groups); ``model``/``location``: the
-    baseline (analytics.baseline.choose), LIGHTGBM being the ADR-0012 challenger."""
+    baseline (analytics.baseline.choose), LIGHTGBM being the ADR-0012 challenger. ``record``: filled with each
+    evaluated non-working day's latest judgement (date -> actual, expected, flagged), for the report's charts."""
     # A None value removes the default: e.g. creep_max_step_share None runs the creep detector without its step
     # condition, as a manifest without that parameter would.
     p = {k: v for k, v in {**DEFAULTS, **(parameters or {})}.items() if v is not None}
@@ -115,6 +117,9 @@ def walk(
                 job, data, "evaluation", separate_non_working=separate_non_working, model=model, location=location
             )
             jobs += 1
+            if record is not None:
+                for d in result["evaluated_days"]:
+                    record[dt.date.fromisoformat(d["date"])] = d
             low += bool(result["low_confidence"])
             for c in result["candidates"]:
                 first_day = dt.date.fromisoformat(c["first_day"])

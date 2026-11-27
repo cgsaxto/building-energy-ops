@@ -15,8 +15,9 @@ flowchart LR
     F -- no --> C
 ```
 
-> **Status:** Phase 1 — skeleton running: both services, local stack, CI. No business features yet.
-> See [`docs/roadmap.md`](docs/roadmap.md).
+> **Status:** Phases 0–6 done: import, detection, cases, verification, and an evaluation on 50 simulated
+> buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 (console,
+> deployment) is next. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## The scenario
 
@@ -38,6 +39,7 @@ Full walkthrough: [`docs/demo-scenario.md`](docs/demo-scenario.md).
 | Real-time readings, fixed thresholds ("> 50 kW") | **Daily batch files**, judged against a **weather- and calendar-aware baseline** ("3.5× what this building normally uses on a Saturday at 12 °C") |
 | Alert fires, then nothing | **Case workflow** with assignment, working-day SLAs, root-cause taxonomy |
 | No feedback | **Verification**, reported as two separate answers: *is it back to normal?* and *how much did it save?*, the second labelled by how much data supports it |
+| Thresholds set by feel | **Measured on a benchmark** with known faults, tuned on one split and scored once on held-out weeks: 25 of 26 faults found, one false case in 12.6 building-years, savings within 3 % with a calibrated 90 % interval ([report](docs/evaluation-report.md)) |
 
 ## Irish context
 
@@ -99,6 +101,7 @@ All credentials are for local development only.
 - [Architecture](docs/architecture.md)
 - [Case lifecycle](docs/case-lifecycle.md) — state machine and working-day SLAs
 - [Analytics methods](docs/analytics.md) — baseline model, detectors, verification maths
+- [Evaluation report](docs/evaluation-report.md) — results on held-out weeks, TOWT vs LightGBM, failure-case gallery
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
 - [Roadmap](docs/roadmap.md)
@@ -107,7 +110,7 @@ All credentials are for local development only.
 ## Tech stack
 
 **Core API:** Java 25 · Spring Boot 4 · Spring Modulith · Spring Security · Spring Data JPA · Flyway · PostgreSQL 17
-**Analytics:** Python 3.12 · FastAPI · pandas · statsmodels · LightGBM (Phase 6)
+**Analytics:** Python 3.12 · FastAPI · pandas · NumPy (TOWT by least squares) · LightGBM (challenger, evaluated only) · matplotlib (report)
 **Infra:** Docker Compose · Keycloak · S3Mock · ElasticMQ · Terraform · AWS (eu-west-1) · GitHub Actions
 **Testing:** JUnit 5 · Testcontainers · jqwik · REST Assured · Spring Modulith verification · pytest
 
