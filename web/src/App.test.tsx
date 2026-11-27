@@ -14,7 +14,11 @@ vi.mock("./auth", () => ({
 function renderShell(path = "/") {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json({ subject: "s", username: "fm.cork", roles: ["FACILITY_MANAGER"] })),
+    vi.fn(async (url: string) =>
+      url === "/api/v1/me"
+        ? Response.json({ subject: "s", username: "fm.cork", roles: ["FACILITY_MANAGER"] })
+        : Response.json({ detail: "Not in this test" }, { status: 404 }),
+    ),
   );
   return render(
     <QueryClientProvider client={new QueryClient()}>

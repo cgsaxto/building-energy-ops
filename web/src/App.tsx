@@ -4,6 +4,7 @@ import { NavLink, Route, Routes, useNavigate } from "react-router";
 
 import { getJson, type Me } from "./api";
 import { currentUser, signIn, userManager } from "./auth";
+import { Overview } from "./pages/Overview";
 import { Placeholder } from "./pages/Placeholder";
 
 /** Signs in before anything else renders; then the console's layout and pages. */
@@ -77,7 +78,7 @@ export function Shell() {
       </header>
       <main>
         <Routes>
-          <Route path="/" element={<Placeholder title="Overview" />} />
+          <Route path="/" element={<Overview />} />
           <Route path="/buildings" element={<Placeholder title="Buildings" />} />
           <Route path="/cases" element={<Placeholder title="Cases" />} />
           <Route path="*" element={<Placeholder title="Page not found" />} />
