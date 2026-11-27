@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation lint run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -101,3 +101,7 @@ challenger: benchmark-data ## Phase 6d: LightGBM challenger vs TOWT on the devel
 
 tune-creep: benchmark-data ## Phase 6e-1: AFTER_HOURS_BASELOAD_CREEP thresholds on the development split
 	cd $(EVALUATION) && uv run evaluation tune-creep --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
+
+# docs/analytics.md §5: once, at the end of Phase 6, with everything chosen on the development split.
+evaluate-test: benchmark-data ## Phase 6f: the test split, scored once (refuses to overwrite earlier results)
+	cd $(EVALUATION) && uv run evaluation final --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts

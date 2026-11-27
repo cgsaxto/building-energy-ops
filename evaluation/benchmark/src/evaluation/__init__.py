@@ -19,7 +19,7 @@ from pathlib import Path
 
 from analytics import towt
 
-from evaluation import baseline, calibrate, challenger, creep_tune, detect, score, tune, verify
+from evaluation import baseline, calibrate, challenger, creep_tune, detect, final, score, tune, verify
 from evaluation.data import SPLITS, Benchmark
 
 
@@ -139,7 +139,20 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--data", type=Path, required=True)
     ct.add_argument("--out", type=Path, required=True)
     ct.add_argument("--workers", type=int)
+    fin = sub.add_parser("final", help="6f: the test split, once, with everything frozen on the development split")
+    fin.add_argument("--data", type=Path, required=True)
+    fin.add_argument("--out", type=Path, required=True)
+    fin.add_argument("--workers", type=int)
     args = parser.parse_args(argv)
+
+    if args.command == "final":
+        r = final.run(args.data, args.out, workers=args.workers)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "test.json").write_text(json.dumps(r, indent=2, default=str) + "\n", encoding="utf-8")
+        text = final.markdown(r)
+        (args.out / "test.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     if args.command == "tune-creep":
         t = creep_tune.grid(args.data, "dev", workers=args.workers)

@@ -301,3 +301,29 @@ core-api now sends the creep parameters, so the detector runs in production; can
 `AFTER_HOURS_BASELOAD_CREEP` cases, priced by one week's impact, never excluded from training. Verification is
 deferred in the case flow: `DEFERRED` verification, `VERIFICATION_DEFERRED` in the history, an email to the assignee
 and energy managers, close-unverified at once.
+
+## 6f-1: the test split, scored once (2026-11-27)
+
+`make evaluate-test`, i.e. `evaluation final` ([`final.py`](src/evaluation/final.py)): October–December 2025, 12.6
+building-years, everything frozen on the development split; the command refuses to run again into the same folder.
+Full table: [`results/test.md`](results/test.md); summary data: [`results/test-summary.json`](results/test-summary.json).
+
+| | Development | **Test** |
+|---|---|---|
+| Baseline CV(RMSE) median, TOWT | 8.9 % | **9.3 %** |
+| Weekend recall (HVAC / lighting) | 0.983 (1.00 / 0.957) | **0.962** (1.00 / 0.923): 25 of 26 |
+| False cases per building-year (budget 0.25) | 0.03 | **0.08** (1 case) |
+| Detection delay, median | 2 days | **2 days** |
+| Recovery exactly right; closed with the fault still there | 0.969; 0 | **0.970; 0** (33 verifications) |
+| ESTIMATED median abs error | 2.5 % | **2.8 %** |
+| Calibrated 90 % interval coverage (width) | 0.933 held out (18 %) | **0.870** (16.6 %), 23 cases |
+| Raw bootstrap interval coverage | 0.667 | **0.739** |
+| LightGBM CV(RMSE) gain over TOWT | +8.7 % | **+8.6 %**: ship rule not met |
+
+- **The ship rule keeps TOWT** for detection and verification: LightGBM fits normal hours 8.6 % better, short of 10 %,
+  with one more false case, one recovered case reopened and a larger savings error.
+- **Coverage 0.87 on 23 cases** is within one standard error (about 0.06) of 90 %; the raw interval's 0.74 is not.
+  The scale holds on unseen weeks, to the precision this many cases allow.
+- **The clock change** (26 Oct 2025) is in this split: 18 alerts span a day that couldn't be judged.
+- **Creep:** no baseload creep starts in the test split, so its recall is only measured on the development split
+  (15 of 17); the one creep case here is a true one, begun earlier.

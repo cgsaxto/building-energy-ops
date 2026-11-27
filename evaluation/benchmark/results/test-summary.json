@@ -1,0 +1,438 @@
+{
+  "split": "test",
+  "frozen": {
+    "towt_detection": {
+      "rel_threshold": 0.1,
+      "abs_threshold_kwh": 15.0,
+      "min_hours_above": 0,
+      "min_consecutive_days": 2,
+      "min_complete_share": 0.9,
+      "min_training_weeks": 4,
+      "creep_weeks": 8,
+      "creep_min_rise": 0.075,
+      "creep_max_step_share": 0.5
+    },
+    "verification": {
+      "min_training_weeks": 4,
+      "min_complete_share": 0.9,
+      "abs_threshold_kwh": 10.0,
+      "recovered_band_share": 0.8,
+      "recovered_rel_excess": 0.1,
+      "partial_rel_excess": 0.5,
+      "min_reporting_days": 4,
+      "estimated_min_fault_days": 4,
+      "estimated_min_fault_weeks": 2,
+      "estimated_max_estimated_share": 0.25,
+      "temperature_term_min_fault_days": 8,
+      "bootstrap_iterations": 1000,
+      "naive_window_days": 14,
+      "ci_scale": 2.099
+    },
+    "gbm": {
+      "n_estimators": 150,
+      "learning_rate": 0.05,
+      "num_leaves": 5,
+      "min_child_samples": 20
+    },
+    "gbm_thresholds": {
+      "rel_threshold": 0.1,
+      "abs_threshold_kwh": 15.0,
+      "min_hours_above": 0
+    },
+    "gbm_ci_scale": 1.676
+  },
+  "baseline": {
+    "TOWT": {
+      "buildings": 50,
+      "cv_rmse": {
+        "median": 0.0935,
+        "p90": 0.1257
+      },
+      "abs_nmbe": {
+        "median": 0.0022,
+        "p90": 0.0076
+      },
+      "share_passing_ashrae": 1.0
+    },
+    "LIGHTGBM": {
+      "buildings": 50,
+      "cv_rmse": {
+        "median": 0.0855,
+        "p90": 0.1299
+      },
+      "abs_nmbe": {
+        "median": 0.0039,
+        "p90": 0.0112
+      },
+      "share_passing_ashrae": 1.0
+    }
+  },
+  "creep": {
+    "split": "test",
+    "events": 0,
+    "detected": 0,
+    "recall": null,
+    "cases": {
+      "true": 1,
+      "other": 0,
+      "false": 0
+    },
+    "false_cases_per_building_year": 0.0,
+    "case_precision": 1.0,
+    "delay_days": {
+      "median": null,
+      "max": null
+    },
+    "missed": [],
+    "false_alarm_list": []
+  },
+  "ship_rule": {
+    "cv_rmse_improvement": 0.086,
+    "detection_would_switch": false,
+    "verification_would_switch": false
+  },
+  "detection": {
+    "TOWT": {
+      "split": "test",
+      "building_years": 12.6,
+      "events": 26,
+      "detected": 25,
+      "misses": 1,
+      "misses_per_building_year": 0.079,
+      "alerts": 121,
+      "true_alerts": 116,
+      "other_anomaly_alerts": 4,
+      "false_alarms": 1,
+      "false_alarms_per_building_year": 0.079,
+      "precision": 0.991,
+      "cases": {
+        "true": 33,
+        "other": 2,
+        "false": 1
+      },
+      "case_precision": 0.971,
+      "recall": 0.962,
+      "f1": 0.976,
+      "delay_days": {
+        "median": 2,
+        "p90": 3
+      },
+      "recall_by_type": {
+        "hvac_weekend_schedule": {
+          "events": 13,
+          "detected": 13,
+          "recall": 1.0
+        },
+        "lighting_left_on": {
+          "events": 13,
+          "detected": 12,
+          "recall": 0.923
+        }
+      },
+      "recall_by_size": {
+        "0%-25%": {
+          "events": 0,
+          "detected": 0,
+          "recall": null
+        },
+        "25%-50%": {
+          "events": 5,
+          "detected": 4,
+          "recall": 0.8
+        },
+        "50%-100%": {
+          "events": 4,
+          "detected": 4,
+          "recall": 1.0
+        },
+        "100%+": {
+          "events": 17,
+          "detected": 17,
+          "recall": 1.0
+        }
+      },
+      "alerts_bridging_unjudged_days": 18,
+      "missed": [
+        {
+          "fault": "BEN-50-F4",
+          "type": "lighting_left_on",
+          "first_day": "2025-10-04",
+          "days": 6,
+          "rel_size": 0.298
+        }
+      ],
+      "false_alarm_list": [
+        {
+          "building": "BEN-34",
+          "first_day": "2025-11-29",
+          "last_day": "2025-11-30",
+          "raised_on": "2025-12-01",
+          "excess_kwh": 41.764,
+          "score": 0.1388,
+          "unassessed": [],
+          "type": "NON_WORKING_DAY_HIGH_USAGE"
+        }
+      ]
+    },
+    "LIGHTGBM": {
+      "split": "test",
+      "building_years": 12.6,
+      "events": 26,
+      "detected": 25,
+      "misses": 1,
+      "misses_per_building_year": 0.079,
+      "alerts": 117,
+      "true_alerts": 107,
+      "other_anomaly_alerts": 6,
+      "false_alarms": 4,
+      "false_alarms_per_building_year": 0.317,
+      "precision": 0.964,
+      "cases": {
+        "true": 30,
+        "other": 2,
+        "false": 2
+      },
+      "case_precision": 0.938,
+      "recall": 0.962,
+      "f1": 0.963,
+      "delay_days": {
+        "median": 2,
+        "p90": 3
+      },
+      "recall_by_type": {
+        "hvac_weekend_schedule": {
+          "events": 13,
+          "detected": 13,
+          "recall": 1.0
+        },
+        "lighting_left_on": {
+          "events": 13,
+          "detected": 12,
+          "recall": 0.923
+        }
+      },
+      "recall_by_size": {
+        "0%-25%": {
+          "events": 0,
+          "detected": 0,
+          "recall": null
+        },
+        "25%-50%": {
+          "events": 5,
+          "detected": 4,
+          "recall": 0.8
+        },
+        "50%-100%": {
+          "events": 4,
+          "detected": 4,
+          "recall": 1.0
+        },
+        "100%+": {
+          "events": 17,
+          "detected": 17,
+          "recall": 1.0
+        }
+      },
+      "alerts_bridging_unjudged_days": 17,
+      "missed": [
+        {
+          "fault": "BEN-50-F4",
+          "type": "lighting_left_on",
+          "first_day": "2025-10-04",
+          "days": 6,
+          "rel_size": 0.298
+        }
+      ],
+      "false_alarm_list": [
+        {
+          "building": "BEN-30",
+          "first_day": "2025-10-04",
+          "last_day": "2025-10-05",
+          "raised_on": "2025-10-06",
+          "excess_kwh": 39.655,
+          "score": 0.3707,
+          "unassessed": [],
+          "type": "NON_WORKING_DAY_HIGH_USAGE"
+        },
+        {
+          "building": "BEN-30",
+          "first_day": "2025-10-11",
+          "last_day": "2025-10-12",
+          "raised_on": "2025-10-13",
+          "excess_kwh": 40.033,
+          "score": 0.3814,
+          "unassessed": [],
+          "type": "NON_WORKING_DAY_HIGH_USAGE"
+        },
+        {
+          "building": "BEN-30",
+          "first_day": "2025-10-18",
+          "last_day": "2025-10-19",
+          "raised_on": "2025-10-20",
+          "excess_kwh": 33.228,
+          "score": 0.2966,
+          "unassessed": [],
+          "type": "NON_WORKING_DAY_HIGH_USAGE"
+        },
+        {
+          "building": "BEN-48",
+          "first_day": "2025-11-29",
+          "last_day": "2025-11-30",
+          "raised_on": "2025-12-01",
+          "excess_kwh": 61.76,
+          "score": 0.1612,
+          "unassessed": [],
+          "type": "NON_WORKING_DAY_HIGH_USAGE"
+        }
+      ]
+    }
+  },
+  "verification": {
+    "TOWT": {
+      "summary": {
+        "split": "test",
+        "verifications": 33,
+        "outside_split": 0,
+        "confusion": {
+          "RECOVERED": {
+            "RECOVERED": 27,
+            "PARTIALLY_RECOVERED": 0,
+            "NOT_RECOVERED": 0,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          },
+          "PARTIALLY_RECOVERED": {
+            "RECOVERED": 0,
+            "PARTIALLY_RECOVERED": 1,
+            "NOT_RECOVERED": 1,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          },
+          "NOT_RECOVERED": {
+            "RECOVERED": 0,
+            "PARTIALLY_RECOVERED": 0,
+            "NOT_RECOVERED": 4,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          },
+          "WORSENED": {
+            "RECOVERED": 0,
+            "PARTIALLY_RECOVERED": 0,
+            "NOT_RECOVERED": 0,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          }
+        },
+        "exact": 0.97,
+        "false_verified": 0,
+        "recovered_but_reopened": 0,
+        "recovered_insufficient": 0,
+        "savings_statuses": {
+          "ESTIMATED": 23,
+          "INDICATIVE": 5,
+          "NOT_ESTIMABLE (FAULT_NOT_RECOVERED)": 5
+        },
+        "savings_claimed_while_fault_persists": 0,
+        "estimated": {
+          "n": 23,
+          "median_abs_error": 0.028,
+          "p90_abs_error": 0.107,
+          "median_bias": 0.003,
+          "ci_coverage": 0.87,
+          "ci_median_rel_width": 0.166,
+          "bootstrap_ci_coverage": 0.739,
+          "bootstrap_ci_median_rel_width": 0.079
+        },
+        "indicative": {
+          "n": 5,
+          "median_abs_error": 0.033,
+          "p90_abs_error": 0.076,
+          "median_bias": -0.01
+        }
+      },
+      "calibrated": {
+        "n": 23,
+        "coverage": 0.87,
+        "median_rel_width": 0.166
+      },
+      "bootstrap": {
+        "n": 23,
+        "coverage": 0.739,
+        "median_rel_width": 0.079
+      }
+    },
+    "LIGHTGBM": {
+      "summary": {
+        "split": "test",
+        "verifications": 33,
+        "outside_split": 0,
+        "confusion": {
+          "RECOVERED": {
+            "RECOVERED": 26,
+            "PARTIALLY_RECOVERED": 1,
+            "NOT_RECOVERED": 0,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          },
+          "PARTIALLY_RECOVERED": {
+            "RECOVERED": 0,
+            "PARTIALLY_RECOVERED": 1,
+            "NOT_RECOVERED": 1,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          },
+          "NOT_RECOVERED": {
+            "RECOVERED": 0,
+            "PARTIALLY_RECOVERED": 0,
+            "NOT_RECOVERED": 4,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          },
+          "WORSENED": {
+            "RECOVERED": 0,
+            "PARTIALLY_RECOVERED": 0,
+            "NOT_RECOVERED": 0,
+            "WORSENED": 0,
+            "INSUFFICIENT_DATA": 0
+          }
+        },
+        "exact": 0.939,
+        "false_verified": 0,
+        "recovered_but_reopened": 1,
+        "recovered_insufficient": 0,
+        "savings_statuses": {
+          "ESTIMATED": 23,
+          "INDICATIVE": 5,
+          "NOT_ESTIMABLE (FAULT_NOT_RECOVERED)": 5
+        },
+        "savings_claimed_while_fault_persists": 0,
+        "estimated": {
+          "n": 23,
+          "median_abs_error": 0.032,
+          "p90_abs_error": 0.132,
+          "median_bias": -0.001,
+          "ci_coverage": 0.826,
+          "ci_median_rel_width": 0.176,
+          "bootstrap_ci_coverage": 0.739,
+          "bootstrap_ci_median_rel_width": 0.105
+        },
+        "indicative": {
+          "n": 5,
+          "median_abs_error": 0.029,
+          "p90_abs_error": 0.074,
+          "median_bias": -0.009
+        }
+      },
+      "calibrated": {
+        "n": 23,
+        "coverage": 0.826,
+        "median_rel_width": 0.176
+      },
+      "bootstrap": {
+        "n": 23,
+        "coverage": 0.739,
+        "median_rel_width": 0.105
+      }
+    }
+  }
+}
