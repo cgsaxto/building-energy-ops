@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -22,6 +23,9 @@ public interface MeterDataQuery {
 
 	/** Hours covered by a data-quality finding whose values can't be trusted (flatlines) for any of the meters. */
 	Set<Instant> flaggedHours(Collection<UUID> meterIds, Instant from, Instant to);
+
+	/** The local (Europe/Dublin) day of the meters' latest reading, if any. */
+	Optional<LocalDate> lastReadingDay(Collection<UUID> meterIds);
 
 	/** Local days in {@code [from, to]} with any data-quality finding for the meter (DQ-01). */
 	Set<LocalDate> findingDays(UUID meterId, LocalDate from, LocalDate to);

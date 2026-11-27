@@ -21,6 +21,16 @@ public interface BuildingDirectory {
 	 */
 	Optional<BuildingInfo> building(String code, BuildingScope scope);
 
+	/** The buildings in the scope, by code, with their names and meters (the console's overview, UI-01). */
+	List<BuildingSummary> visible(BuildingScope scope);
+
+	record BuildingSummary(UUID id, String code, String name, List<UUID> meterIds) {
+
+		public BuildingSummary {
+			meterIds = List.copyOf(meterIds);
+		}
+	}
+
 	/** The tariff valid on the day (BLD-03), if one is configured. */
 	Optional<Tariff> tariffOn(UUID buildingId, LocalDate day);
 

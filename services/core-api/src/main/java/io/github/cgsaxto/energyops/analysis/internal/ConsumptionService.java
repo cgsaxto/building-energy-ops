@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import io.github.cgsaxto.energyops.analysis.ConsumptionQuery;
@@ -39,6 +40,11 @@ class ConsumptionService implements ConsumptionQuery {
 		this.data = data;
 		this.jdbc = jdbc;
 		this.calendar = calendar;
+	}
+
+	@Override
+	public Optional<LocalDate> lastDayWithReadings(UUID buildingId) {
+		return buildings.building(buildingId).flatMap(b -> data.lastReadingDay(b.meterIds()));
 	}
 
 	@Override

@@ -3,6 +3,7 @@ package io.github.cgsaxto.energyops.analysis;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -12,6 +13,9 @@ import java.util.UUID;
 public interface ConsumptionQuery {
 
 	List<DailyConsumption> daily(UUID buildingId, LocalDate from, LocalDate to);
+
+	/** The local day of the building's latest reading, if any. */
+	Optional<LocalDate> lastDayWithReadings(UUID buildingId);
 
 	/**
 	 * @param dayType         WORKING or NON_WORKING

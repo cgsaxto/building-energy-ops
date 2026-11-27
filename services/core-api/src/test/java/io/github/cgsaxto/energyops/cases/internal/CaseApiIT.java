@@ -262,6 +262,22 @@ class CaseApiIT extends IntegrationTestSupport {
 			.containsExactly("2026-10-25");
 	}
 
+	@Test
+	void theOverviewCountsOpenCasesBySlaStatusAndSeverity() throws Exception {
+		openCase("CAO-01", "10000001196", "fm.cork");
+
+		HttpResponse<String> response = get("/api/v1/overview", token("fm.cork"));
+		assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+		JsonNode b = JSON.readTree(response.body()).get("buildings").valueStream()
+			.filter(n -> n.get("code").asString().equals("CAO-01")).findFirst().orElseThrow();
+		JsonNode open = b.get("openCases");
+		assertThat(open.get("total").asInt()).isOne();
+		assertThat(open.get("bySeverity").get("HIGH").asInt()).isOne();
+		assertThat(open.get("bySla").propertyNames()).hasSize(1)
+			.containsAnyOf("ON_TRACK", "DUE_SOON", "DUE_TODAY", "BREACHED");
+		assertThat(b.get("verifiedCases").asInt()).isZero();
+	}
+
 	/** A building with one meter and these facility managers, and a High case from a fault weekend. */
 	private String openCase(String code, String mprn, String... facilityManagers) throws InterruptedException {
 		String manager = token("energy.manager");

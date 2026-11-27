@@ -3,6 +3,11 @@ package io.github.cgsaxto.energyops.verification.internal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import io.github.cgsaxto.energyops.verification.VerificationResults;
@@ -22,26 +27,45 @@ class VerificationQueries implements VerificationResults {
 	@Override
 	public List<Summary> forCase(UUID caseId) {
 		return jdbc.sql("SELECT * FROM verification WHERE case_id = ? ORDER BY created_at DESC, id DESC").param(caseId)
-			.query((rs, n) -> {
-				OffsetDateTime completed = rs.getObject("completed_at", OffsetDateTime.class);
-				return new Summary(rs.getObject("id", UUID.class), rs.getString("status"),
-						rs.getObject("reporting_from", LocalDate.class), rs.getObject("reporting_to", LocalDate.class),
-						rs.getInt("extensions"), completed == null ? null : completed.toInstant(),
-						rs.getString("recovery_outcome"), rs.getString("savings_status"), rs.getString("savings_reason"),
-						(Integer) rs.getObject("fault_days_used"), rs.getBigDecimal("fault_excess_kwh_per_day"),
-						rs.getBigDecimal("reporting_excess_kwh_per_day"), rs.getBigDecimal("reporting_ci_low_kwh"),
-						rs.getBigDecimal("reporting_ci_high_kwh"), rs.getBigDecimal("band_share"),
-						(Boolean) rs.getObject("weather_adjusted"), rs.getBigDecimal("avoided_kwh"),
-						rs.getBigDecimal("avoided_ci_low_kwh"), rs.getBigDecimal("avoided_ci_high_kwh"),
-						rs.getBigDecimal("avoided_eur"), rs.getBigDecimal("avoided_kg_co2"),
-						rs.getBigDecimal("annual_kwh"), rs.getBigDecimal("annual_eur"),
-						rs.getBigDecimal("annual_kg_co2"), rs.getBigDecimal("estimated_read_share"),
-						rs.getBigDecimal("cv_rmse"), rs.getBigDecimal("nmbe"), (Boolean) rs.getObject("low_confidence"),
-						rs.getBigDecimal("naive_before_kwh"), rs.getBigDecimal("naive_after_kwh"),
-						rs.getString("failure_reason"), rs.getBigDecimal("avoided_bootstrap_ci_low_kwh"),
-						rs.getBigDecimal("avoided_bootstrap_ci_high_kwh"), rs.getBigDecimal("ci_scale"),
-						rs.getString("deferral_reason"));
-			})
+			.query(VerificationQueries::summary)
 			.list();
 	}
+
+	@Override
+	public Map<UUID, Summary> latestCompleted(Collection<UUID> caseIds) {
+		if (caseIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, Summary> latest = new HashMap<>();
+		jdbc.sql("""
+				SELECT DISTINCT ON (case_id) * FROM verification
+				WHERE case_id = ANY(?) AND status = 'COMPLETED'
+				ORDER BY case_id, created_at DESC, id DESC
+				""").param(caseIds.toArray(UUID[]::new))
+			.query((rs, n) -> Map.entry(rs.getObject("case_id", UUID.class), summary(rs, n)))
+			.list().forEach(e -> latest.put(e.getKey(), e.getValue()));
+		return latest;
+	}
+
+	private static Summary summary(ResultSet rs, int n) throws SQLException {
+		OffsetDateTime completed = rs.getObject("completed_at", OffsetDateTime.class);
+		return new Summary(rs.getObject("id", UUID.class), rs.getString("status"),
+				rs.getObject("reporting_from", LocalDate.class), rs.getObject("reporting_to", LocalDate.class),
+				rs.getInt("extensions"), completed == null ? null : completed.toInstant(),
+				rs.getString("recovery_outcome"), rs.getString("savings_status"), rs.getString("savings_reason"),
+				(Integer) rs.getObject("fault_days_used"), rs.getBigDecimal("fault_excess_kwh_per_day"),
+				rs.getBigDecimal("reporting_excess_kwh_per_day"), rs.getBigDecimal("reporting_ci_low_kwh"),
+				rs.getBigDecimal("reporting_ci_high_kwh"), rs.getBigDecimal("band_share"),
+				(Boolean) rs.getObject("weather_adjusted"), rs.getBigDecimal("avoided_kwh"),
+				rs.getBigDecimal("avoided_ci_low_kwh"), rs.getBigDecimal("avoided_ci_high_kwh"),
+				rs.getBigDecimal("avoided_eur"), rs.getBigDecimal("avoided_kg_co2"),
+				rs.getBigDecimal("annual_kwh"), rs.getBigDecimal("annual_eur"),
+				rs.getBigDecimal("annual_kg_co2"), rs.getBigDecimal("estimated_read_share"),
+				rs.getBigDecimal("cv_rmse"), rs.getBigDecimal("nmbe"), (Boolean) rs.getObject("low_confidence"),
+				rs.getBigDecimal("naive_before_kwh"), rs.getBigDecimal("naive_after_kwh"),
+				rs.getString("failure_reason"), rs.getBigDecimal("avoided_bootstrap_ci_low_kwh"),
+				rs.getBigDecimal("avoided_bootstrap_ci_high_kwh"), rs.getBigDecimal("ci_scale"),
+				rs.getString("deferral_reason"));
+	}
 }
+

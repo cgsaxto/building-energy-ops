@@ -11,11 +11,13 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Optional;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.github.cgsaxto.energyops.ingestion.MeterDataQuery;
+import io.github.cgsaxto.energyops.shared.time.DublinTime;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -52,6 +54,16 @@ class MeterDataQueryService implements MeterDataQuery {
 					new HourlyConsumption(rs.getBigDecimal("kwh"), rs.getInt("present"), rs.getInt("estimated"))))
 			.list().forEach(e -> result.put(e.getKey(), e.getValue()));
 		return result;
+	}
+
+	@Override
+	public Optional<LocalDate> lastReadingDay(Collection<UUID> meterIds) {
+		if (meterIds.isEmpty()) {
+			return Optional.empty();
+		}
+		return jdbc.sql("SELECT max(interval_start) FROM meter_reading_current WHERE meter_id = ANY(?)")
+			.param(meterIds.toArray(UUID[]::new)).query(OffsetDateTime.class).optional()
+			.map(t -> DublinTime.localDate(t.toInstant()));
 	}
 
 	@Override

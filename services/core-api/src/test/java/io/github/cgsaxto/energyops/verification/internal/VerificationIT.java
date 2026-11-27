@@ -282,6 +282,35 @@ class VerificationIT extends IntegrationTestSupport {
 	}
 
 	@Test
+	void theOverviewCountsAVerifiedCaseAndKeepsIndicativeSavingsApartFromEstimated() throws Exception {
+		Fixture f = resolvedCase("VFS-01", "10000001099");
+		postJson("/api/v1/buildings/VFS-01/tariffs", userToken("energy.manager"),
+				"{\"validFrom\":\"2026-01-01\",\"dayRateEurPerKwh\":0.25,\"nightRateEurPerKwh\":0.15}");
+		publish(result(running(f, REPORTING_END), "RECOVERED", reportingDays()));
+		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
+
+		JsonNode overview = JSON.readTree(
+				get("/api/v1/overview?from=2026-10-01&to=2026-10-31", userToken("energy.manager")).body());
+		JsonNode b = overview.get("buildings").valueStream().filter(n -> n.get("code").asString().equals("VFS-01"))
+			.findFirst().orElseThrow();
+		assertThat(b.get("verifiedCases").asInt()).isOne();
+		assertThat(b.get("openCases").get("total").asInt()).isZero();
+		assertThat(b.get("savings").get("indicative").get("cases").asInt()).isOne();
+		assertThat(b.get("savings").get("indicative").get("annualKwh").decimalValue()).isEqualByComparingTo("19210.0");
+		assertThat(b.get("savings").get("indicative").get("annualEur").decimalValue()).isEqualByComparingTo("4802.50");
+		assertThat(b.get("savings").get("estimated").get("cases").asInt()).isZero(); // never added together
+		assertThat(b.get("consumption").get("daysWithReadings").asInt()).isPositive();
+		assertThat(overview.get("totals").get("verifiedCases").asInt()).isPositive();
+
+		// Building-scoped: Niamh isn't assigned to it.
+		JsonNode niamh = JSON.readTree(get("/api/v1/overview", userToken("fm.galway")).body());
+		assertThat(niamh.get("buildings").valueStream().map(n -> n.get("code").asString())).doesNotContain("VFS-01");
+		// Without dates: the 30 days up to the latest reading.
+		LocalDate to = LocalDate.parse(niamh.get("to").asString());
+		assertThat(LocalDate.parse(niamh.get("from").asString())).isEqualTo(to.minusDays(29));
+	}
+
+	@Test
 	void notRecoveredReopensTheCase() throws Exception {
 		Fixture f = resolvedCase("VFI-01", "10000001088");
 		UUID job = running(f, REPORTING_END);

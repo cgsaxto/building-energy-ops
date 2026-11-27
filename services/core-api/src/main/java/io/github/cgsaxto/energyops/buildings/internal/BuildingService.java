@@ -206,6 +206,15 @@ class BuildingService implements MeterDirectory, BuildingDirectory, BuildingAcce
 		return building;
 	}
 
+	@Override
+	public List<BuildingSummary> visible(BuildingScope scope) {
+		List<Building> visible = buildings.findAllByOrderByCode().stream().filter(b -> scope.includes(b.id())).toList();
+		Map<UUID, List<Meter>> byBuilding = meters.findByBuildingIdIn(visible.stream().map(Building::id).toList())
+			.stream().collect(Collectors.groupingBy(Meter::buildingId));
+		return visible.stream().map(b -> new BuildingSummary(b.id(), b.code(), b.name(),
+				byBuilding.getOrDefault(b.id(), List.of()).stream().map(Meter::id).toList())).toList();
+	}
+
 	private BuildingInfo info(Building b) {
 		return new BuildingInfo(b.id(), b.code(), b.stationId(), b.openingTime(), b.closingTime(),
 				meters.findByBuildingIdOrderByMprn(b.id()).stream().map(Meter::id).toList());

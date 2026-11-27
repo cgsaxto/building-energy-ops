@@ -3,13 +3,18 @@ package io.github.cgsaxto.energyops.verification;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Published query API: a case's verifications, newest first, for the case detail (CASE-08, VER-05). */
 public interface VerificationResults {
 
 	List<Summary> forCase(UUID caseId);
+
+	/** Each of these cases' latest COMPLETED verification, by case id; cases without one are absent. */
+	Map<UUID, Summary> latestCompleted(Collection<UUID> caseIds);
 
 	/**
 	 * {@code avoidedCiLowKwh}/{@code avoidedCiHighKwh} are the calibrated 90 % interval, the raw bootstrap one scaled
