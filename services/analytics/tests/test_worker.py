@@ -4,9 +4,11 @@ import hashlib
 import json
 
 import pytest
+from prometheus_client import CollectorRegistry
 from test_detection import _extract, _rows
 
 from analytics import contracts, extract, worker
+from analytics.metrics import WorkerMetrics, kind_of
 from analytics.worker import Fault, Message, Outcome, SimulatedCrash
 
 JOB = "0192a000-0000-7000-8000-00000000abcd"
@@ -190,3 +192,41 @@ def test_invalid_request_or_missing_manifest_leaves_the_request_on_the_queue(job
 def test_model_version_names_package_and_commit(monkeypatch):
     monkeypatch.setenv("GIT_SHA", "abc1234")
     assert worker.model_version().endswith("(abc1234)")
+
+
+def _count(registry: CollectorRegistry, name: str, **labels) -> float:
+    return registry.get_sample_value(name, labels) or 0.0
+
+
+def test_handled_requests_are_counted_and_timed_by_kind_and_outcome(job):
+    store, message = job
+    registry = CollectorRegistry()
+    metrics = WorkerMetrics(registry)
+    jobs, timed = "analytics_worker_jobs_total", "analytics_worker_job_duration_seconds_count"
+    assert _count(registry, jobs, kind="DETECTION", outcome="computed") == 0  # every series from start-up
+
+    worker.process(message, store, Queue(), Queue(), "test", metrics)
+    # Redelivered: the stored result is reused.
+    worker.process(message, store, Queue(), Queue(), "test", metrics)
+
+    assert _count(registry, jobs, kind="DETECTION", outcome="computed") == 1
+    assert _count(registry, jobs, kind="DETECTION", outcome="reused") == 1
+    assert _count(registry, timed, kind="DETECTION", outcome="computed") == 1
+
+
+def test_a_failed_request_is_counted_and_left_on_the_queue(job):
+    store, _ = job
+    registry = CollectorRegistry()
+    requests = Queue()
+    bad = Message(json.dumps({"job_id": JOB, "kind": "VERIFICATION", "manifest_key": "missing"}), "r-1")
+
+    worker.process(bad, store, requests, Queue(), "test", WorkerMetrics(registry))  # doesn't raise
+
+    assert _count(registry, "analytics_worker_jobs_total", kind="VERIFICATION", outcome="failed") == 1
+    assert requests.deleted == []
+
+
+def test_an_unreadable_request_is_of_unknown_kind():
+    assert kind_of("not json") == "UNKNOWN"
+    assert kind_of('{"kind": "DETECTION"}') == "DETECTION"
+    assert kind_of('{"kind": "SOMETHING_ELSE"}') == "UNKNOWN"

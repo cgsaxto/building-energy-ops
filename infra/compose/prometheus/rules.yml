@@ -1,0 +1,57 @@
+# Alerts on the NFR-05 metrics (docs/observability.md#alerts). Thresholds suit daily HDF files and a 60 min
+# analysis watchdog; tune them per deployment. There is no Alertmanager locally: firing alerts show in Prometheus
+# (http://localhost:9095/alerts) and in Grafana.
+groups:
+  - name: energyops
+    rules:
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} isn't answering Prometheus"
+
+      - alert: AnalysisJobsStuck
+        expr: max(energyops_analysis_jobs_stuck) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} analysis job(s) without a result past the watchdog timeout"
+          description: "The watchdog re-requests them, then fails them (ADR-0005). Check the analytics worker and the queues."
+
+      - alert: DeadLetters
+        expr: max by (queue) (energyops_sqs_dlq_messages) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} message(s) in {{ $labels.queue }}"
+          description: "A message failed its retries. It won't be processed until someone looks at it and redrives it."
+
+      - alert: AnalysisJobsFailing
+        expr: sum by (kind) (increase(energyops_analysis_job_duration_seconds_count{outcome="FAILED"}[1h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.kind }} analysis jobs failed in the last hour"
+
+      - alert: AnalysisWorkerStalled
+        expr: time() - max(analytics_worker_last_poll_timestamp_seconds) > 120
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The analytics worker hasn't polled its queue for {{ $value | humanizeDuration }}"
+
+      - alert: ImportLagHigh
+        # Daily files make 24-36 h normal; past 48 h a day's file is missing. The demo's data stops in October,
+        # so this fires on a stack loaded with the demo story: that is the data, not a fault.
+        expr: max by (building) (energyops_import_lag_seconds) > 48 * 3600
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.building }}'s newest readings are {{ $value | humanizeDuration }} old"
+
+      - alert: CaseSlaBreached
+        expr: max(energyops_cases_open{sla_status="BREACHED"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} open case(s) past their SLA"

@@ -113,6 +113,8 @@ make help     # all targets
 | analytics | http://localhost:8001 | `/health`, `/docs` |
 | Keycloak | http://localhost:8180 | admin / admin · demo users `energy.manager`, `fm.dublin`, `fm.cork`, `fm.galway`, `viewer` (password `demo`) |
 | Mailpit | http://localhost:8025 | catches all outgoing email |
+| Grafana | http://localhost:3001 | admin / admin · dashboards *Data pipeline* and *Cases and API* ([observability](docs/observability.md)) |
+| Prometheus | http://localhost:9095 | targets, alert rules (`/alerts`) |
 | PostgreSQL | localhost:5433 | db `energyops` |
 
 All credentials are for local development only.
@@ -127,7 +129,7 @@ All credentials are for local development only.
 - [Evaluation report](docs/evaluation-report.md) — results on held-out weeks, TOWT vs LightGBM, failure-case gallery
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
-- [Observability](docs/observability.md) — metrics (dashboards, logs and traces to follow)
+- [Observability](docs/observability.md) — metrics, Grafana dashboards and alerts (logs and traces to follow)
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)
 

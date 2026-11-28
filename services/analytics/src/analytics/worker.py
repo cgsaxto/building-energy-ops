@@ -32,6 +32,7 @@ from typing import Protocol
 import jsonschema
 
 from analytics import __version__, contracts, detection, verification
+from analytics.metrics import Stopwatch, WorkerMetrics, kind_of
 
 log = logging.getLogger("analytics.worker")
 
@@ -232,6 +233,7 @@ def main() -> None:
     """Long-polls analysis-requests until SIGTERM. Endpoints come from the standard AWS environment
     (``AWS_ENDPOINT_URL_S3``/``_SQS`` for S3Mock and ElasticMQ locally)."""
     import boto3
+    import prometheus_client
     from botocore.config import Config
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -250,12 +252,31 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    metrics = WorkerMetrics(prometheus_client.REGISTRY)
+    prometheus_client.start_http_server(int(os.environ.get("ANALYTICS_METRICS_PORT", "9100")))
     log.info("worker started, %s", version)
     heartbeat = Path(os.environ.get("ANALYTICS_HEARTBEAT_FILE", HEARTBEAT_FILE))
     while running:
         heartbeat.touch()
+        metrics.polled()
         for message in requests.receive(wait_seconds=10):
-            try:
-                handle(message, store, requests, results, version)
-            except Exception:
-                log.exception("job failed; the request stays on the queue and is retried")
+            process(message, store, requests, results, version, metrics)
+
+
+def process(
+    message: Message,
+    store: BlobStore,
+    requests: Queue,
+    results: Queue,
+    model_version: str,
+    metrics: WorkerMetrics,
+) -> None:
+    """Handles one request and counts it. A failure is logged and counted; the request stays on the queue."""
+    kind, watch = kind_of(message.body), Stopwatch()
+    try:
+        outcome = handle(message, store, requests, results, model_version)
+    except Exception:
+        metrics.observe(kind, "failed", watch.seconds())
+        log.exception("job failed; the request stays on the queue and is retried")
+    else:
+        metrics.observe(kind, outcome.value, watch.seconds())

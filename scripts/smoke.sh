@@ -10,6 +10,8 @@ SQS=${SQS_URL:-http://localhost:9324}
 S3=${S3_URL:-http://localhost:9090}
 MAILPIT=${MAILPIT_URL:-http://localhost:8025}
 WEB=${WEB_URL:-http://localhost:3000}
+PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9095}
+GRAFANA=${GRAFANA_URL:-http://localhost:3001}
 
 failures=0
 check() { # check <description> <command...>
@@ -63,6 +65,21 @@ check "console serves the app on its routes" sh -c "curl -sf $WEB/cases | grep -
 check "console sends a Content-Security-Policy" sh -c "curl -sfI $WEB/ | grep -qi '^content-security-policy:'"
 check "console proxies /api to core-api"  sh -c \
   "curl -sf -H 'Authorization: Bearer $FM' $WEB/api/v1/me | grep -q '\"username\":\"fm.cork\"'"
+
+# Observability (NFR-05): both targets scraped and up, rules loaded, dashboards provisioned.
+target_up() { # target_up <job>: Prometheus has scraped it and it answered (allow a first scrape to happen)
+  for _ in $(seq 1 30); do
+    curl -sf "$PROMETHEUS/api/v1/query" --data-urlencode "query=up{job=\"$1\"}" | grep -q '"value":\[[^]]*,"1"\]' && return 0
+    sleep 2
+  done
+  return 1
+}
+check "Prometheus scrapes core-api"           target_up core-api
+check "Prometheus scrapes the analytics worker" target_up analytics-worker
+check "Prometheus has the energyops alert rules" sh -c "curl -sf $PROMETHEUS/api/v1/rules | grep -q '\"name\":\"energyops\"'"
+check "Grafana is up"                          curl -sf "$GRAFANA/api/health"
+check "Grafana has both dashboards"            sh -c \
+  "[ \"\$(curl -sf -u admin:admin '$GRAFANA/api/search?tag=energyops' | grep -o '\"uid\"' | wc -l | tr -d ' ')\" = 2 ]"
 
 if [ "$failures" -eq 0 ]; then echo "All checks passed."; else echo "$failures check(s) failed."; fi
 exit "$failures"

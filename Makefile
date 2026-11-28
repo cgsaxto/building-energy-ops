@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web lint web-dev run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web lint web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -56,6 +56,9 @@ lint: ## Static checks
 run-core: ## Run core-api on the host against the Compose infrastructure (profile "local")
 	docker compose up -d --wait postgres keycloak s3 sqs mailpit
 	cd $(CORE) && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+
+dashboards: ## Regenerate the Grafana dashboards' JSON from infra/compose/grafana/dashboards.py
+	python3 infra/compose/grafana/dashboards.py
 
 web-dev: ## Console dev server on :5173 against the running core-api (the Compose console is on :3000)
 	cd web && npm run dev

@@ -2,7 +2,7 @@
 #   make up      build and start everything, wait until healthy
 #   make smoke   end-to-end checks against the running stack
 #
-# Host ports: console 3000 · core-api 8080 (actuator 8081, localhost only) · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
+# Host ports: console 3000 · core-api 8080 (actuator 8081, localhost only) · grafana 3001 · prometheus 9095 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
 name: building-energy-ops
 
 x-aws-local: &aws-local
@@ -144,5 +144,44 @@ services:
     depends_on:
       core-api: { condition: service_healthy }
 
+  # Observability (NFR-05, docs/observability.md): Prometheus scrapes core-api's management port and the worker;
+  # Grafana shows the provisioned dashboards. Both on localhost only. DEVELOPMENT ONLY credentials.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/compose/prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    ports: ["127.0.0.1:9095:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      core-api: { condition: service_healthy }
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pipeline.json
+    volumes:
+      - ./infra/compose/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/compose/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on:
+      prometheus: { condition: service_healthy }
+
 volumes:
   pgdata:
+  promdata:
+  grafanadata:

@@ -1,0 +1,21 @@
+# Prometheus for the local stack (NFR-05, docs/observability.md). DEVELOPMENT ONLY.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+scrape_configs:
+  # core-api's actuator, on its management port (not the API's).
+  - job_name: core-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["core-api:8081"]
+  # The analytics worker's prometheus_client endpoint.
+  - job_name: analytics-worker
+    static_configs:
+      - targets: ["analytics-worker:9100"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

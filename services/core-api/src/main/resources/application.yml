@@ -85,6 +85,7 @@ management:
       percentiles-histogram:
         energyops.analysis.job.duration: true
         energyops.import.batch.duration: true
+        http.server.requests: true
   endpoint:
     health:
       probes:
