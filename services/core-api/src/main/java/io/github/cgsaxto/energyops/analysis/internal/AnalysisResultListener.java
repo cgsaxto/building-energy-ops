@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import io.awspring.cloud.sqs.annotation.SqsListener;
 
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,7 +28,10 @@ class AnalysisResultListener {
 			messageVisibilitySeconds = "${energyops.analysis.pipeline.result-visibility-seconds:60}")
 	void on(String body) {
 		AnalysisResultService.Completion completion = results.parse(body);
-		results.apply(completion);
-		faults.afterResultCommitted(completion.jobId());
+		// Every log line while applying it carries the job, as the worker's lines for the same job do (NFR-05).
+		try (MDC.MDCCloseable _ = MDC.putCloseable("job.id", completion.jobId().toString())) {
+			results.apply(completion);
+			faults.afterResultCommitted(completion.jobId());
+		}
 	}
 }

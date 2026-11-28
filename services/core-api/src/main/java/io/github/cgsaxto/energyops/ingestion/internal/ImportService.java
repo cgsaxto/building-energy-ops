@@ -46,6 +46,7 @@ import io.github.cgsaxto.energyops.ingestion.internal.ImportBatchRepository.Pend
 import io.github.cgsaxto.energyops.shared.id.Uuids;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
@@ -200,6 +201,13 @@ public class ImportService {
 	}
 
 	private void process(UUID id) {
+		// Every log line while processing it carries the batch (NFR-05).
+		try (MDC.MDCCloseable _ = MDC.putCloseable("batch.id", id.toString())) {
+			processBatch(id);
+		}
+	}
+
+	private void processBatch(UUID id) {
 		Pending peek = tx.execute(status -> batches.lockForProcessing(id));
 		if (peek == null || !ImportBatchRepository.RECEIVED.equals(peek.status())) {
 			return;
@@ -308,6 +316,9 @@ public class ImportService {
 		rows.put("superseded_on_arrival", totals.getOrDefault(Outcome.SUPERSEDED_ON_ARRIVAL, 0));
 		batches.markCompleted(id, rejections.isEmpty() ? "COMPLETED" : "COMPLETED_WITH_REJECTIONS",
 				parsed.format().name(), rows, byReason, report);
+		log.info("Import batch {} {}: {} readings accepted ({} new, {} revised), {} rejected", batch.batchSeq(),
+				rejections.isEmpty() ? "completed" : "completed with rejections", accepted.size(), rows.get("new"),
+				rows.get("revised"), rejections.size());
 		if (!imported.isEmpty()) {
 			events.publishEvent(new ReadingsImported(id, imported));
 		}

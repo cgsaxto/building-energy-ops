@@ -70,6 +70,15 @@ energyops:
     scan-cron: "0 0 6 * * *"     # Europe/Dublin
     worker-delay: PT5S
 
+logging:
+  structured:
+    # JSON (Elastic Common Schema) when LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs, as in Compose and AWS; plain text
+    # otherwise (tests, an IDE). MDC entries (job.id, batch.id, later trace.id) become fields (NFR-05).
+    ecs:
+      service:
+        name: core-api
+        environment: ${ENVIRONMENT:local}
+
 management:
   # Actuator (health, metrics) on its own port, reachable inside the deployment's network only (NFR-05).
   server:

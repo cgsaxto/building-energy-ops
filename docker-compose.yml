@@ -86,6 +86,7 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       PUBLIC_URL: http://localhost:8080
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs   # JSON logs (docs/observability.md)
     # 8081: actuator (health, Prometheus metrics), for this machine only; Prometheus scrapes it in the network.
     ports: ["8080:8080", "127.0.0.1:8081:8081"]
     depends_on:
@@ -108,6 +109,8 @@ services:
       args:
         GIT_SHA: ${GIT_SHA:-unknown}   # `make up` passes the current commit; results record it (ANA-06)
     image: building-energy-ops-analytics
+    environment:
+      ANALYTICS_LOG_FORMAT: json   # JSON logs (docs/observability.md)
     ports: ["8001:8000"]
     depends_on:
       s3: { condition: service_started }
@@ -118,6 +121,7 @@ services:
     image: building-energy-ops-analytics
     command: ["analytics-worker"]
     environment:
+      ANALYTICS_LOG_FORMAT: json   # JSON logs (docs/observability.md)
       AWS_REGION: eu-west-1
       AWS_ACCESS_KEY_ID: local
       AWS_SECRET_ACCESS_KEY: local

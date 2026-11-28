@@ -99,6 +99,7 @@ class AnalysisResultService {
 			return Outcome.UNKNOWN_JOB;
 		}
 		if (!"QUEUED".equals(job.get().get("status"))) {
+			log.info("Result for a job that is {}; acknowledged without applying it", job.get().get("status"));
 			return Outcome.NOT_QUEUED; // already completed (a duplicate) or given up by the watchdog
 		}
 		String expectedKey = "jobs/" + completion.jobId() + "/results.json";
@@ -131,13 +132,27 @@ class AnalysisResultService {
 			throw new InvalidAnalysisResultException("result was computed from a different extract");
 		}
 		if (verification) {
-			return tx.execute(status -> applyVerificationOnce(completion, result));
+			Outcome outcome = tx.execute(status -> applyVerificationOnce(completion, result));
+			if (outcome == Outcome.APPLIED) {
+				log.info("Verification result applied: {}, savings {}", result.get("recovery_outcome").asString(),
+						result.get("savings").get("status").asString());
+			}
+			return outcome;
 		}
 		List<Expected> expected = expectedHours(result, ((Date) job.get().get("evaluation_from")).toLocalDate(),
 				((Date) job.get().get("evaluation_to")).toLocalDate());
 		UUID buildingId = (UUID) job.get().get("building_id");
 		UUID batchId = (UUID) job.get().get("triggered_by_batch");
-		return tx.execute(status -> applyOnce(completion, buildingId, batchId, result, expected));
+		Outcome outcome = tx.execute(status -> applyOnce(completion, buildingId, batchId, result, expected));
+		if (outcome == Outcome.APPLIED) {
+			log.info("Detection result applied: {} candidate(s) for {} to {}{}", result.get("candidates").size(),
+					job.get().get("evaluation_from"), job.get().get("evaluation_to"),
+					result.get("low_confidence").asBoolean() ? ", low confidence" : "");
+		}
+		else if (outcome == Outcome.ALREADY_APPLIED) {
+			log.info("Result already applied; acknowledged again (a redelivery)");
+		}
+		return outcome;
 	}
 
 	private Outcome applyOnce(Completion completion, UUID buildingId, UUID batchId, JsonNode result,

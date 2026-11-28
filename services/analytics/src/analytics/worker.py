@@ -31,8 +31,8 @@ from typing import Protocol
 
 import jsonschema
 
-from analytics import __version__, contracts, detection, verification
-from analytics.metrics import Stopwatch, WorkerMetrics, kind_of
+from analytics import __version__, contracts, detection, logs, verification
+from analytics.metrics import Stopwatch, WorkerMetrics, job_id_of, kind_of
 
 log = logging.getLogger("analytics.worker")
 
@@ -236,7 +236,7 @@ def main() -> None:
     import prometheus_client
     from botocore.config import Config
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logs.configure("analytics-worker")
     region = os.environ.get("AWS_REGION", "eu-west-1")
     s3 = boto3.client("s3", region_name=region, config=Config(s3={"addressing_style": "path"}))
     sqs = boto3.client("sqs", region_name=region)
@@ -273,10 +273,11 @@ def process(
 ) -> None:
     """Handles one request and counts it. A failure is logged and counted; the request stays on the queue."""
     kind, watch = kind_of(message.body), Stopwatch()
-    try:
-        outcome = handle(message, store, requests, results, model_version)
-    except Exception:
-        metrics.observe(kind, "failed", watch.seconds())
-        log.exception("job failed; the request stays on the queue and is retried")
-    else:
-        metrics.observe(kind, outcome.value, watch.seconds())
+    with logs.job(job_id_of(message.body)):
+        try:
+            outcome = handle(message, store, requests, results, model_version)
+        except Exception:
+            metrics.observe(kind, "failed", watch.seconds())
+            log.exception("job failed; the request stays on the queue and is retried")
+        else:
+            metrics.observe(kind, outcome.value, watch.seconds())

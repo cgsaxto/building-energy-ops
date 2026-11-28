@@ -54,6 +54,15 @@ def kind_of(body: str) -> str:
     return kind if kind in KINDS else "UNKNOWN"
 
 
+def job_id_of(body: str) -> str | None:
+    """The request's job id, for the log lines about it; None for a body that isn't a request."""
+    try:
+        job_id = json.loads(body).get("job_id")
+    except (ValueError, AttributeError):
+        return None
+    return job_id if isinstance(job_id, str) else None
+
+
 class Stopwatch:
     def __init__(self):
         self._start = time.perf_counter()

@@ -79,3 +79,30 @@ http://localhost:9095/alerts. In a deployment they would route to the energy man
 On a stack loaded with the demo story, `ImportLagHigh` fires: the story's data stops in October 2026. That is the
 data's age, not a fault.
 
+## Logs
+
+Every service writes one JSON object per line to stdout/stderr in the shape of the
+[Elastic Common Schema](https://www.elastic.co/guide/en/ecs/current/index.html), which log stores (CloudWatch Logs
+Insights, Loki, Elasticsearch) query by field: `@timestamp`, `log.level`, `log.logger`, `message`,
+`service.name` / `.version` / `.environment`, `process.thread.name`, and `error.type` / `.message` /
+`.stack_trace` with an exception.
+
+- **core-api**: Spring Boot's structured logging, `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` (set in Compose; plain
+  text in tests and an IDE). MDC entries become fields: `batch.id` while an import batch is processed, `job.id`
+  while an analysis result is applied.
+- **analytics and analytics-worker**: `analytics.logs`, `ANALYTICS_LOG_FORMAT=json`, the same shape. The worker's
+  lines about a request carry its `job.id`; uvicorn's access log skips the container's `/health` checks.
+
+So one job can be followed across both services by its id:
+
+```console
+$ docker compose logs core-api analytics-worker | grep 01a22270-1043-7001-9f05-1b1db8cd8d3a
+analytics-worker  | {"@timestamp": "2026-11-28T13:54:59.496Z", ..., "message": "job 01a22270-... computed", "job": {"id": "01a22270-..."}}
+core-api          | {"@timestamp": "2026-11-28T13:54:59.542Z", ..., "message": "Detection result applied: 0 candidate(s) for 2026-11-07 to 2026-11-08", "job": {"id": "01a22270-..."}}
+```
+
+Log lines worth knowing: `Import batch N completed: ...` (INFO) for every applied batch; `Detection result
+applied` / `Verification result applied` (INFO) for every result; `Result already applied; acknowledged again`
+for a redelivery (ADR-0005); WARN for a batch attempt that failed, a job the watchdog gave up on, and a gauge
+that couldn't be refreshed.
+
