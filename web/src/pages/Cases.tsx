@@ -1,7 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import {
+  download,
   getJson,
   type BuildingView,
   type CaseDetail,
@@ -10,6 +11,7 @@ import {
   type CaseView,
   type ConsumptionPoint,
   type Me,
+  type ReportView,
   type Verification,
 } from "../api";
 import { BeforeAfterChart } from "../charts/BeforeAfterChart";
@@ -268,6 +270,7 @@ export function Case() {
 
       <h2>Did the fix work?</h2>
       {latest ? <VerificationResult v={latest} /> : <p className="muted">Verification starts once the case is resolved.</p>}
+      <Reports reference={c.reference} verifications={c.verifications} />
       {shown && (
         <>
           <h3 className="chart-title">
@@ -449,6 +452,51 @@ function Savings({ v }: { v: Verification }) {
           </dd>
         </div>
       </dl>
+    </div>
+  );
+}
+
+/**
+ * The case's verification reports (VER-07): each a PDF stored when its verification completed, with the SHA-256
+ * it is checked against. A verification analysed moments ago may not have its report yet.
+ */
+function Reports({ reference, verifications }: { reference: string; verifications: Verification[] }) {
+  const reports = useQuery({
+    queryKey: ["reports", reference],
+    queryFn: () => getJson<ReportView[]>(`/api/v1/cases/${encodeURIComponent(reference)}/reports`),
+  });
+  const save = useMutation({
+    mutationFn: (r: ReportView) => download(r.href, `${reference}-verification.pdf`),
+  });
+  const reportable = verifications.some((v) => (v.status === "COMPLETED" || v.status === "STALE") && v.days.length > 0);
+  if (reports.isPending || reports.isError || (!reports.data.length && !reportable)) {
+    return null;
+  }
+  if (!reports.data.length) {
+    return <p className="muted reports">The verification report is being prepared.</p>;
+  }
+  const byId = new Map(verifications.map((v) => [v.id, v]));
+  return (
+    <div className="reports">
+      <h3 className="chart-title">{reports.data.length === 1 ? "Verification report" : "Verification reports"}</h3>
+      <ul>
+        {reports.data.map((r, i) => {
+          const v = byId.get(r.verificationId);
+          const outcome = v?.recoveryOutcome ? (RECOVERY[v.recoveryOutcome]?.label ?? sentence(v.recoveryOutcome)) : "";
+          return (
+            <li key={r.verificationId}>
+              <button type="button" className={i === 0 ? "primary" : "quiet"} disabled={save.isPending} onClick={() => save.mutate(r)}>
+                Download the PDF{v && `: ${formatDay(v.reportingFrom)} to ${formatDay(v.reportingTo)}`}
+              </button>
+              <span className="muted">
+                {outcome && `${outcome} · `}made {formatInstant(r.generatedAt)} · {Math.max(1, Math.round(r.sizeBytes / 1024))} KB ·{" "}
+                <span title={r.sha256}>SHA-256 {r.sha256.slice(0, 12)}…</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {save.isError && <p role="alert">The report couldn't be downloaded: {save.error.message}</p>}
     </div>
   );
 }

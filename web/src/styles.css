@@ -719,3 +719,37 @@ button.more {
   stroke: var(--line);
   stroke-width: 1;
 }
+
+/* Verification reports */
+.reports {
+  margin-top: 1rem;
+}
+.reports ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.reports li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  margin-bottom: 0.5rem;
+}
+.reports .muted {
+  font-size: 0.875rem;
+}
+button.primary {
+  font: inherit;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.35rem 0.9rem;
+  cursor: pointer;
+}
+button.primary:disabled,
+button.quiet:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}

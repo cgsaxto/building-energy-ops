@@ -124,11 +124,25 @@ function detail(overrides: Partial<CaseDetail> = {}): CaseDetail {
   };
 }
 
-function stub(body: (url: URL) => unknown) {
+const report = {
+  verificationId: "v1",
+  generatedAt: "2026-10-23T07:05:00Z",
+  sha256: "3f2a9c1d00000000000000000000000000000000000000000000000000000000",
+  sizeBytes: 46_100,
+  href: "/api/v1/cases/EN-2026-0001/reports/v1",
+};
+
+function stub(body: (url: URL) => unknown, reports: unknown[] = []) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       const u = new URL(url, "http://console");
+      if (u.pathname.endsWith("/reports")) return Response.json(reports);
+      if (u.pathname.includes("/reports/")) {
+        return new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }), {
+          headers: { "Content-Disposition": 'attachment; filename="EN-2026-0001-verification-2026-10-23.pdf"' },
+        });
+      }
       if (u.pathname === "/api/v1/me") return Response.json({ subject: "s", username: "energy.manager", roles: ["ENERGY_MANAGER"] });
       if (u.pathname === "/api/v1/buildings") return Response.json([{ code: "CRK-01", name: "Cork" }, { code: "DUB-01", name: "Dublin" }]);
       const answer = body(u);
@@ -272,4 +286,45 @@ test("a case the caller may not see shows core-api's answer", async () => {
   stub(() => Response.json({ detail: "No case EN-2026-0009" }, { status: 404 }));
   renderAt("/cases/EN-2026-0009");
   expect(await screen.findByRole("alert")).toHaveTextContent("No case EN-2026-0009");
+});
+
+test("the verification report downloads with the staff token, under core-api's filename", async () => {
+  stub(() => detail(), [report]);
+  const createObjectURL = vi.fn(() => "blob:report");
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+  const clicked: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    clicked.push(this.download);
+  });
+  renderAt("/cases/EN-2026-0001");
+
+  const button = await screen.findByRole("button", { name: "Download the PDF: 9 Oct 2026 to 22 Oct 2026" });
+  const line = button.closest("li")!;
+  expect(line).toHaveTextContent("Recovered · made 23 Oct 2026");
+  expect(line).toHaveTextContent("45 KB");
+  expect(within(line).getByText(/SHA-256 3f2a9c1d0000…/)).toHaveAttribute("title", report.sha256);
+
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(clicked).toEqual(["EN-2026-0001-verification-2026-10-23.pdf"]));
+  expect(fetch).toHaveBeenCalledWith(report.href, { headers: { Authorization: "Bearer token" } });
+  expect(createObjectURL).toHaveBeenCalled();
+});
+
+test("a verification analysed moments ago says its report is being prepared", async () => {
+  stub(() => detail(), []);
+  renderAt("/cases/EN-2026-0001");
+  expect(await screen.findByText("The verification report is being prepared.")).toBeInTheDocument();
+});
+
+test("a deferred verification has no report and says nothing about one", async () => {
+  stub(
+    () =>
+      detail({
+        verifications: [{ ...recovered, status: "DEFERRED", recoveryOutcome: null, savingsStatus: null, deferralReason: "Check on site.", days: [] }],
+      }),
+    [],
+  );
+  renderAt("/cases/EN-2026-0001");
+  await screen.findByText("Verification deferred");
+  expect(screen.queryByText(/report/i)).not.toBeInTheDocument();
 });

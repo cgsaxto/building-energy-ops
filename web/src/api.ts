@@ -10,7 +10,7 @@ export class ApiError extends Error {
 }
 
 /** GET a core-api resource with the staff token; a 401 sends the user to sign in again. */
-export async function getJson<T>(path: string): Promise<T> {
+async function authorised(path: string): Promise<Response> {
   const user = await currentUser();
   if (!user) {
     await signIn();
@@ -26,7 +26,32 @@ export async function getJson<T>(path: string): Promise<T> {
     const problem = await response.json().catch(() => null);
     throw new ApiError(response.status, problem?.detail ?? `The request failed (${response.status}).`);
   }
-  return (await response.json()) as T;
+  return response;
+}
+
+export async function getJson<T>(path: string): Promise<T> {
+  return (await (await authorised(path)).json()) as T;
+}
+
+/**
+ * Downloads a file the API serves with the staff token: a plain link can't carry the token, so the file is
+ * fetched and handed to the browser to save under core-api's filename (Content-Disposition) or the given one.
+ */
+export async function download(path: string, fallbackName: string): Promise<void> {
+  const response = await authorised(path);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 export interface Me {
@@ -216,4 +241,13 @@ export interface CaseDetail extends CaseView {
     expectedKwh: number | null;
   }[];
   verifications: Verification[];
+}
+
+/** GET /api/v1/cases/{reference}/reports: a case's verification reports (VER-07), newest first. */
+export interface ReportView {
+  verificationId: string;
+  generatedAt: string;
+  sha256: string;
+  sizeBytes: number;
+  href: string;
 }
