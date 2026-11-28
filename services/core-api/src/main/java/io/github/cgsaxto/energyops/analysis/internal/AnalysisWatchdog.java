@@ -35,7 +35,11 @@ class AnalysisWatchdog {
 
 	private final PipelineProperties properties;
 
-	AnalysisWatchdog(JdbcClient jdbc, ApplicationEventPublisher events, PipelineProperties properties) {
+	private final AnalysisMetrics metrics;
+
+	AnalysisWatchdog(JdbcClient jdbc, ApplicationEventPublisher events, PipelineProperties properties,
+			AnalysisMetrics metrics) {
+		this.metrics = metrics;
 		this.jdbc = jdbc;
 		this.events = events;
 		this.properties = properties;
@@ -60,7 +64,11 @@ class AnalysisWatchdog {
 				String reason = "No result after " + job.attempts() + " requests";
 				jdbc.sql("""
 						UPDATE analysis_job SET status = 'FAILED', failure_reason = ?, completed_at = ? WHERE id = ?
-						""").params(reason, now.atOffset(ZoneOffset.UTC), job.id()).update();
+						RETURNING created_at
+						""").params(reason, now.atOffset(ZoneOffset.UTC), job.id())
+					.query(java.time.OffsetDateTime.class)
+					.optional()
+					.ifPresent(created -> metrics.jobFinished(job.kind(), "FAILED", created.toInstant()));
 				events.publishEvent(new AnalysisJobFailed(job.id(), job.buildingId(), reason));
 				log.warn("Analysis job {} failed: {}", job.id(), reason);
 			}

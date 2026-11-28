@@ -109,7 +109,7 @@ make help     # all targets
 | Service | URL | Notes |
 |---|---|---|
 | Console | http://localhost:3000 | sign in as a demo user below; `make web-dev` serves it with hot reload on :5173 |
-| core-api | http://localhost:8080 | `/swagger-ui.html`, `/actuator/health` |
+| core-api | http://localhost:8080 | `/swagger-ui.html`; actuator on http://localhost:8081 (localhost only): `/actuator/health`, `/actuator/prometheus` |
 | analytics | http://localhost:8001 | `/health`, `/docs` |
 | Keycloak | http://localhost:8180 | admin / admin · demo users `energy.manager`, `fm.dublin`, `fm.cork`, `fm.galway`, `viewer` (password `demo`) |
 | Mailpit | http://localhost:8025 | catches all outgoing email |
@@ -127,6 +127,7 @@ All credentials are for local development only.
 - [Evaluation report](docs/evaluation-report.md) — results on held-out weeks, TOWT vs LightGBM, failure-case gallery
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
+- [Observability](docs/observability.md) — metrics (dashboards, logs and traces to follow)
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)
 

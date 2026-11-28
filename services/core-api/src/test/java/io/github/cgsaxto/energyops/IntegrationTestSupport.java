@@ -17,6 +17,7 @@ import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -74,6 +75,10 @@ public abstract class IntegrationTestSupport {
 	@LocalServerPort
 	protected int port;
 
+	/** Actuator's own port (management.server.port), random in tests. */
+	@Value("${local.management.port}")
+	protected int managementPort;
+
 	@DynamicPropertySource
 	static void properties(DynamicPropertyRegistry registry) {
 		String jdbcUrl = POSTGRES.getJdbcUrl() + (POSTGRES.getJdbcUrl().contains("?") ? "&" : "?") + "currentSchema=energyops";
@@ -84,6 +89,7 @@ public abstract class IntegrationTestSupport {
 		registry.add("spring.flyway.password", () -> OWNER_PASSWORD);
 		registry.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/demo");
 		registry.add("energyops.scheduling.enabled", () -> "false"); // tests drive the import worker directly
+		registry.add("management.server.port", () -> "0");
 		// Short visibility so redelivery scenarios (ADR-0005) take seconds, not a minute.
 		registry.add("energyops.analysis.pipeline.result-visibility-seconds", () -> "2");
 
@@ -145,6 +151,11 @@ public abstract class IntegrationTestSupport {
 			request.header("Authorization", "Bearer " + bearerToken);
 		}
 		return send(request.build());
+	}
+
+	/** GET on the management port, where health and metrics are served (no token). */
+	protected HttpResponse<String> getManagement(String path) {
+		return send(HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + path)).GET().build());
 	}
 
 	protected HttpResponse<String> postJson(String path, String bearerToken, String json) {

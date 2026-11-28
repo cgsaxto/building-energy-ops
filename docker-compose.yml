@@ -2,7 +2,7 @@
 #   make up      build and start everything, wait until healthy
 #   make smoke   end-to-end checks against the running stack
 #
-# Host ports: console 3000 · core-api 8080 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
+# Host ports: console 3000 · core-api 8080 (actuator 8081, localhost only) · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
 name: building-energy-ops
 
 x-aws-local: &aws-local
@@ -86,7 +86,8 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       PUBLIC_URL: http://localhost:8080
-    ports: ["8080:8080"]
+    # 8081: actuator (health, Prometheus metrics), for this machine only; Prometheus scrapes it in the network.
+    ports: ["8080:8080", "127.0.0.1:8081:8081"]
     depends_on:
       postgres: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -94,7 +95,7 @@ services:
       sqs: { condition: service_started }
       mailpit: { condition: service_started }
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
       interval: 5s
       timeout: 5s
       retries: 30

@@ -21,12 +21,13 @@ class ApplicationStartupIT extends IntegrationTestSupport {
 	JdbcClient jdbc;
 
 	@Test
-	void healthIsUpWithoutAuthentication() {
-		HttpResponse<String> response = get("/actuator/health", null);
+	void healthIsUpWithoutAuthenticationOnTheManagementPortOnly() {
+		HttpResponse<String> response = getManagement("/actuator/health");
 
 		assertThat(response.statusCode()).isEqualTo(200);
 		JsonNode body = JSON.readTree(response.body());
 		assertThat(body.get("status").asString()).isEqualTo("UP");
+		assertThat(get("/actuator/health", null).statusCode()).isEqualTo(404); // not on the API's port
 	}
 
 	@Test

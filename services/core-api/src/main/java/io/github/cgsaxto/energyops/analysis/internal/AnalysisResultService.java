@@ -64,8 +64,12 @@ class AnalysisResultService {
 
 	private final ApplicationEventPublisher events;
 
+	private final AnalysisMetrics metrics;
+
 	AnalysisResultService(ContractValidator contracts, JsonMapper json, JdbcClient jdbc, TransactionTemplate tx,
-			S3Client s3, @Value("${energyops.storage.bucket}") String bucket, ApplicationEventPublisher events) {
+			S3Client s3, @Value("${energyops.storage.bucket}") String bucket, ApplicationEventPublisher events,
+			AnalysisMetrics metrics) {
+		this.metrics = metrics;
 		this.contracts = contracts;
 		this.json = json;
 		this.jdbc = jdbc;
@@ -205,10 +209,16 @@ class AnalysisResultService {
 				UPDATE analysis_job SET status = 'COMPLETED', completed_at = now(), result_key = ?, result_sha256 = ?,
 				       model_version = ?, model_status = ?, cv_rmse = ?, nmbe = ?, low_confidence = ?
 				WHERE id = ?
+				RETURNING kind, created_at
 				""").params(completion.resultKey(), completion.resultSha256(), result.get("model_version").asString(),
 					model.get("status").asString(), decimalOrNull(model.get("cv_rmse")), decimalOrNull(model.get("nmbe")),
 					result.get("low_confidence").asBoolean(), completion.jobId())
-			.update();
+			.query((rs, n) -> {
+				metrics.jobFinished(rs.getString("kind"), "COMPLETED",
+						rs.getObject("created_at", java.time.OffsetDateTime.class).toInstant());
+				return true;
+			})
+			.optional();
 	}
 
 	record Expected(Instant hourStart, BigDecimal kwh, BigDecimal lower, BigDecimal upper) {

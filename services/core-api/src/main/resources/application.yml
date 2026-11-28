@@ -71,10 +71,20 @@ energyops:
     worker-delay: PT5S
 
 management:
+  # Actuator (health, metrics) on its own port, reachable inside the deployment's network only (NFR-05).
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
-        include: health,info,modulith
+        include: health,info,modulith,prometheus
+  metrics:
+    tags:
+      application: core-api
+    distribution:
+      percentiles-histogram:
+        energyops.analysis.job.duration: true
+        energyops.import.batch.duration: true
   endpoint:
     health:
       probes:

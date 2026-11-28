@@ -3,6 +3,7 @@
 set -uo pipefail
 
 CORE=${CORE_URL:-http://localhost:8080}
+MANAGEMENT=${CORE_MANAGEMENT_URL:-http://localhost:8081}
 ANALYTICS=${ANALYTICS_URL:-http://localhost:8001}
 KC=${KEYCLOAK_URL:-http://localhost:8180}/realms/energyops/protocol/openid-connect/token
 SQS=${SQS_URL:-http://localhost:9324}
@@ -20,7 +21,9 @@ json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.arg
 token() { curl -sf "$KC" "$@" | json "d['access_token']"; }
 
 echo "Smoke test"
-check "core-api health is UP"            sh -c "curl -sf $CORE/actuator/health | grep -q '\"UP\"'"
+check "core-api health is UP"            sh -c "curl -sf $MANAGEMENT/actuator/health | grep -q '\"UP\"'"
+check "core-api metrics for Prometheus"  sh -c "curl -sf $MANAGEMENT/actuator/prometheus | grep -q '^energyops_cases_open'"
+check "no actuator on the API's port"    sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' $CORE/actuator/health)\" = 404 ]"
 check "analytics health is UP"           sh -c "curl -sf $ANALYTICS/health | grep -q '\"UP\"'"
 check "API rejects missing token (401)"  sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' $CORE/api/v1/me)\" = 401 ]"
 

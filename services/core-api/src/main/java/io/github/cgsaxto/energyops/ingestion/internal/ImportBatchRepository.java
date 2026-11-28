@@ -33,7 +33,10 @@ class ImportBatchRepository {
 
 	private final JsonMapper json;
 
-	ImportBatchRepository(JdbcClient jdbc, JsonMapper json) {
+	private final IngestionMetrics metrics;
+
+	ImportBatchRepository(JdbcClient jdbc, JsonMapper json, IngestionMetrics metrics) {
+		this.metrics = metrics;
 		this.jdbc = jdbc;
 		this.json = json;
 	}
@@ -105,8 +108,13 @@ class ImportBatchRepository {
 	}
 
 	void markDuplicate(UUID id, UUID original) {
-		jdbc.sql("UPDATE import_batch SET status = 'DUPLICATE', duplicate_of = ?, finished_at = now() WHERE id = ?")
-			.params(original, id).update();
+		jdbc.sql("""
+				UPDATE import_batch SET status = 'DUPLICATE', duplicate_of = ?, finished_at = now() WHERE id = ?
+				RETURNING received_at
+				""").params(original, id)
+			.query(OffsetDateTime.class)
+			.optional()
+			.ifPresent(received -> metrics.batchFinished("DUPLICATE", received.toInstant()));
 	}
 
 	void markFailed(UUID id, String reason, String format, Map<String, Integer> rows,
@@ -125,7 +133,7 @@ class ImportBatchRepository {
 				+ "format = :format, finished_at = now(), rejections = CAST(:rejections AS jsonb), "
 				+ "rejections_by_reason = CAST(:byReason AS jsonb)");
 		ROW_COLUMNS.forEach(c -> sql.append(", rows_").append(c).append(" = :").append(c));
-		JdbcClient.StatementSpec statement = jdbc.sql(sql.append(" WHERE id = :id").toString())
+		JdbcClient.StatementSpec statement = jdbc.sql(sql.append(" WHERE id = :id RETURNING received_at").toString())
 			.param("status", status).param("reason", reason).param("format", format)
 			.param("rejections", json.writeValueAsString(rejections))
 			.param("byReason", json.writeValueAsString(rejectionsByReason))
@@ -133,7 +141,8 @@ class ImportBatchRepository {
 		for (String column : ROW_COLUMNS) {
 			statement = statement.param(column, rows.get(column));
 		}
-		statement.update();
+		statement.query(OffsetDateTime.class).optional()
+			.ifPresent(received -> metrics.batchFinished(status, received.toInstant()));
 	}
 
 	Optional<ImportBatchView> find(UUID id) {
