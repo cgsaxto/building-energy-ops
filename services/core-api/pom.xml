@@ -33,6 +33,7 @@
 		<jqwik.version>1.10.2</jqwik.version>
 		<shedlock.version>7.11.0</shedlock.version>
 		<json-schema-validator.version>3.0.9</json-schema-validator.version>
+		<pdfbox.version>3.0.8</pdfbox.version>
 	</properties>
 
 	<dependencies>
@@ -112,6 +113,13 @@
 			<groupId>com.networknt</groupId>
 			<artifactId>json-schema-validator</artifactId>
 			<version>${json-schema-validator.version}</version>
+		</dependency>
+
+		<!-- Verification reports as PDF (VER-07, ADR-0024) -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>${pdfbox.version}</version>
 		</dependency>
 
 		<!-- Cluster-safe scheduling (import worker, daily drop scan) -->

@@ -29,5 +29,6 @@ superseded by new ones.
 | [0021](0021-analysis-extract-format.md) | Analysis extracts as gzipped CSV with a JSON manifest, checked against shared contracts | Accepted |
 | [0022](0022-staff-directory-from-tokens.md) | Staff directory provisioned from access tokens, with fixed demo user ids | Proposed |
 | [0023](0023-console-stack.md) | Staff console as a React single-page app, signed in with PKCE, on the API's origin | Proposed |
+| [0024](0024-verification-reports.md) | Verification reports as PDFs rendered in core-api with PDFBox, kept in S3 | Proposed |
 
 ADRs 0001–0015 were reviewed and accepted on 2026-11-08. ADRs 0016–0019 come from Phase 1 findings and were reviewed and accepted on 2026-11-09. ADR-0020 was accepted on 2026-11-10 after the resend/republication rule was clarified. ADR-0021 was accepted on 2026-11-11 once its three acceptance conditions were met.

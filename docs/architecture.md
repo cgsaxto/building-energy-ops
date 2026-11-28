@@ -55,6 +55,7 @@ flowchart LR
 | `analysis` | Analysis jobs, S3 extracts (hourly + quality columns), result application (once per `job_id`), stuck-job watchdog, anomaly candidates | `AnomalyDetected` |
 | `cases` | Case aggregate, state machine, occurrences, SLAs, root causes, comments | `CaseOpened`, `CaseOccurrenceAdded` (4b); `CaseAssigned`, `CaseStateChanged`, `CaseResolved` (4c); `CaseSlaApproaching`, `CaseSlaBreached` (4d) |
 | `verification` | Reporting-period scheduling (on the organisation calendar), running verifications once their data has arrived, results, staleness. `cases` calls its `VerificationScheduler` when a case is resolved and listens for `VerificationCompleted`, so the dependency runs one way only (Modulith forbids cycles) | `VerificationCompleted` |
+| `reports` | Verification reports (VER-07, [ADR-0024](adr/0024-verification-reports.md)): a PDF per completed verification, rendered with PDFBox and kept in S3 `reports/` with its SHA-256. Depends on `cases`, `verification` and `buildings`; nothing depends on it | — |
 | `staff` | Directory of people to assign and notify, provisioned from access tokens, newer tokens winning ([ADR-0022](adr/0022-staff-directory-from-tokens.md)) | `StaffRolesRevoked` (and the query API `StaffDirectory`) |
 | `notification` | Who is emailed about what, grouping, plain-text emails, retried delivery ([case-lifecycle.md](case-lifecycle.md#notifications-not-01)) | — |
 | `audit` | Append-only configuration audit from `BuildingConfigChanged` (`GET /api/v1/audit`, energy managers) | — |
