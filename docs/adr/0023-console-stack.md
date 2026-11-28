@@ -13,7 +13,14 @@ signs in, and how its requests reach core-api.
 ## Decision
 - **A single-page app in React 19, TypeScript and Vite** (`web/`). Server state goes through TanStack Query,
   routes through React Router. Styling is plain CSS on a small set of tokens (light and dark), with no component
-  library. A chart library is chosen in Phase 7b with the building view.
+  library.
+- **Charts are drawn as SVG by the console's own components, with `d3-scale` and `d3-shape`** for scales and
+  paths (decided in 7b-2 with the building view). Every mark is styled by CSS classes on the theme tokens, so
+  light and dark mode, 2px lines, hairline grids and the band's wash follow one stylesheet. Expected consumption is
+  drawn in neutral ink rather than a second series colour: it is the reference the actual is read against. The
+  pair still passes the palette validator's colour-vision and contrast checks (actual against expected:
+  ΔE 16.8 light, 15.9 dark); only its "reads as grey" checks fail, which is the intent. Each chart has a legend,
+  a crosshair readout that follows the pointer and the arrow keys, and a table view with every value.
 - **Sign-in with authorization code and PKCE** on the existing public client `energyops-console`, through
   `oidc-client-ts`. The access token goes on every API call as a bearer token. It is kept in session storage, so
   closing the tab signs out of the console, and it is refreshed silently. A 401 from core-api starts a new
@@ -36,6 +43,10 @@ signs in, and how its requests reach core-api.
   console has neither need, and a Node server in production would only forward calls to core-api.
 - **Pages rendered by core-api** (Thymeleaf). No separate build, but the interactive charts of 7b would be
   hand-written JavaScript anyway, and the API would stop being the only interface the UI uses.
+- **Recharts for the charts.** The usual React choice, but it sets colours as SVG attributes, where the theme's
+  CSS custom properties don't apply, and a band between two series, shaded day runs and a keyboard-driven
+  readout all mean working around its components. Two small d3 modules and our own SVG are less code for these
+  charts and keep every mark under the stylesheet.
 - **CORS on core-api instead of a proxy.** Works, but every deployment then has to keep core-api's allowed
   origins in step with the console's address, and the browser makes a preflight request before each call.
 

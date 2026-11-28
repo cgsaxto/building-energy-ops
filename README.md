@@ -122,7 +122,7 @@ All credentials are for local development only.
 
 **Core API:** Java 25 · Spring Boot 4 · Spring Modulith · Spring Security · Spring Data JPA · Flyway · PostgreSQL 17
 **Analytics:** Python 3.12 · FastAPI · pandas · NumPy (TOWT by least squares) · LightGBM (challenger, evaluated only) · matplotlib (report)
-**Console:** React 19 · TypeScript · Vite · TanStack Query · React Router · oidc-client-ts (code + PKCE) · nginx
+**Console:** React 19 · TypeScript · Vite · TanStack Query · React Router · oidc-client-ts (code + PKCE) · d3-scale/d3-shape (SVG charts) · nginx
 **Infra:** Docker Compose · Keycloak · S3Mock · ElasticMQ · Terraform · AWS (eu-west-1) · GitHub Actions
 **Testing:** JUnit 5 · Testcontainers · jqwik · REST Assured · Spring Modulith verification · pytest · Vitest · Testing Library
 

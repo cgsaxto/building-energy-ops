@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { getJson, type BuildingOverview, type Overview as OverviewData, type SlaStatus } from "../api";
 import { count, formatDay, formatEur, formatKwh, roughKwh, versus } from "../format";
@@ -116,7 +116,9 @@ function BuildingTable({ buildings }: { buildings: BuildingOverview[] }) {
           {buildings.map((b) => (
             <tr key={b.code}>
               <th scope="row">
-                <span className="code">{b.code}</span>
+                <Link className="code" to={`/buildings/${b.code}`}>
+                  {b.code}
+                </Link>
                 <span className="name">{b.name}</span>
               </th>
               <td className="num">{b.consumption.daysWithReadings ? formatKwh(b.consumption.actualKwh) : "No readings"}</td>

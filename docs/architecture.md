@@ -19,7 +19,7 @@ flowchart TB
 |---|---|---|
 | `core-api` | Java 25, Spring Boot 4, Spring Modulith | Configuration, ingestion, job orchestration, case workflow, SLAs, verification scheduling, REST API |
 | `analytics` | Python 3.12, FastAPI, pandas, NumPy | Baseline fitting, detectors, verification maths. Stateless: reads extracts from S3 and writes results back |
-| `web` | React 19, TypeScript, Vite; nginx in Compose ([ADR-0023](adr/0023-console-stack.md)) | Staff console (Phase 7): signs in with Keycloak (PKCE), calls `/api` on its own origin |
+| `web` | React 19, TypeScript, Vite, SVG charts with d3-scale/d3-shape; nginx in Compose ([ADR-0023](adr/0023-console-stack.md)) | Staff console (Phase 7): signs in with Keycloak (PKCE), calls `/api` on its own origin |
 | `simulator` | Python CLI (`tools/simulator`) | Generates three Irish offices' HDF files with injected faults; *replay* mode drops one day per tick for demos |
 | PostgreSQL 17 | — | System of record (readings, cases, results, outbox) |
 | Keycloak | — | OIDC for staff; client-credentials client for ingestion |
@@ -127,7 +127,9 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
   and are validated by both services in CI.
 - RFC 9457 Problem Details; cursor pagination; `ETag` / `If-Match` on case updates.
 - `GET /api/v1/buildings/{code}/consumption?from&to&granularity=hour|day` returns actual, expected and
-  band, ready for charting. `from`/`to` are inclusive Europe/Dublin dates (hours: ≤ 31 days, days: ≤ 366).
+  band, ready for charting. `from`/`to` are inclusive Europe/Dublin dates (hours: ≤ 31 days, days: ≤ 366). Without
+  `to` the period ends on the building's last day with readings; without `from` it covers 14 days by hour or 90 by
+  day up to `to`.
   Expected values come from `expected_consumption`, the newest applied analysis per building-hour; they are
   null where no analysis covered the hour (detection evaluates non-working days only). `plannedActivity` marks
   hours (and days) inside a planned activity, for shading. Days carry no band:

@@ -4,6 +4,7 @@ import { NavLink, Route, Routes, useNavigate } from "react-router";
 
 import { getJson, type Me } from "./api";
 import { currentUser, signIn, userManager } from "./auth";
+import { Building, Buildings } from "./pages/Buildings";
 import { Overview } from "./pages/Overview";
 import { Placeholder } from "./pages/Placeholder";
 
@@ -79,7 +80,8 @@ export function Shell() {
       <main>
         <Routes>
           <Route path="/" element={<Overview />} />
-          <Route path="/buildings" element={<Placeholder title="Buildings" />} />
+          <Route path="/buildings" element={<Buildings />} />
+          <Route path="/buildings/:code" element={<Building />} />
           <Route path="/cases" element={<Placeholder title="Cases" />} />
           <Route path="*" element={<Placeholder title="Page not found" />} />
         </Routes>

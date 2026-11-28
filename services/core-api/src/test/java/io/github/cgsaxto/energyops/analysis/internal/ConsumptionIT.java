@@ -99,6 +99,15 @@ class ConsumptionIT extends IntegrationTestSupport {
 		assertThat(days.get(1).get("actualKwh").decimalValue()).isEqualByComparingTo(actualKwh(SAT));
 		assertThat(days.get(1).get("expectedKwh").decimalValue()).isEqualByComparingTo("48.0");
 		assertThat(days.get(1).get("lowerKwh").isNull()).isTrue();
+
+		// Without a period: the latest days up to the building's last day with readings (Sunday here).
+		JsonNode latest = json(get("/api/v1/buildings/CNA-01/consumption?granularity=hour", userToken("energy.manager")));
+		assertThat(latest.get("to").asString()).isEqualTo("2026-10-04");
+		assertThat(latest.get("from").asString()).isEqualTo("2026-09-21"); // 14 days
+		JsonNode latestDays = json(get("/api/v1/buildings/CNA-01/consumption?to=2026-10-03",
+				userToken("energy.manager")));
+		assertThat(latestDays.get("from").asString()).isEqualTo("2026-07-06"); // 90 days
+		assertThat(latestDays.get("points")).hasSize(90);
 	}
 
 	@Test

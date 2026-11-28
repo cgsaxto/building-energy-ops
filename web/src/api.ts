@@ -66,3 +66,47 @@ export interface Overview {
   totals: BuildingOverview;
   buildings: BuildingOverview[];
 }
+
+export interface BuildingView {
+  code: string;
+  name: string;
+  eircode: string | null;
+  floorAreaM2: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  stationId: string | null;
+  openingTime: string | null;
+  closingTime: string | null;
+  meters: { mprn: string; serialNumber: string | null }[];
+  facilityManagers: string[];
+}
+
+export type Granularity = "hour" | "day";
+
+/** One hour or local day of a building (GET /api/v1/buildings/{code}/consumption). */
+export interface ConsumptionPoint {
+  start: string;
+  localDate: string;
+  localHour: number | null;
+  dayType: "WORKING" | "NON_WORKING";
+  plannedActivity: boolean;
+  actualKwh: number | null;
+  complete: boolean;
+  expectedKwh: number | null;
+  lowerKwh: number | null;
+  upperKwh: number | null;
+  lowConfidence: boolean | null;
+}
+
+export interface Consumption {
+  building: string;
+  from: string;
+  to: string;
+  granularity: Granularity;
+  timezone: string;
+  meters: number;
+  points: ConsumptionPoint[];
+}
+
+/** Roles that may read hourly consumption (threat model T5: hours show when a building is empty). */
+export const HOURLY_ROLES = ["ENERGY_MANAGER", "FACILITY_MANAGER"];
