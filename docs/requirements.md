@@ -100,11 +100,11 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 
 ### 2.8 Console — `UI` (Phase 7)
 
-| ID | Requirement |
-|---|---|
-| UI-01 | Portfolio overview: per-building consumption, open cases, recovered cases, savings (estimated vs indicative shown separately). |
-| UI-02 | Building view: actual vs expected band, non-working days and planned activities shaded. |
-| UI-03 | Case view: before/after chart, recovery result, savings with its status label. |
+| ID | Requirement | Status |
+|---|---|---|
+| UI-01 | Portfolio overview: per-building consumption, open cases, recovered cases, savings (estimated vs indicative shown separately). Actual vs expected covers non-working days, the days detection judges. | ✅ |
+| UI-02 | Building view: actual vs expected band, non-working days and planned activities shaded. | |
+| UI-03 | Case view: before/after chart, recovery result, savings with its status label. | |
 
 ## 3. Non-functional requirements
 

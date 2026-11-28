@@ -39,6 +39,12 @@ signs in, and how its requests reach core-api.
 - **CORS on core-api instead of a proxy.** Works, but every deployment then has to keep core-api's allowed
   origins in step with the console's address, and the browser makes a preflight request before each call.
 
+## Checked
+On 2026-11-27, in a browser against the Compose stack after the Cork story: sign-in and the return to the console,
+period changes kept across reloads, client-side routes on reload, and sign-out back to Keycloak without a
+confirmation page, as `energy.manager` and as `fm.cork` (who sees CRK-01 only,
+[screenshot](../img/console/overview-fm.png)). The browser console showed no errors and no CSP violations.
+
 ## Consequences
 - The Keycloak address is baked into the build (`VITE_OIDC_AUTHORITY`) and named in the CSP
   (`KEYCLOAK_ORIGIN`); a deployment sets both.

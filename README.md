@@ -16,8 +16,9 @@ flowchart LR
 ```
 
 > **Status:** Phases 0–6 done: import, detection, cases, verification, and an evaluation on 50 simulated
-> buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 (console,
-> deployment) is next. See [`docs/roadmap.md`](docs/roadmap.md).
+> buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 is under
+> way: the staff console's overview is done; the building chart, case view, PDF report, monitoring and
+> deployment are next. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## The scenario
 
@@ -31,6 +32,15 @@ recovered**. It also estimates the energy, cost and carbon avoided, and **labels
 indicative**, because the fault was only observed for one weekend.
 
 Full walkthrough: [`docs/demo-scenario.md`](docs/demo-scenario.md).
+
+## The console
+
+Staff sign in with Keycloak and land on the portfolio overview: one sentence for what needs attention and what
+verified fixes save, then a row per building. After the story above, the energy manager sees Cork's fix
+counted as an **indicative** saving, kept apart from estimated ones, and Dublin's open data-quality case
+on track. A facility manager sees only their own buildings.
+
+![The console's portfolio overview after the Cork story, signed in as the energy manager](docs/img/console/overview.png)
 
 ## What makes it different from a threshold alerter
 
@@ -73,12 +83,12 @@ Details: [`docs/architecture.md`](docs/architecture.md).
 
 ## Getting started
 
-Requirements: Docker, JDK 25, Python 3.12 with [uv](https://docs.astral.sh/uv/).
+Requirements: Docker, JDK 25, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node.js 24 (console development only).
 
 ```bash
 make up       # build and start the stack, wait until everything is healthy
-make smoke    # end-to-end checks: health, tokens, queues, bucket
-make test     # core-api (Testcontainers), analytics and simulator tests
+make smoke    # end-to-end checks: health, tokens, queues, bucket, console
+make test     # core-api (Testcontainers), analytics, simulator, evaluation and console tests
 make demo     # generate the demo scenario and replay its 493 meter files into the stack
 make demo-check   # on a fresh stack: play the demo story end to end and check every outcome
 make help     # all targets
@@ -86,6 +96,7 @@ make help     # all targets
 
 | Service | URL | Notes |
 |---|---|---|
+| Console | http://localhost:3000 | sign in as a demo user below; `make web-dev` serves it with hot reload on :5173 |
 | core-api | http://localhost:8080 | `/swagger-ui.html`, `/actuator/health` |
 | analytics | http://localhost:8001 | `/health`, `/docs` |
 | Keycloak | http://localhost:8180 | admin / admin · demo users `energy.manager`, `fm.dublin`, `fm.cork`, `fm.galway`, `viewer` (password `demo`) |
@@ -111,8 +122,9 @@ All credentials are for local development only.
 
 **Core API:** Java 25 · Spring Boot 4 · Spring Modulith · Spring Security · Spring Data JPA · Flyway · PostgreSQL 17
 **Analytics:** Python 3.12 · FastAPI · pandas · NumPy (TOWT by least squares) · LightGBM (challenger, evaluated only) · matplotlib (report)
+**Console:** React 19 · TypeScript · Vite · TanStack Query · React Router · oidc-client-ts (code + PKCE) · nginx
 **Infra:** Docker Compose · Keycloak · S3Mock · ElasticMQ · Terraform · AWS (eu-west-1) · GitHub Actions
-**Testing:** JUnit 5 · Testcontainers · jqwik · REST Assured · Spring Modulith verification · pytest
+**Testing:** JUnit 5 · Testcontainers · jqwik · REST Assured · Spring Modulith verification · pytest · Vitest · Testing Library
 
 ## Data
 

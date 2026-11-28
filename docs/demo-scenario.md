@@ -52,6 +52,10 @@ the people in the story through the public API, and waits for the platform befor
    true 680 kWh, the case `VERIFIED`; Ciarán closes it;
 4. the rest: Galway's registered workshop raised no case, and Dublin's meter 2 has one `DATA_QUALITY` case.
 
+Afterwards the console at http://localhost:3000 shows the result: as `energy.manager`, one case needing attention
+(Dublin's data-quality case) and Cork's fix as an indicative ≈ 19,300 kWh a year; as `fm.cork`, Cork only
+([screenshot](img/console/overview.png)).
+
 `STORY=brightwater-oct-2026-not-fixed` checks secondary scenario 3 (`NOT_RECOVERED`, reopened once, savings
 `NOT_ESTIMABLE` because the fault isn't recovered) and `STORY=gwy-sep-2026` secondary scenario 4 (`RECOVERED`,
 `ESTIMATED` with a 90 % CI containing the true saving); each needs its own fresh stack. Times the platform takes from its own clock (case opening, SLA dates, emails)
