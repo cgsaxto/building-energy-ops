@@ -20,7 +20,11 @@ server {
     }
 
     location /api/ {
-        proxy_pass ${CORE_API_URL};
+        # Resolved per request (cached 10 s), not once at start-up: a recreated core-api container gets a new
+        # address, which a start-up lookup would keep using. NGINX_RESOLVER: Docker's DNS here, the VPC's in AWS.
+        resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+        set $core_api ${CORE_API_URL};
+        proxy_pass $core_api;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
