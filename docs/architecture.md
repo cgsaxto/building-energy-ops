@@ -133,6 +133,10 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
   hours (and days) inside a planned activity, for shading. Days carry no band:
   hourly residuals are autocorrelated, so no valid daily interval follows from the hourly ones. Hourly data is
   for energy and facility managers (their own buildings); viewers get days (threat model T5).
+- `GET /api/v1/cases/{reference}` (CASE-08) returns each verification with its `days`: every day of the fault and
+  reporting periods with the actual and the normal baseline **the verification used** (`verification_day`, from
+  the analysis result). The case's before/after chart (UI-03) draws these, not `expected_consumption`, which comes
+  from detection's model and floor.
 - Buildings and meters (BLD-01, BLD-02): `PUT /api/v1/buildings/{code}` changes every field but the code, including
   operating hours, which set occupancy in later extracts. `DELETE` removes only a building or meter registered by
   mistake: one with no meters (for a building), and nothing in other modules (readings, analyses, cases) that

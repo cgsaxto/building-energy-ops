@@ -21,6 +21,7 @@ erDiagram
     ANOMALY_CASE ||--o{ CASE_EVENT : history
     ANOMALY_CASE ||--o{ CASE_COMMENT : discussion
     ANOMALY_CASE ||--o{ VERIFICATION : "verified by"
+    VERIFICATION ||--o{ VERIFICATION_DAY : "judged"
 
     BUILDING {
         uuid id PK
@@ -218,6 +219,16 @@ erDiagram
         numeric nmbe
         boolean low_confidence
         int extensions
+    }
+    VERIFICATION_DAY {
+        uuid verification_id PK
+        date day PK
+        text period "FAULT|REPORTING"
+        boolean complete
+        numeric actual_kwh
+        numeric expected_kwh "the normal baseline the verification used"
+        numeric excess_kwh
+        numeric avoided_kwh "reporting days with a savings estimate"
     }
 ```
 

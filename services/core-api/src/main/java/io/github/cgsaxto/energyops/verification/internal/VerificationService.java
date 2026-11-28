@@ -219,6 +219,15 @@ class VerificationService implements VerificationScheduler {
 					priced.annualEur(), priced.annualKgCo2(), e.savings().bootstrapCiLowKwh(),
 					e.savings().bootstrapCiHighKwh(), e.savings().ciScale(), v.id())
 			.update();
+		for (VerificationAnalysed.Day d : e.days()) {
+			jdbc.sql("""
+					INSERT INTO verification_day (verification_id, day, period, complete, actual_kwh, expected_kwh,
+					                              excess_kwh, avoided_kwh)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+					""").params(v.id(), d.date(), d.period(), d.complete(), d.actualKwh(), d.expectedKwh(),
+						d.excessKwh(), d.avoidedKwh())
+				.update();
+		}
 		boolean extension = "INSUFFICIENT_DATA".equals(e.recoveryOutcome()) && v.extensions() < MAX_EXTENSIONS;
 		String previousOutcome = previousOutcome(v.id());
 		log.info("Verification of {}: {} / savings {}{}", v.reference(), e.recoveryOutcome(), e.savings().status(),

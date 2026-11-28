@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,9 +27,32 @@ class VerificationQueries implements VerificationResults {
 
 	@Override
 	public List<Summary> forCase(UUID caseId) {
+		Map<UUID, List<Day>> days = new HashMap<>();
+		jdbc.sql("""
+				SELECT d.* FROM verification_day d JOIN verification v ON v.id = d.verification_id
+				WHERE v.case_id = ? ORDER BY d.verification_id, d.day
+				""").param(caseId)
+			.query((rs, n) -> Map.entry(rs.getObject("verification_id", UUID.class),
+					new Day(rs.getObject("day", LocalDate.class), rs.getString("period"), rs.getBoolean("complete"),
+							rs.getBigDecimal("actual_kwh"), rs.getBigDecimal("expected_kwh"),
+							rs.getBigDecimal("excess_kwh"), rs.getBigDecimal("avoided_kwh"))))
+			.list().forEach(e -> days.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(e.getValue()));
 		return jdbc.sql("SELECT * FROM verification WHERE case_id = ? ORDER BY created_at DESC, id DESC").param(caseId)
 			.query(VerificationQueries::summary)
-			.list();
+			.list().stream()
+			.map(s -> withDays(s, days.getOrDefault(s.id(), List.of())))
+			.toList();
+	}
+
+	private static Summary withDays(Summary s, List<Day> days) {
+		return new Summary(s.id(), s.status(), s.reportingFrom(), s.reportingTo(), s.extensions(), s.completedAt(),
+				s.recoveryOutcome(), s.savingsStatus(), s.savingsReason(), s.faultDaysUsed(), s.faultExcessKwhPerDay(),
+				s.reportingExcessKwhPerDay(), s.reportingCiLowKwh(), s.reportingCiHighKwh(), s.bandShare(),
+				s.weatherAdjusted(), s.avoidedKwh(), s.avoidedCiLowKwh(), s.avoidedCiHighKwh(), s.avoidedEur(),
+				s.avoidedKgCo2(), s.annualKwh(), s.annualEur(), s.annualKgCo2(), s.estimatedReadShare(), s.cvRmse(),
+				s.nmbe(), s.lowConfidence(), s.naiveBeforeKwh(), s.naiveAfterKwh(), s.failureReason(),
+				s.avoidedBootstrapCiLowKwh(), s.avoidedBootstrapCiHighKwh(), s.ciScale(), s.deferralReason(),
+				List.copyOf(days));
 	}
 
 	@Override
@@ -65,7 +89,7 @@ class VerificationQueries implements VerificationResults {
 				rs.getBigDecimal("naive_before_kwh"), rs.getBigDecimal("naive_after_kwh"),
 				rs.getString("failure_reason"), rs.getBigDecimal("avoided_bootstrap_ci_low_kwh"),
 				rs.getBigDecimal("avoided_bootstrap_ci_high_kwh"), rs.getBigDecimal("ci_scale"),
-				rs.getString("deferral_reason"));
+				rs.getString("deferral_reason"), List.of());
 	}
 }
 

@@ -6,6 +6,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -261,7 +262,7 @@ class VerificationIT extends IntegrationTestSupport {
 				"{\"validFrom\":\"2026-10-15\",\"dayRateEurPerKwh\":0.30,\"nightRateEurPerKwh\":0.18}");
 		UUID job = running(f, REPORTING_END);
 
-		publish(result(job, "RECOVERED", reportingDays()));
+		publish(result(job, "RECOVERED", verifiedDays()));
 
 		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
 		Map<String, Object> v = verification(f.building());
@@ -275,6 +276,17 @@ class VerificationIT extends IntegrationTestSupport {
 		assertThat(shown.get("recoveryOutcome").asString()).isEqualTo("RECOVERED");
 		assertThat(shown.get("savingsStatus").asString()).isEqualTo("INDICATIVE");
 		assertThat(shown.get("annualEur").decimalValue()).isEqualByComparingTo("5763.00");
+		// The before/after chart's days: the verification's own actual and baseline, fault period first.
+		JsonNode days = shown.get("days");
+		assertThat(days).hasSize(6);
+		assertThat(days.get(0).get("date").asString()).isEqualTo("2026-10-03");
+		assertThat(days.get(0).get("period").asString()).isEqualTo("FAULT");
+		assertThat(days.get(0).get("actualKwh").decimalValue()).isEqualByComparingTo("232.5");
+		assertThat(days.get(0).get("expectedKwh").decimalValue()).isEqualByComparingTo("64.8");
+		assertThat(days.get(0).get("avoidedKwh").isNull()).isTrue();
+		assertThat(days.get(5).get("date").asString()).isEqualTo("2026-10-18");
+		assertThat(days.get(5).get("period").asString()).isEqualTo("REPORTING");
+		assertThat(days.get(5).get("avoidedKwh").decimalValue()).isEqualByComparingTo("170");
 
 		await(() -> notifications(f.reference()).size() == 2, "result emails");
 		assertThat(notifications(f.reference())).containsExactlyInAnyOrder("0192a000-0000-7000-8000-000000020003",
@@ -286,7 +298,7 @@ class VerificationIT extends IntegrationTestSupport {
 		Fixture f = resolvedCase("VFS-01", "10000001099");
 		postJson("/api/v1/buildings/VFS-01/tariffs", userToken("energy.manager"),
 				"{\"validFrom\":\"2026-01-01\",\"dayRateEurPerKwh\":0.25,\"nightRateEurPerKwh\":0.15}");
-		publish(result(running(f, REPORTING_END), "RECOVERED", reportingDays()));
+		publish(result(running(f, REPORTING_END), "RECOVERED", verifiedDays()));
 		await(() -> "VERIFIED".equals(caseRow(f).get("state")), "the case to be verified");
 
 		JsonNode overview = JSON.readTree(
@@ -522,11 +534,21 @@ class VerificationIT extends IntegrationTestSupport {
 				new VerificationAnalysed.Naive(new BigDecimal("230.211"), new BigDecimal("59.752"), 2, 4), days);
 	}
 
-	private static List<VerificationAnalysed.Day> reportingDays() {
-		return List.of("2026-10-10", "2026-10-11", "2026-10-17", "2026-10-18").stream()
-			.map(d -> new VerificationAnalysed.Day(LocalDate.parse(d), "REPORTING", true, null, null, null,
-					new BigDecimal("170")))
-			.toList();
+	/**
+	 * Cork's fault weekend, then four reporting days of 170 kWh avoided each. Pricing reads only the reporting days'
+	 * avoided kWh; the actual and expected values are for the case's before/after chart (UI-03).
+	 */
+	private static List<VerificationAnalysed.Day> verifiedDays() {
+		List<VerificationAnalysed.Day> days = new ArrayList<>();
+		for (String d : List.of("2026-10-03", "2026-10-04")) {
+			days.add(new VerificationAnalysed.Day(LocalDate.parse(d), "FAULT", true, new BigDecimal("232.5"),
+					new BigDecimal("64.8"), new BigDecimal("167.7"), null));
+		}
+		for (String d : List.of("2026-10-10", "2026-10-11", "2026-10-17", "2026-10-18")) {
+			days.add(new VerificationAnalysed.Day(LocalDate.parse(d), "REPORTING", true, new BigDecimal("59.8"),
+					new BigDecimal("62.1"), new BigDecimal("-2.3"), new BigDecimal("170")));
+		}
+		return days;
 	}
 
 	/** Imports the last reporting day and waits for the verification to run; returns its job. */
