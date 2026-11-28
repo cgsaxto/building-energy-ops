@@ -17,8 +17,8 @@ flowchart LR
 
 > **Status:** Phases 0–6 done: import, detection, cases, verification, and an evaluation on 50 simulated
 > buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 is under
-> way: the staff console (overview, building chart, case before/after) is done; the PDF report, monitoring and
-> deployment are next. See [`docs/roadmap.md`](docs/roadmap.md).
+> way: the staff console (overview, building chart, case before/after) and the PDF verification report are done;
+> monitoring and deployment are next. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## The scenario
 
@@ -49,7 +49,10 @@ the 95 % band around the expectation. Cork's bad weekend stands out against the 
 
 Each case answers "did the fix work?": the recovery result, the saving with its label, and a before/after chart
 of the days the verification judged, each against the normal baseline it used
-([full page](docs/img/console/case.png)).
+([full page](docs/img/console/case.png)). Each verification also produces a PDF report, made when it completes
+and kept with its SHA-256, which every download is checked against:
+
+![Page 1 of Cork's verification report: recovered, an indicative saving of 683 kWh, the case and the before/after chart](docs/img/console/report.png)
 
 ## What makes it different from a threshold alerter
 
@@ -129,7 +132,7 @@ All credentials are for local development only.
 
 ## Tech stack
 
-**Core API:** Java 25 · Spring Boot 4 · Spring Modulith · Spring Security · Spring Data JPA · Flyway · PostgreSQL 17
+**Core API:** Java 25 · Spring Boot 4 · Spring Modulith · Spring Security · Spring Data JPA · Flyway · PostgreSQL 17 · Apache PDFBox (reports)
 **Analytics:** Python 3.12 · FastAPI · pandas · NumPy (TOWT by least squares) · LightGBM (challenger, evaluated only) · matplotlib (report)
 **Console:** React 19 · TypeScript · Vite · TanStack Query · React Router · oidc-client-ts (code + PKCE) · d3-scale/d3-shape (SVG charts) · nginx
 **Infra:** Docker Compose · Keycloak · S3Mock · ElasticMQ · Terraform · AWS (eu-west-1) · GitHub Actions

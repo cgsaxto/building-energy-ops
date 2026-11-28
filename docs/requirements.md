@@ -89,7 +89,7 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 | VER-04 | Case transitions depend on the recovery outcome only. | ✅ |
 | VER-05 | Results include baseline quality (CV(RMSE), NMBE), `LOW_CONFIDENCE` if it fails ASHRAE G14, the estimated-read share, and a naive before/after comparison. | ✅ |
 | VER-06 | If effective readings inside a completed verification change, it becomes `STALE` and is re-run. | ✅ |
-| VER-07 | Verification report (PDF) per case. | Phase 7 |
+| VER-07 | Verification report (PDF) per case. One per analysed, completed verification, made when it completes and kept in S3 with its SHA-256 ([ADR-0024](adr/0024-verification-reports.md)); downloadable from the case page. | ✅ |
 
 ### 2.7 Notifications & audit — `NOT`, `AUD`
 

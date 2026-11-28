@@ -43,6 +43,13 @@ what draws the PDF, and when it is made.
 - **Rendering on every download, storing nothing.** Simpler, but an old report would change with the template or
   a renamed building, and there would be no file whose hash can be quoted.
 
+## Checked
+On 2026-11-28, after a fresh Cork story against the Compose stack: the report was made when the verification
+completed, and a download's SHA-256 matched the recorded one. In a browser, `fm.cork` and `viewer` downloaded it
+from the case page ([screenshot](../img/console/case-report.png)); both pages read as intended
+([page 1](../img/console/report.png)). `energy.manager` saw no report section on Dublin's data-quality case. No
+browser console messages or CSP errors for any of them.
+
 ## Consequences
 - Layout is code: cursor, wrapping and page breaks live in `PdfCanvas`; headings move to the next page with
   their content, and a short day table is never split.

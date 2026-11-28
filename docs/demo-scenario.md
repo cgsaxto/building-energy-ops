@@ -57,7 +57,8 @@ Afterwards the console at http://localhost:3000 shows the result: as `energy.man
 ([screenshot](img/console/overview.png)). `/cases/EN-2026-0001` shows the case's verification: `RECOVERED`, the
 indicative saving with its fault days, and the before/after chart of the six days it judged
 ([screenshot](img/console/case.png)); `/buildings/CRK-01?from=2026-09-28&to=2026-10-11` shows the fault weekend
-hour by hour ([screenshot](img/console/building.png)).
+hour by hour ([screenshot](img/console/building.png)). The case page also downloads the verification report as a PDF
+([page 1](img/console/report.png)).
 
 `STORY=brightwater-oct-2026-not-fixed` checks secondary scenario 3 (`NOT_RECOVERED`, reopened once, savings
 `NOT_ESTIMABLE` because the fault isn't recovered) and `STORY=gwy-sep-2026` secondary scenario 4 (`RECOVERED`,
