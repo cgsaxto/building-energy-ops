@@ -16,9 +16,18 @@ what draws the PDF, and when it is made.
   table, and how the figures were worked out. Its wording follows the console's.
 - **Made when a verification completes, kept in S3 `reports/` with its SHA-256**, and downloaded from there. A
   report is a fixed record of what was reported at the time; a re-run (extension, revised readings) is a new
-  verification with a new report, and earlier ones stay. *(Storage and download: 7c-2.)*
-- **Reproducible bytes.** Document id, creation date and metadata come from the model, so the same verification
-  renders to the same bytes; the stored SHA-256 can be checked by rendering again.
+  verification with a new report, and earlier ones stay.
+  - `VerificationCompleted` is handled after the verification's transaction commits. Verifications without an
+    analysis (data-quality meters, deferred creep cases) get no report.
+  - The object is written first and the row (`verification_report`: key, SHA-256, size, time) second. A crash in
+    between leaves an object that the next attempt overwrites.
+  - An hourly job makes any report missing for a verification completed in the last 30 days, so a failed listener
+    doesn't lose one.
+  - `GET /api/v1/cases/{reference}/reports` lists a case's reports and `…/reports/{verificationId}` returns the
+    PDF, to the case's readers within their building scope. Every download is checked against the recorded
+    SHA-256 and refused (500) if it doesn't match; the hash is also sent as `Repr-Digest` (RFC 9530) and `ETag`.
+- **Reproducible bytes.** Document id, creation date and metadata come from the model, so the same model renders
+  to the same bytes. The generation time is part of the model and is kept with the report.
 - **Embedded font.** Atkinson Hyperlegible Regular and Bold (SIL Open Font License 1.1, licence file alongside
   the fonts in `src/main/resources/reports/fonts/`), the family the console uses, subset into each PDF. The
   console's "Next" family exists only as a variable font, whose bold weight PDFBox can't instance. Characters

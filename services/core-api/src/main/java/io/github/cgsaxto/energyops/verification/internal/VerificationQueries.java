@@ -1,7 +1,9 @@
 package io.github.cgsaxto.energyops.verification.internal;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -9,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import io.github.cgsaxto.energyops.verification.VerificationResults;
@@ -32,16 +35,48 @@ class VerificationQueries implements VerificationResults {
 				SELECT d.* FROM verification_day d JOIN verification v ON v.id = d.verification_id
 				WHERE v.case_id = ? ORDER BY d.verification_id, d.day
 				""").param(caseId)
-			.query((rs, n) -> Map.entry(rs.getObject("verification_id", UUID.class),
-					new Day(rs.getObject("day", LocalDate.class), rs.getString("period"), rs.getBoolean("complete"),
-							rs.getBigDecimal("actual_kwh"), rs.getBigDecimal("expected_kwh"),
-							rs.getBigDecimal("excess_kwh"), rs.getBigDecimal("avoided_kwh"))))
+			.query((rs, n) -> Map.entry(rs.getObject("verification_id", UUID.class), day(rs)))
 			.list().forEach(e -> days.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(e.getValue()));
 		return jdbc.sql("SELECT * FROM verification WHERE case_id = ? ORDER BY created_at DESC, id DESC").param(caseId)
 			.query(VerificationQueries::summary)
 			.list().stream()
 			.map(s -> withDays(s, days.getOrDefault(s.id(), List.of())))
 			.toList();
+	}
+
+	/** Analysed: it has an analysis job, which meter and deferred verifications don't. */
+	private static final String REPORTABLE = "status IN ('COMPLETED', 'STALE') AND job_id IS NOT NULL "
+			+ "AND completed_at IS NOT NULL";
+
+	@Override
+	public Optional<ReportData> forReport(UUID verificationId) {
+		return jdbc.sql("SELECT * FROM verification WHERE id = ? AND " + REPORTABLE).param(verificationId)
+			.query((rs, n) -> new ReportData(withDays(summary(rs, n), days(verificationId)),
+					rs.getObject("case_id", UUID.class), rs.getObject("building_id", UUID.class),
+					rs.getObject("first_affected_day", LocalDate.class), rs.getObject("baseline_from", LocalDate.class),
+					rs.getObject("baseline_to", LocalDate.class), rs.getString("model_version"),
+					(Integer) rs.getObject("affected_days_per_year"), rs.getString("assignee_subject")))
+			.optional();
+	}
+
+	@Override
+	public List<UUID> completedSince(Instant since) {
+		return jdbc.sql("SELECT id FROM verification WHERE " + REPORTABLE + " AND completed_at >= ? ORDER BY completed_at, id")
+			.param(OffsetDateTime.ofInstant(since, ZoneOffset.UTC))
+			.query(UUID.class)
+			.list();
+	}
+
+	private List<Day> days(UUID verificationId) {
+		return jdbc.sql("SELECT * FROM verification_day WHERE verification_id = ? ORDER BY day").param(verificationId)
+			.query((rs, n) -> day(rs))
+			.list();
+	}
+
+	private static Day day(ResultSet rs) throws SQLException {
+		return new Day(rs.getObject("day", LocalDate.class), rs.getString("period"), rs.getBoolean("complete"),
+				rs.getBigDecimal("actual_kwh"), rs.getBigDecimal("expected_kwh"), rs.getBigDecimal("excess_kwh"),
+				rs.getBigDecimal("avoided_kwh"));
 	}
 
 	private static Summary withDays(Summary s, List<Day> days) {

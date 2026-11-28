@@ -22,6 +22,7 @@ erDiagram
     ANOMALY_CASE ||--o{ CASE_COMMENT : discussion
     ANOMALY_CASE ||--o{ VERIFICATION : "verified by"
     VERIFICATION ||--o{ VERIFICATION_DAY : "judged"
+    VERIFICATION ||--o| VERIFICATION_REPORT : "reported in"
 
     BUILDING {
         uuid id PK
@@ -229,6 +230,14 @@ erDiagram
         numeric expected_kwh "the normal baseline the verification used"
         numeric excess_kwh
         numeric avoided_kwh "reporting days with a savings estimate"
+    }
+    VERIFICATION_REPORT {
+        uuid verification_id PK
+        uuid case_id FK
+        text object_key "S3 reports/{reference}/{verification}.pdf"
+        text sha256 "of the stored PDF, checked on download"
+        int size_bytes
+        timestamptz generated_at
     }
 ```
 

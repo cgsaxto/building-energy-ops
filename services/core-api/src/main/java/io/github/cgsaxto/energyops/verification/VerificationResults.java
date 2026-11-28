@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Published query API: a case's verifications, newest first, for the case detail (CASE-08, VER-05). */
@@ -15,6 +16,25 @@ public interface VerificationResults {
 
 	/** Each of these cases' latest COMPLETED verification, by case id; cases without one are absent. */
 	Map<UUID, Summary> latestCompleted(Collection<UUID> caseIds);
+
+	/**
+	 * What a verification report (VER-07) shows of one verification that was analysed and completed (COMPLETED, or
+	 * STALE since): empty for any other, including meter (data-quality) and deferred verifications, which have no
+	 * analysis. {@code summary.days} is filled.
+	 */
+	Optional<ReportData> forReport(UUID verificationId);
+
+	/** Analysed verifications completed at or after {@code since}, oldest first: those {@link #forReport} serves. */
+	List<UUID> completedSince(Instant since);
+
+	/**
+	 * @param assignee            staff subject of the case's assignee when it was resolved
+	 * @param affectedDaysPerYear the days the annual figures assume the fault recurs on
+	 */
+	record ReportData(Summary summary, UUID caseId, UUID buildingId, LocalDate firstAffectedDay,
+			LocalDate baselineFrom, LocalDate baselineTo, String modelVersion, Integer affectedDaysPerYear,
+			String assignee) {
+	}
 
 	/**
 	 * {@code avoidedCiLowKwh}/{@code avoidedCiHighKwh} are the calibrated 90 % interval, the raw bootstrap one scaled
