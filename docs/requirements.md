@@ -103,8 +103,8 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 | ID | Requirement | Status |
 |---|---|---|
 | UI-01 | Portfolio overview: per-building consumption, open cases, recovered cases, savings (estimated vs indicative shown separately). Actual vs expected covers non-working days, the days detection judges. | ✅ |
-| UI-02 | Building view: actual vs expected band, non-working days and planned activities shaded. | |
-| UI-03 | Case view: before/after chart, recovery result, savings with its status label. | |
+| UI-02 | Building view: actual vs expected band, non-working days and planned activities shaded. By hour (managers) or by day (everyone, viewers only). | ✅ |
+| UI-03 | Case view: before/after chart, recovery result, savings with its status label. The chart draws the verification's own days and baseline (`verification_day`). Read-only; the workflow's actions are in the API. | ✅ |
 
 ## 3. Non-functional requirements
 

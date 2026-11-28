@@ -56,6 +56,12 @@ period changes kept across reloads, client-side routes on reload, and sign-out b
 confirmation page, as `energy.manager` and as `fm.cork` (who sees CRK-01 only,
 [screenshot](../img/console/overview-fm.png)). The browser console showed no errors and no CSP violations.
 
+On 2026-11-28, after a fresh Cork story, the building and case pages (7b): the cases list and its filters, the Cork
+case's verification and before/after chart ([screenshot](../img/console/case.png)), the hover and keyboard
+readouts and table views, the building chart by hour and by day ([screenshot](../img/console/building.png)), as
+`energy.manager`, `fm.cork` (only Cork's building and case) and `viewer` (days only, told why). No browser console
+messages for any of them.
+
 ## Consequences
 - The Keycloak address is baked into the build (`VITE_OIDC_AUTHORITY`) and named in the CSP
   (`KEYCLOAK_ORIGIN`); a deployment sets both.

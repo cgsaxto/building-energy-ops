@@ -17,7 +17,7 @@ flowchart LR
 
 > **Status:** Phases 0–6 done: import, detection, cases, verification, and an evaluation on 50 simulated
 > buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 is under
-> way: the staff console's overview is done; the building chart, case view, PDF report, monitoring and
+> way: the staff console (overview, building chart, case before/after) is done; the PDF report, monitoring and
 > deployment are next. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## The scenario
@@ -41,6 +41,15 @@ counted as an **indicative** saving, kept apart from estimated ones, and Dublin'
 on track. A facility manager sees only their own buildings.
 
 ![The console's portfolio overview after the Cork story, signed in as the energy manager](docs/img/console/overview.png)
+
+Each building has its actual against expected consumption, by hour or by day, with non-working days shaded and
+the 95 % band around the expectation. Cork's bad weekend stands out against the hours around it:
+
+![Cork's hourly consumption around the fault weekend: two weekend days far above the expected line and band](docs/img/console/building.png)
+
+Each case answers "did the fix work?": the recovery result, the saving with its label, and a before/after chart
+of the days the verification judged, each against the normal baseline it used
+([full page](docs/img/console/case.png)).
 
 ## What makes it different from a threshold alerter
 
