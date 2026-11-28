@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 
-import { getJson, type BuildingOverview, type Overview as OverviewData, type SlaStatus } from "../api";
+import { getJson, type BuildingOverview, type Overview as OverviewData } from "../api";
+import { SLA_ICON, SLA_LABEL, SLA_ORDER } from "../cases";
 import { count, formatDay, formatEur, formatKwh, roughKwh, versus } from "../format";
 
 /**
@@ -85,16 +86,6 @@ export function headline(totals: BuildingOverview): string {
   }
   return `${attention} ${savings}`;
 }
-
-const SLA_ORDER: SlaStatus[] = ["BREACHED", "DUE_TODAY", "DUE_SOON", "ON_TRACK"];
-const SLA_LABEL: Record<SlaStatus, string> = {
-  BREACHED: "Overdue",
-  DUE_TODAY: "Due today",
-  DUE_SOON: "Due soon",
-  ON_TRACK: "On track",
-  NONE: "Fix in verification",
-};
-const SLA_ICON: Partial<Record<SlaStatus, string>> = { BREACHED: "!", DUE_TODAY: "◷", DUE_SOON: "◷" };
 
 function BuildingTable({ buildings }: { buildings: BuildingOverview[] }) {
   return (

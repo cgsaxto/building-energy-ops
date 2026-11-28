@@ -110,3 +110,110 @@ export interface Consumption {
 
 /** Roles that may read hourly consumption (threat model T5: hours show when a building is empty). */
 export const HOURLY_ROLES = ["ENERGY_MANAGER", "FACILITY_MANAGER"];
+
+export type CaseState = "OPEN" | "ASSIGNED" | "INVESTIGATING" | "MONITORING" | "VERIFIED" | "CLOSED" | "DISMISSED";
+
+export interface Person {
+  username: string;
+  displayName: string | null;
+}
+
+/** GET /api/v1/cases items, and the head of a case's detail. */
+export interface CaseView {
+  reference: string;
+  type: string;
+  state: CaseState;
+  severity: string;
+  building: string;
+  mprn: string | null;
+  assignee: Person | null;
+  openedAt: string;
+  sla: { acknowledgeBy: string | null; resolveBy: string | null; status: SlaStatus };
+  acknowledgedAt: string | null;
+  resolution: { rootCause: string; rootCauseNote: string | null; actionTaken: string; resolvedAt: string } | null;
+  dismissal: { reason: string; note: string | null } | null;
+  reopenCount: number;
+  extensions: number;
+  unverified: boolean;
+  version: number;
+}
+
+export interface CasePage {
+  items: CaseView[];
+  nextCursor: string | null;
+}
+
+export interface Occurrence {
+  source: string;
+  firstDay: string;
+  lastDay: string;
+  evidenceDays: string[];
+  unassessedDays: string[];
+  excessKwh: number | null;
+  estCostEurPerWeek: number | null;
+  findingType: string | null;
+  detectedAt: string;
+}
+
+export interface HistoryEntry {
+  kind: string;
+  from: string | null;
+  to: string | null;
+  actor: Person | null;
+  details: Record<string, unknown> | null;
+  at: string;
+}
+
+export interface VerificationDay {
+  date: string;
+  period: "FAULT" | "REPORTING";
+  complete: boolean;
+  actualKwh: number | null;
+  expectedKwh: number | null;
+  excessKwh: number | null;
+  avoidedKwh: number | null;
+}
+
+export interface Verification {
+  id: string;
+  status: "SCHEDULED" | "RUNNING" | "COMPLETED" | "STALE" | "FAILED" | "DEFERRED";
+  reportingFrom: string;
+  reportingTo: string;
+  extensions: number;
+  completedAt: string | null;
+  recoveryOutcome: string | null;
+  savingsStatus: "ESTIMATED" | "INDICATIVE" | "NOT_ESTIMABLE" | null;
+  savingsReason: string | null;
+  faultDaysUsed: number | null;
+  faultExcessKwhPerDay: number | null;
+  reportingExcessKwhPerDay: number | null;
+  avoidedKwh: number | null;
+  avoidedCiLowKwh: number | null;
+  avoidedCiHighKwh: number | null;
+  avoidedEur: number | null;
+  avoidedKgCo2: number | null;
+  annualKwh: number | null;
+  annualEur: number | null;
+  annualKgCo2: number | null;
+  cvRmse: number | null;
+  lowConfidence: boolean | null;
+  weatherAdjusted: boolean | null;
+  failureReason: string | null;
+  deferralReason: string | null;
+  days: VerificationDay[];
+}
+
+export interface CaseDetail extends CaseView {
+  occurrences: Occurrence[];
+  history: HistoryEntry[];
+  comments: { id: string; author: Person | null; body: string; at: string }[];
+  consumption: {
+    date: string;
+    dayType: "WORKING" | "NON_WORKING";
+    plannedActivity: boolean;
+    actualKwh: number | null;
+    complete: boolean;
+    expectedKwh: number | null;
+  }[];
+  verifications: Verification[];
+}

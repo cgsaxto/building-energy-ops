@@ -1,15 +1,15 @@
 import { scaleLinear } from "d3-scale";
 import { area, line } from "d3-shape";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import type { ConsumptionPoint, Granularity } from "../api";
 import { formatDay, formatHour, formatKwhPrecise, formatWeekday } from "../format";
 import { axisFormat, isolated, runs, thin } from "./geometry";
+import { useWidth } from "./useWidth";
 
 const HEIGHT = 320;
 const M = { top: 26, right: 16, bottom: 30, left: 52 };
 const TIP_WIDTH = 240; // .tooltip width in styles.css
-const FALLBACK_WIDTH = 720; // before the first measurement, and in tests (no layout)
 
 /**
  * Actual against expected for one building (UI-02). Actual is the one coloured series; expected is the neutral
@@ -87,9 +87,11 @@ export function ConsumptionChart({ points, granularity }: { points: ConsumptionP
         <li>
           <span className="key line actual" aria-hidden="true" /> Actual
         </li>
-        <li>
-          <span className="key line expected" aria-hidden="true" /> Expected
-        </li>
+        {points.some(hasExpected) && (
+          <li>
+            <span className="key line expected" aria-hidden="true" /> Expected
+          </li>
+        )}
         {points.some(hasBand) && (
           <li>
             <span className="key swatch band" aria-hidden="true" /> 95 % band
@@ -279,19 +281,4 @@ function DataTable({ points, granularity }: { points: ConsumptionPoint[]; granul
       </table>
     </div>
   );
-}
-
-/** The element's content width, followed as it resizes. */
-function useWidth(ref: React.RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(FALLBACK_WIDTH);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 0) setWidth(Math.floor(entry.contentRect.width));
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
 }

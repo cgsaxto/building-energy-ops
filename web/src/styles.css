@@ -534,3 +534,188 @@ table.data thead th {
 table.data .num {
   text-align: right;
 }
+
+/* Cases */
+.period select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.3rem 0.5rem;
+}
+.period label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink);
+  font-size: 1rem;
+  padding-bottom: 0.35rem;
+}
+.cases .period {
+  margin-bottom: 1.5rem;
+}
+.case-list .due {
+  font-size: 0.875rem;
+}
+button.more {
+  margin-top: 1rem;
+}
+.case h1 .name {
+  font-weight: 400;
+  color: var(--muted);
+}
+.case h2 {
+  font-size: 1.25rem;
+  margin: 2.5rem 0 0.75rem;
+}
+.case h3.chart-title {
+  margin-top: 1.5rem;
+}
+.case-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem 2rem;
+  margin: 0;
+  padding: 1rem 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.case-facts .wide {
+  grid-column: 1 / -1;
+}
+.case-facts dt,
+.figures dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.case-facts dd,
+.figures dd {
+  margin: 0.15rem 0 0;
+}
+.verdict {
+  padding: 1rem 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--muted);
+  border-radius: 8px;
+}
+.verdict.good {
+  border-left-color: var(--good);
+}
+.verdict.warning {
+  border-left-color: var(--warning);
+}
+.verdict.critical {
+  border-left-color: var(--critical);
+}
+.verdict p {
+  margin: 0 0 0.5rem;
+}
+.verdict .status {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.verdict.good .status span {
+  color: var(--good);
+}
+.verdict.warning .status span {
+  color: var(--warning);
+}
+.verdict.critical .status span {
+  color: var(--critical);
+}
+.label-chip {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+  margin: 0.75rem 0 0.25rem;
+}
+.figures dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.figures dd .muted {
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+.occurrences,
+.history,
+.comments {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.occurrences li,
+.comments li {
+  margin-bottom: 0.5rem;
+}
+.comments p {
+  margin: 0;
+}
+.history {
+  list-style: none;
+  padding: 0;
+}
+.history li {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--grid);
+}
+.history time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 40rem) {
+  .history li {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* Before/after chart */
+.key.swatch.actual {
+  background: var(--series-1);
+}
+.chart .columns path {
+  fill: var(--series-1);
+}
+.chart .columns path.incomplete {
+  fill: color-mix(in srgb, var(--series-1) 45%, transparent);
+}
+.chart .columns path.on {
+  fill: color-mix(in srgb, var(--series-1) 80%, white);
+}
+.chart .baseline line {
+  stroke: var(--expected);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.chart .baseline line.ring {
+  stroke: var(--panel);
+  stroke-width: 6;
+}
+.chart .periods text {
+  font-size: 13px;
+}
+.chart .periods .period-name {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.chart .periods .period-sub {
+  fill: var(--muted);
+}
+.chart .periods line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
