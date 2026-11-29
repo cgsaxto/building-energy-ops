@@ -33,12 +33,14 @@ public abstract class IntegrationTestSupport {
 
 	static final String OWNER_PASSWORD = "owner_test";
 	static final String APP_PASSWORD = "app_test";
+	static final String KEYCLOAK_DB_PASSWORD = "keycloak_test";
 	protected static final String BUCKET = "energyops";
 
 	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17")
 		.withDatabaseName("energyops")
 		.withEnv("ENERGYOPS_OWNER_PASSWORD", OWNER_PASSWORD)
 		.withEnv("ENERGYOPS_APP_PASSWORD", APP_PASSWORD)
+		.withEnv("KEYCLOAK_DB_PASSWORD", KEYCLOAK_DB_PASSWORD)
 		.withCopyFileToContainer(MountableFile.forClasspathResource("compose/postgres/01-roles.sh", 0755),
 				"/docker-entrypoint-initdb.d/01-roles.sh");
 
