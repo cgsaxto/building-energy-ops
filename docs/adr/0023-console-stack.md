@@ -1,6 +1,6 @@
 # ADR-0023: Staff console as a React single-page app, signed in with PKCE, on the API's origin
 
-**Status:** Proposed · **Date:** 2026-11-27 · **Builds on:** ADR-0007 (Keycloak, roles, building scoping),
+**Status:** Accepted (2026-11-29) · **Date:** 2026-11-27 · **Builds on:** ADR-0007 (Keycloak, roles, building scoping),
 ADR-0014 (savings labels)
 
 ## Context

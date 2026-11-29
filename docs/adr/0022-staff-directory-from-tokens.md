@@ -1,6 +1,6 @@
 # ADR-0022: Staff directory provisioned from access tokens, with fixed demo user ids
 
-**Status:** Proposed · **Date:** 2026-11-14 · **Amends:** ADR-0007 (where names and emails come from)
+**Status:** Accepted (2026-11-29, after its revocation limits were spelled out) · **Date:** 2026-11-14 · **Amends:** ADR-0007 (where names and emails come from)
 
 ## Context
 Phase 4 needs to know about people the current request isn't from:
@@ -39,8 +39,9 @@ saying how. There are two problems:
 - **Skipping a token already applied is only an optimisation.** core-api remembers, per member, the `jti` it
   last refreshed from and doesn't write again for the same token, since a token's claims can't change. The
   `iat` comparison above is the guarantee; the cache is per instance and may forget.
-- **Revoked roles.** When an accepted newer token no longer carries a role the row had, the `staff` module
-  publishes `StaffRolesRevoked`. For `FACILITY_MANAGER`, `buildings` then removes that member's building
+- **Revoked roles.** When an accepted newer token no longer carries a role the row had, but still carries another
+  platform role, the `staff` module publishes `StaffRolesRevoked`. A token with no platform role left is skipped
+  like a machine's, so losing the last one isn't seen ([Revocation limits](#revocation-limits)). For `FACILITY_MANAGER`, `buildings` then removes that member's building
   assignments, unless the directory shows the role was granted back in the meantime. Assigning someone the
   directory doesn't list as a facility manager is refused, and so is auto-assigning a case to them (Phase 4b).
 - **The demo seed** inserts the five demo users with their fixed ids, so the scenario works before anyone has
@@ -48,8 +49,8 @@ saying how. There are two problems:
   at which they can be assigned.
 - Published API `StaffDirectory`: look up a member by subject or username. `buildings` uses it to check that
   an assignee exists and is a `FACILITY_MANAGER`. `cases` and `notification` use it for names and emails.
-- **Leavers:** a member stays in the table, since history refers to them. A leaver who never logs in again
-  isn't seen by core-api (below); handing over their assignments is left to the energy manager.
+- **Leavers:** a member stays in the table, since history refers to them. core-api doesn't notice that someone has
+  left ([Revocation limits](#revocation-limits)); handing over their work is left to the energy manager.
 
 ## Consequences
 - Works offline, in Testcontainers and with any OIDC provider that issues these standard claims. No admin
@@ -58,12 +59,64 @@ saying how. There are two problems:
   acceptable onboarding step ("log in once, then the energy manager assigns you"), and it is documented.
 - Names and emails can be one token stale. If an address changes in the IdP, the old one is used until the
   user's next token (a few minutes with Keycloak's default lifetime, or their next login).
-- **A revocation is only seen at the member's next token.** Their *access* ends with the IdP's decision:
-  scoping reads the roles in the caller's own token, so a revoked facility manager loses access when their
-  current token expires. But the *directory* keeps listing them as a facility manager until they log in again.
-  If they never do (e.g. they left), they stay assigned, and new cases for their buildings would still be
-  assigned to them, until the energy manager removes the assignment. The Keycloak Admin API sync below would
-  close this gap.
+- **Revoking someone's access and removing them from the directory are separate.** The first happens by itself
+  within minutes. The second often doesn't happen without someone doing it: see the limits below.
+
+## Revocation limits
+**Access** comes from the roles in the caller's own token, never from the directory.
+
+- **A token already issued works until it expires.** core-api checks its signature and times and doesn't ask the
+  identity provider about it. After a role is removed, an account is disabled or someone signs out, a token
+  issued just before still works for up to about 6 minutes: its 5 minute lifetime (`accessTokenLifespan` in the
+  realm) plus the 60 s of clock skew Spring Security allows. Keycloak issues the next token with the current
+  roles, or refuses it.
+- **Removing a facility manager from a building takes effect at their next request,** since their buildings are
+  read from the database each time. It doesn't limit someone who is also an energy manager, a viewer or an
+  admin: those roles see every building.
+
+**The directory** decides who can be assigned and who is emailed. It only learns from tokens it accepts:
+
+| What happened in the identity provider | What core-api notices |
+|---|---|
+| Lost a platform role, still has another (facility manager → viewer) | At their next API request with the new token. If it was `FACILITY_MANAGER`, their building assignments are then removed, asynchronously. |
+| **Lost their last platform role** | **Nothing, even if they sign in again:** a token without a platform role is skipped. |
+| Disabled, deleted, or never signs in again | Nothing. |
+| Re-created as a new user with the same username | The username moves to the new subject. The old row, renamed `~<subject>`, keeps its roles, email address and building assignments. |
+
+Until someone steps in, a person the directory still lists:
+
+- **as a facility manager** keeps their building assignments, can be assigned to more buildings, and gets new cases
+  automatically if they are a building's only facility manager. With a replacement added beside them there are two
+  candidates, so **new cases are assigned to nobody** (CASE-02 needs exactly one). And if the role is ever granted
+  back, **they can see all their old buildings again at once**.
+- **as an energy manager** keeps getting energy managers' emails: missed deadlines, verification results with their
+  savings, failed imports and failed jobs. Data-quality cases follow the same exactly-one rule.
+
+Two more limits apply even when a revocation is noticed:
+
+- **Open cases stay with their assignee.** Neither a revoked role nor removing someone from a building reassigns
+  them, so that person keeps getting their deadline and verification emails. Emails already queued go to the
+  address stored with them.
+- **Tokens issued in the same second can't be put in order:** `iat` is in whole seconds, and an equal one is
+  accepted. Used last, the one from before the change brings the old roles back to the directory until a newer
+  token arrives. It doesn't bring back removed assignments, and access isn't affected.
+
+**When someone leaves or changes role**, don't rely on core-api to notice:
+
+1. In the identity provider, remove their roles or disable the account, and end their sessions.
+2. As an energy manager, remove them from each building
+   (`DELETE /api/v1/buildings/{code}/assignments/{username}`), before or when adding their replacement.
+3. Reassign each of their open cases.
+4. There is no API to remove a role or an email address from the directory. If step 1 took their last platform
+   role or disabled the account, whoever runs the database has to clear both in `staff_member` (keep the row:
+   history refers to it). **Wait until their last token has expired,** about 6 minutes after step 1: until then, a
+   request with it can write them back. For an energy manager, this is what stops the emails to all energy
+   managers.
+
+**Not built,** in order of effort: treating a token without platform roles as a revocation when its subject is
+already in the directory, which covers people who sign in again; a way for the energy manager to deactivate a
+member, which covers leavers too and could also flag their open cases; and the Keycloak Admin API sync below,
+which needs nobody to act.
 
 ## Alternatives considered
 - **Keycloak Admin API with a service account** (`view-users`): always current, and users needn't have logged

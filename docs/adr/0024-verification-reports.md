@@ -1,6 +1,6 @@
 # ADR-0024: Verification reports as PDFs rendered in core-api with PDFBox, kept in S3
 
-**Status:** Proposed · **Date:** 2026-11-28 · **Builds on:** ADR-0014 (savings labels), ADR-0016 (S3 locally)
+**Status:** Accepted (2026-11-29, after concurrent writers were fixed) · **Date:** 2026-11-28 · **Builds on:** ADR-0014 (savings labels), ADR-0016 (S3 locally)
 
 ## Context
 VER-07 asks for a verification report per case: something a facility or energy manager can file, forward to a

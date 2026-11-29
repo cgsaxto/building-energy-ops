@@ -1,6 +1,6 @@
 # ADR-0025: Open formats for metrics, logs and traces; Prometheus, Grafana and Tempo locally
 
-**Status:** Proposed · **Date:** 2026-11-29 · **Builds on:** ADR-0005 (outbox, SQS, watchdog), ADR-0011 (AWS),
+**Status:** Accepted (2026-11-29) · **Date:** 2026-11-29 · **Builds on:** ADR-0005 (outbox, SQS, watchdog), ADR-0011 (AWS),
 ADR-0017 (SQS relay)
 
 ## Context
