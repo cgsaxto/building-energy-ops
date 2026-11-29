@@ -1,7 +1,9 @@
 package io.github.cgsaxto.energyops.staff.internal;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +35,22 @@ class StaffProvisioningTests {
 		assertThat(StaffProvisioning.fromToken(token("svc", Map.of("azp", "meter-ingestion")))).isEmpty();
 		assertThat(StaffProvisioning.fromToken(token("svc", Map.of("preferred_username", "service-account-x",
 				"realm_access", Map.of("roles", List.of("offline_access")))))).isEmpty();
+	}
+
+	@Test
+	void aTokenStatesItsPlatformRolesOrNoneOrDoesntSay() {
+		assertThat(StaffProvisioning.platformRoles(roles(List.of("VIEWER", "STAFF")))).contains(Set.of("VIEWER"));
+		assertThat(StaffProvisioning.platformRoles(roles(List.of("STAFF")))).contains(Set.of());
+		assertThat(StaffProvisioning.platformRoles(roles(List.of()))).contains(Set.of());
+
+		assertThat(StaffProvisioning.platformRoles(token("s", Map.of("azp", "x")))).isEmpty();
+		assertThat(StaffProvisioning.platformRoles(roles("VIEWER"))).isEmpty();
+		assertThat(StaffProvisioning.platformRoles(roles(List.of("STAFF", 42)))).isEmpty();
+		assertThat(StaffProvisioning.platformRoles(roles(Arrays.asList("VIEWER", null)))).isEmpty();
+	}
+
+	private static Jwt roles(Object roles) {
+		return token("s", Map.of("realm_access", Map.of("roles", roles)));
 	}
 
 	@Test

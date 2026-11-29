@@ -1,6 +1,6 @@
 # ADR-0022: Staff directory provisioned from access tokens, with fixed demo user ids
 
-**Status:** Accepted (2026-11-29, after its revocation limits were spelled out) · **Date:** 2026-11-14 · **Amends:** ADR-0007 (where names and emails come from)
+**Status:** Accepted (2026-11-29, after its revocation limits were spelled out; extended the same day to notice the loss of the last role) · **Date:** 2026-11-14 · **Amends:** ADR-0007 (where names and emails come from)
 
 ## Context
 Phase 4 needs to know about people the current request isn't from:
@@ -39,11 +39,20 @@ saying how. There are two problems:
 - **Skipping a token already applied is only an optimisation.** core-api remembers, per member, the `jti` it
   last refreshed from and doesn't write again for the same token, since a token's claims can't change. The
   `iat` comparison above is the guarantee; the cache is per instance and may forget.
-- **Revoked roles.** When an accepted newer token no longer carries a role the row had, but still carries another
-  platform role, the `staff` module publishes `StaffRolesRevoked`. A token with no platform role left is skipped
-  like a machine's, so losing the last one isn't seen ([Revocation limits](#revocation-limits)). For `FACILITY_MANAGER`, `buildings` then removes that member's building
-  assignments, unless the directory shows the role was granted back in the meantime. Assigning someone the
-  directory doesn't list as a facility manager is refused, and so is auto-assigning a case to them (Phase 4b).
+- **Revoked roles.** When an accepted newer token no longer carries a role the row had, the `staff` module
+  publishes `StaffRolesRevoked`, also when it was the last one (see below). For `FACILITY_MANAGER`, `buildings`
+  then removes that member's building assignments, unless the directory shows the role was granted back in the
+  meantime. Assigning someone the directory doesn't list as a facility manager is refused, and so is
+  auto-assigning a case to them (Phase 4b).
+- **Losing the last platform role** (added 2026-11-29). Only a verified token of someone **already in the
+  directory** counts, and only if it **states** its roles (`realm_access.roles` is a list of strings) and none of
+  them is a platform role. It clears their roles and takes the token's issue time, so an older token can't write
+  the roles back. Their username, name and email stay. An unknown subject isn't added, so machine clients stay
+  out. A missing or malformed claim doesn't say which roles someone has, so it changes nothing.
+- **Every person needs a realm role that isn't the platform's,** because Keycloak leaves out `realm_access` for
+  someone with no realm role at all. Accounts created in Keycloak get its default roles, which is enough. The
+  imported demo accounts don't, so the realm gives them `STAFF`, which grants nothing. The default roles would
+  also have let them ask for long-lived offline tokens.
 - **The demo seed** inserts the five demo users with their fixed ids, so the scenario works before anyone has
   logged in. In a real deployment, someone appears once they have logged in once, and that's also the point
   at which they can be assigned.
@@ -78,12 +87,13 @@ saying how. There are two problems:
 
 | What happened in the identity provider | What core-api notices |
 |---|---|
-| Lost a platform role, still has another (facility manager → viewer) | At their next API request with the new token. If it was `FACILITY_MANAGER`, their building assignments are then removed, asynchronously. |
-| **Lost their last platform role** | **Nothing, even if they sign in again:** a token without a platform role is skipped. |
-| Disabled, deleted, or never signs in again | Nothing. |
+| Lost a platform role, with or without another left | At their next API request with a new token, even if it is refused. If they lost `FACILITY_MANAGER`, their building assignments are then removed, asynchronously. |
+| **Lost their last platform role and has no other realm role** | **Nothing:** the token has no roles claim. Give every person a role that isn't the platform's. |
+| Lost a role, but makes no API request with a new token afterwards | Nothing. |
+| Disabled or deleted | Nothing. |
 | Re-created as a new user with the same username | The username moves to the new subject. The old row, renamed `~<subject>`, keeps its roles, email address and building assignments. |
 
-Until someone steps in, a person the directory still lists:
+Until core-api notices or someone steps in, a person the directory still lists:
 
 - **as a facility manager** keeps their building assignments, can be assigned to more buildings, and gets new cases
   automatically if they are a building's only facility manager. With a replacement added beside them there are two
@@ -92,7 +102,7 @@ Until someone steps in, a person the directory still lists:
 - **as an energy manager** keeps getting energy managers' emails: missed deadlines, verification results with their
   savings, failed imports and failed jobs. Data-quality cases follow the same exactly-one rule.
 
-Two more limits apply even when a revocation is noticed:
+Three more limits:
 
 - **Open cases stay with their assignee.** Neither a revoked role nor removing someone from a building reassigns
   them, so that person keeps getting their deadline and verification emails. Emails already queued go to the
@@ -100,6 +110,9 @@ Two more limits apply even when a revocation is noticed:
 - **Tokens issued in the same second can't be put in order:** `iat` is in whole seconds, and an equal one is
   accepted. Used last, the one from before the change brings the old roles back to the directory until a newer
   token arrives. It doesn't bring back removed assignments, and access isn't affected.
+- **An older token can add someone core-api didn't know yet.** If their first request already has no platform
+  role, nobody is added. A request with an older token that still has the role then adds them with it, until
+  they make a request with a newer one.
 
 **When someone leaves or changes role**, don't rely on core-api to notice:
 
@@ -107,16 +120,21 @@ Two more limits apply even when a revocation is noticed:
 2. As an energy manager, remove them from each building
    (`DELETE /api/v1/buildings/{code}/assignments/{username}`), before or when adding their replacement.
 3. Reassign each of their open cases.
-4. There is no API to remove a role or an email address from the directory. If step 1 took their last platform
-   role or disabled the account, whoever runs the database has to clear both in `staff_member` (keep the row:
-   history refers to it). **Wait until their last token has expired,** about 6 minutes after step 1: until then, a
+4. There is no API to remove a role or an email address from the directory. If they haven't made a request since
+   step 1 with a token that states their current roles, whoever runs the database has to clear their roles in
+   `staff_member`, and for a leaver their email address too (keep the row: history refers to it). **Wait until their last token has expired,** about 6 minutes after step 1: until then, a
    request with it can write them back. For an energy manager, this is what stops the emails to all energy
    managers.
 
-**Not built,** in order of effort: treating a token without platform roles as a revocation when its subject is
-already in the directory, which covers people who sign in again; a way for the energy manager to deactivate a
-member, which covers leavers too and could also flag their open cases; and the Keycloak Admin API sync below,
-which needs nobody to act.
+**Not built,** in order of effort: a way for the energy manager to deactivate a member, which would cover leavers
+and could also flag their open cases; and the Keycloak Admin API sync below, which needs nobody to act.
+
+**Checked:** `StaffRevocationIT` removes the last platform role in a real Keycloak, from an account with a demo
+account's realm roles. The new token lists only `STAFF`, and its request is refused (403). After that the directory
+shows no roles but the same username and email, the person isn't listed and can't be assigned as a facility
+manager, their assignment is gone, and the removal is in the audit log. The older token, still valid, then gets
+in and changes none of that. `StaffDirectoryIT` covers unknown subjects, missing and malformed claims, unverified
+tokens, and the order of grants and revocations.
 
 ## Alternatives considered
 - **Keycloak Admin API with a service account** (`view-users`): always current, and users needn't have logged

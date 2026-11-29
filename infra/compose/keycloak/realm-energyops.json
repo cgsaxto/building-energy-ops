@@ -22,6 +22,10 @@
       {
         "name": "ADMIN",
         "description": "User and role administration"
+      },
+      {
+        "name": "STAFF",
+        "description": "Marks a person's account and grants nothing. Without any realm role Keycloak omits realm_access, and core-api couldn't tell that the last platform role is gone (ADR-0022)"
       }
     ]
   },
@@ -566,7 +570,8 @@
         }
       ],
       "realmRoles": [
-        "ENERGY_MANAGER"
+        "ENERGY_MANAGER",
+        "STAFF"
       ]
     },
     {
@@ -585,7 +590,8 @@
         }
       ],
       "realmRoles": [
-        "FACILITY_MANAGER"
+        "FACILITY_MANAGER",
+        "STAFF"
       ]
     },
     {
@@ -604,7 +610,8 @@
         }
       ],
       "realmRoles": [
-        "FACILITY_MANAGER"
+        "FACILITY_MANAGER",
+        "STAFF"
       ]
     },
     {
@@ -623,7 +630,8 @@
         }
       ],
       "realmRoles": [
-        "FACILITY_MANAGER"
+        "FACILITY_MANAGER",
+        "STAFF"
       ]
     },
     {
@@ -642,7 +650,8 @@
         }
       ],
       "realmRoles": [
-        "VIEWER"
+        "VIEWER",
+        "STAFF"
       ]
     },
     {

@@ -24,8 +24,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * Just-in-time provisioning (ADR-0022): a request from a human user, one whose token carries a platform realm
- * role, refreshes their staff row. Machine clients have none and are skipped, as are tokens without
- * {@code iat}, which orders refreshes. A failure is logged and never fails the request: the directory is best
+ * role, refreshes their staff row. A token that states its roles but has no platform role among them clears the
+ * roles of someone already in the directory; it never adds anyone, so machine clients stay out. A token whose
+ * roles claim is missing or malformed doesn't say which roles they have, and changes nothing. Tokens without
+ * {@code iat}, which orders refreshes, are skipped. A failure is logged and never fails the request: the directory is best
  * effort, authorisation doesn't depend on it.
  */
 @Configuration(proxyBeanMethods = false)
@@ -52,18 +54,46 @@ class StaffProvisioning implements WebMvcConfigurer, HandlerInterceptor {
 
 	@Override
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-		if (SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken token) {
+		if (SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken token
+				&& token.isAuthenticated()) {
 			Jwt jwt = token.getToken();
-			fromToken(jwt).filter(member -> jwt.getIssuedAt() != null).ifPresent(member -> {
-				try {
-					staff.provision(member, tokenId(jwt), jwt.getIssuedAt(), clock.instant());
-				}
-				catch (RuntimeException e) {
-					log.warn("Couldn't refresh staff member {}", member.username(), e);
-				}
-			});
+			try {
+				refresh(jwt);
+			}
+			catch (RuntimeException e) {
+				log.warn("Couldn't refresh staff member {}", jwt.getSubject(), e);
+			}
 		}
 		return true;
+	}
+
+	private void refresh(Jwt jwt) {
+		Optional<Set<String>> roles = platformRoles(jwt);
+		if (roles.isEmpty() || jwt.getSubject() == null || jwt.getIssuedAt() == null) {
+			return;
+		}
+		if (roles.get().isEmpty()) {
+			staff.revokeAllRoles(jwt.getSubject(), tokenId(jwt), jwt.getIssuedAt(), clock.instant());
+		}
+		else {
+			fromToken(jwt).ifPresent(
+					member -> staff.provision(member, tokenId(jwt), jwt.getIssuedAt(), clock.instant()));
+		}
+	}
+
+	/**
+	 * The platform roles a token states, possibly none. Empty if {@code realm_access.roles} isn't there or isn't
+	 * a list of strings: then the token doesn't say which roles the person has. Keycloak omits the claim for
+	 * someone without any realm role, so accounts need one that isn't the platform's (ADR-0022).
+	 */
+	static Optional<Set<String>> platformRoles(Jwt jwt) {
+		if (!(jwt.getClaims().get("realm_access") instanceof Map<?, ?> access)
+				|| !(access.get("roles") instanceof Collection<?> roles)
+				|| !roles.stream().allMatch(String.class::isInstance)) {
+			return Optional.empty();
+		}
+		return Optional.of(roles.stream().map(String.class::cast).filter(PLATFORM_ROLES::contains)
+			.collect(Collectors.toUnmodifiableSet()));
 	}
 
 	/** {@code jti} if present; otherwise issue time and subject, which also differ between tokens in practice. */
@@ -73,9 +103,7 @@ class StaffProvisioning implements WebMvcConfigurer, HandlerInterceptor {
 
 	/** The member described by a token, if it is a human user's (a platform role and a username). */
 	static Optional<StaffMember> fromToken(Jwt jwt) {
-		Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
-		Set<String> roles = realmAccess == null || !(realmAccess.get("roles") instanceof Collection<?> list) ? Set.of()
-				: list.stream().map(String::valueOf).filter(PLATFORM_ROLES::contains).collect(Collectors.toSet());
+		Set<String> roles = platformRoles(jwt).orElse(Set.of());
 		String username = jwt.getClaimAsString("preferred_username");
 		if (roles.isEmpty() || username == null || jwt.getSubject() == null) {
 			return Optional.empty();

@@ -31,7 +31,7 @@ class SecurityIT extends IntegrationTestSupport {
 		JsonNode me = JSON.readTree(response.body());
 		assertThat(me.get("username").asString()).isEqualTo("fm.cork");
 		assertThat(me.get("subject").asString()).isNotBlank();
-		assertThat(me.get("roles").valueStream().map(JsonNode::asString)).containsExactly("FACILITY_MANAGER");
+		assertThat(me.get("roles").valueStream().map(JsonNode::asString)).containsExactly("FACILITY_MANAGER", "STAFF");
 	}
 
 	@Test

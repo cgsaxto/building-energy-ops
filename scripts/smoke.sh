@@ -33,7 +33,7 @@ check "API rejects missing token (401)"  sh -c "[ \"\$(curl -s -o /dev/null -w '
 FM=$(token -d grant_type=password -d client_id=energyops-console -d username=fm.cork -d password=demo)
 check "Keycloak issues a token for fm.cork" test -n "$FM"
 check "/api/v1/me returns fm.cork as FACILITY_MANAGER" sh -c \
-  "curl -sf -H 'Authorization: Bearer $FM' $CORE/api/v1/me | grep -q '\"roles\":\[\"FACILITY_MANAGER\"\]'"
+  "curl -sf -H 'Authorization: Bearer $FM' $CORE/api/v1/me | grep -q '\"roles\":\[\"FACILITY_MANAGER\",\"STAFF\"\]'"
 
 ING=$(token -d grant_type=client_credentials -d client_id=meter-ingestion \
             -d client_secret=meter-ingestion-dev-secret -d scope=readings:write)

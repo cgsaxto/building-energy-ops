@@ -4,19 +4,30 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.cgsaxto.energyops.IntegrationTestSupport;
 import io.github.cgsaxto.energyops.staff.StaffDirectory.StaffMember;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -115,7 +126,122 @@ class StaffDirectoryIT extends IntegrationTestSupport {
 		assertThat(put("/api/v1/buildings/GWY-01/assignments/it.revoke", manager)).isEqualTo(400);
 	}
 
+	// Losing the last platform role: StaffRevocationIT has the whole path, with a real Keycloak.
+
+	/** Verified tokens whose roles claim is missing or malformed: they don't say the roles are gone. */
+	static Stream<Map<String, Object>> tokensThatDontSayWhichRoles() {
+		return Stream.of(
+				Map.of(),
+				Map.of("realm_access", "none"),
+				Map.of("realm_access", Map.of()),
+				Map.of("realm_access", Map.of("roles", "STAFF")),
+				Map.of("realm_access", Map.of("roles", Map.of("0", "STAFF"))),
+				Map.of("realm_access", Map.of("roles", List.of("STAFF", 42))),
+				Map.of("realm_access", Map.of("roles", Arrays.asList("VIEWER", null))));
+	}
+
+	@ParameterizedTest
+	@MethodSource("tokensThatDontSayWhichRoles")
+	void aMissingOrMalformedRolesClaimKeepsTheRowAsItWas(Map<String, Object> claims) {
+		String subject = "it-unclear-" + UUID.randomUUID();
+		staff.provision(member(subject, subject, "kept@brightwater.example", "FACILITY_MANAGER"), "u1", T0, T0);
+		Map<String, Object> before = row(subject);
+
+		request(subject, T0.plusSeconds(600), claims, true);
+
+		assertThat(row(subject)).isEqualTo(before);
+	}
+
+	@ParameterizedTest
+	@MethodSource("tokensWithoutAPlatformRole")
+	void anExplicitLackOfPlatformRolesClearsOnlyTheRoles(List<String> roles) {
+		String subject = "it-none-" + UUID.randomUUID();
+		staff.provision(member(subject, subject, "kept@brightwater.example", "ENERGY_MANAGER"), "n1", T0, T0);
+
+		request(subject, T0.plusSeconds(600), rolesClaim(roles), true);
+
+		StaffMember after = staff.bySubject(subject).orElseThrow();
+		assertThat(after.roles()).isEmpty();
+		assertThat(after.username()).isEqualTo(subject); // the token says someone.else
+		assertThat(after.email()).isEqualTo("kept@brightwater.example");
+		assertThat(issuedAt(subject)).isEqualTo(T0.plusSeconds(600));
+		assertThat(staff.withRole("ENERGY_MANAGER")).noneMatch(m -> m.subject().equals(subject));
+	}
+
+	static Stream<List<String>> tokensWithoutAPlatformRole() {
+		return Stream.of(List.of(), List.of("STAFF"), List.of("offline_access", "default-roles-energyops"));
+	}
+
+	@Test
+	void anUnknownSubjectWithoutPlatformRolesIsntAddedAndStillCountsOnceItIsKnown() {
+		String subject = "it-unknown-" + UUID.randomUUID();
+
+		request(subject, T0.plusSeconds(600), rolesClaim(List.of("STAFF")), true);
+		assertThat(staff.bySubject(subject)).isEmpty();
+
+		// The same token again, after an older one added the person: not skipped as already applied.
+		staff.provision(member(subject, subject, "x@brightwater.example", "VIEWER"), "k1", T0, T0);
+		request(subject, T0.plusSeconds(600), rolesClaim(List.of("STAFF")), true);
+		assertThat(staff.bySubject(subject).orElseThrow().roles()).isEmpty();
+	}
+
+	@Test
+	void anUnverifiedTokenChangesNothing() {
+		String subject = "it-unverified-" + UUID.randomUUID();
+		staff.provision(member(subject, subject, "kept@brightwater.example", "VIEWER"), "v1", T0, T0);
+		Map<String, Object> before = row(subject);
+
+		request(subject, T0.plusSeconds(600), rolesClaim(List.of("STAFF")), false);
+
+		assertThat(row(subject)).isEqualTo(before);
+	}
+
+	@Test
+	void neitherAnOlderRevocationNorAnOlderGrantWinsOverANewerToken() {
+		String subject = "it-order-" + UUID.randomUUID();
+		StaffMember viewer = member(subject, subject, "x@brightwater.example", "VIEWER");
+		staff.provision(viewer, "o2", T0.plusSeconds(120), T0);
+
+		assertThat(staff.revokeAllRoles(subject, "o1", T0.plusSeconds(60), T0)).isFalse(); // from before the grant
+		assertThat(staff.bySubject(subject).orElseThrow().roles()).containsExactly("VIEWER");
+
+		assertThat(staff.revokeAllRoles(subject, "o3", T0.plusSeconds(180), T0)).isTrue();
+		// Already without roles, but a newer token still moves the time that older ones are measured against.
+		assertThat(staff.revokeAllRoles(subject, "o5", T0.plusSeconds(300), T0)).isTrue();
+		assertThat(staff.provision(viewer, "o4", T0.plusSeconds(240), T0)).isFalse();
+		assertThat(staff.bySubject(subject).orElseThrow().roles()).isEmpty();
+
+		assertThat(staff.provision(viewer, "o6", T0.plusSeconds(360), T0)).isTrue(); // really granted back
+		assertThat(staff.bySubject(subject).orElseThrow().roles()).containsExactly("VIEWER");
+	}
+
 	// --- Helpers ------------------------------------------------------------------------------------
+
+	/** What the interceptor does with a request that carries this token. */
+	private void request(String subject, Instant issuedAt, Map<String, Object> claims, boolean verified) {
+		Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject(subject).issuedAt(issuedAt)
+			.claim("jti", subject + issuedAt).claim("preferred_username", "someone.else")
+			.claims(all -> all.putAll(claims)).build();
+		SecurityContextHolder.getContext()
+			.setAuthentication(verified ? new JwtAuthenticationToken(jwt, List.of()) : new JwtAuthenticationToken(jwt));
+		try {
+			assertThat(new StaffProvisioning(staff, Optional.empty()).preHandle(null, null, null)).isTrue();
+		}
+		finally {
+			SecurityContextHolder.clearContext();
+		}
+	}
+
+	private static Map<String, Object> rolesClaim(List<String> roles) {
+		return Map.of("realm_access", Map.of("roles", roles));
+	}
+
+	private Map<String, Object> row(String subject) {
+		return jdbc.sql("""
+				SELECT username, display_name, email, roles::text AS roles, last_seen_at, token_issued_at
+				FROM staff_member WHERE subject = ?
+				""").param(subject).query().singleRow();
+	}
 
 	private static StaffMember member(String subject, String username, String email, String role) {
 		return new StaffMember(subject, username, username, email, Set.of(role));

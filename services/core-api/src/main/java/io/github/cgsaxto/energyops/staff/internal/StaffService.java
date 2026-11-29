@@ -123,6 +123,47 @@ class StaffService implements StaffDirectory {
 		return true;
 	}
 
+	/**
+	 * A token states that the person has no platform role any more (ADR-0022). Only someone already in the
+	 * directory is affected, and only their roles: the rest of their row stays as it was. Older tokens are
+	 * rejected as in {@link #provision}; the row takes this token's issue time, so an older one can't bring the
+	 * roles back either. What they had is announced with {@link StaffRolesRevoked}.
+	 *
+	 * @return whether the row was written
+	 */
+	boolean revokeAllRoles(String subject, String tokenId, Instant issuedAt, Instant now) {
+		if (tokenId.equals(refreshedFrom.get(subject))) {
+			return false;
+		}
+		Optional<Boolean> written = tx.execute(status -> clearRoles(subject, issuedAt, now));
+		// Not remembered for a subject that isn't in the directory: once it is, this token has to count.
+		written.ifPresent(w -> refreshedFrom.put(subject, tokenId));
+		return written.orElse(false);
+	}
+
+	/** @return empty if the subject isn't in the directory; otherwise whether the token was new enough to apply */
+	private Optional<Boolean> clearRoles(String subject, Instant issuedAt, Instant now) {
+		record Row(String username, Stored stored) {
+		}
+		Optional<Row> row = jdbc.sql("""
+				SELECT username, roles, token_issued_at FROM staff_member WHERE subject = ? FOR UPDATE
+				""").param(subject).query((rs, n) -> new Row(rs.getString("username"),
+						new Stored(roles(rs), rs.getObject("token_issued_at", OffsetDateTime.class)))).optional();
+		if (row.isEmpty()) {
+			return Optional.empty();
+		}
+		Stored stored = row.get().stored();
+		if (stored.issuedAt() != null && stored.issuedAt().toInstant().isAfter(issuedAt)) {
+			return Optional.of(false);
+		}
+		jdbc.sql("UPDATE staff_member SET roles = '{}', last_seen_at = ?, token_issued_at = ? WHERE subject = ?")
+			.params(now.atOffset(ZoneOffset.UTC), issuedAt.atOffset(ZoneOffset.UTC), subject).update();
+		if (!stored.roles().isEmpty()) {
+			events.publishEvent(new StaffRolesRevoked(subject, row.get().username(), stored.roles()));
+		}
+		return Optional.of(true);
+	}
+
 	private record Stored(Set<String> roles, OffsetDateTime issuedAt) {
 	}
 
