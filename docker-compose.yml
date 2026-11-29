@@ -123,6 +123,7 @@ services:
     command: ["analytics-worker"]
     environment:
       ANALYTICS_LOG_FORMAT: json   # JSON logs (docs/observability.md)
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
       AWS_REGION: eu-west-1
       AWS_ACCESS_KEY_ID: local
       AWS_SECRET_ACCESS_KEY: local

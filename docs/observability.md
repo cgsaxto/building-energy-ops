@@ -111,7 +111,22 @@ that couldn't be refreshed.
 core-api traces with Micrometer Tracing and OpenTelemetry and exports over OTLP to Tempo
 (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`, set in Compose; without it nothing is exported, as in
 tests). Browse them in Grafana: *Explore*, data source *Tempo*. With a handful of files and jobs a day every
-trace is kept; `TRACING_SAMPLING_PROBABILITY` lowers that.
+trace is kept; `TRACING_SAMPLING_PROBABILITY` lowers that. The worker traces with OpenTelemetry's Python SDK
+(`analytics.tracing`), exports where `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, and follows core-api's decision on
+whether a trace is kept.
+
+One uploaded file, from import to applied result (Compose, one day of one meter):
+
+```
+   0 ms  32 ms  core-api: import batch
+  70 ms   5 ms    core-api: analysis-requests send
+  75 ms  61 ms      analytics-worker: analysis request
+  87 ms   2 ms        analytics-worker: read extract
+  89 ms  34 ms        analytics-worker: compute
+ 123 ms   5 ms        analytics-worker: write result
+ 129 ms   4 ms        analytics-worker: analysis-results send
+ 137 ms  11 ms          core-api: analysis-results receive
+```
 
 **What starts a trace.** An API request, or an import batch (`import batch`). What a batch sets off belongs to its
 trace: the module listeners that run after its transaction commits (`spring.task.execution.propagate-context`
@@ -119,9 +134,14 @@ carries the trace to their threads), and the analysis request they end in.
 
 **Across SQS.** `AnalysisRequestRelay` sends in a producer span (`analysis-requests send`) and puts its context in
 the message's `traceparent` attribute ([W3C Trace Context](https://www.w3.org/TR/trace-context/)). It travels
-beside the body, so the message contract doesn't change. The results listener reads the same attribute and joins
-the trace it names (`spring.cloud.aws.sqs.observation-enabled`). The worker's side, which connects the two, is
-7d-4b.
+beside the body, so the message contract doesn't change. The worker handles the request in a span of that trace
+(`analysis request`, with its kind, job id and outcome; an error, with the exception, when the job fails) and sends
+its completion the same way. core-api's results listener joins the trace its message names
+(`spring.cloud.aws.sqs.observation-enabled`).
+
+Tracing never decides whether a job runs: a request without a usable `traceparent` is handled in a trace of its
+own, and a worker that exports nothing still passes the context on. A redelivered request whose result is reused
+has no `compute` span.
 
 A request the outbox resubmits after a failure, or the watchdog repeats, starts a trace of its own: the original
 one isn't stored with the event. `job.id` still ties them together, in the logs and as `energyops.job.id` on the
@@ -131,6 +151,6 @@ send.
 (`TracingConfiguration`), scheduled polls that usually find nothing (`tasks.scheduled.execution`) and Spring
 Security's internal steps (`spring.security`), both switched off under `management.observations.enable`.
 
-**From a log line to its trace.** core-api's JSON log lines carry `traceId` and `spanId` whenever a trace is
-active; paste the `traceId` into Tempo.
+**From a log line to its trace, and back.** Both services' JSON log lines carry `traceId` and `spanId` whenever a
+trace is active. Paste the `traceId` into Tempo, or search the logs for it to find the lines of both services.
 

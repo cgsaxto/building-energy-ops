@@ -3,8 +3,8 @@
 With ``ANALYTICS_LOG_FORMAT=json`` (Compose, AWS) every line is one JSON object shaped like core-api's
 Elastic Common Schema logs: ``@timestamp``, ``log.level``, ``log.logger``, ``message``, ``service``,
 ``process``, and ``error`` for an exception. While the worker handles a job, its lines carry ``job.id``, as
-core-api's do when it applies that job's result, so one job can be followed across both. Otherwise plain
-text, for tests and a terminal.
+core-api's do when it applies that job's result, so one job can be followed across both; they also carry
+the trace's ``traceId`` and ``spanId``. Otherwise plain text, for tests and a terminal.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ import threading
 import traceback
 from collections.abc import Iterator
 from datetime import UTC, datetime
+
+from analytics import tracing
 
 _job = contextvars.ContextVar[str | None]("job_id", default=None)
 
@@ -49,6 +51,7 @@ class EcsFormatter(logging.Formatter):
                 "message": str(value),
                 "stack_trace": "".join(traceback.format_exception(kind, value, tb)),
             }
+        line |= tracing.ids()
         line["ecs"] = {"version": "8.11"}
         return json.dumps(line, ensure_ascii=False, default=str)
 

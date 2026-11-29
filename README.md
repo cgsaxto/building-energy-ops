@@ -130,7 +130,7 @@ All credentials are for local development only.
 - [Evaluation report](docs/evaluation-report.md) — results on held-out weeks, TOWT vs LightGBM, failure-case gallery
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
-- [Observability](docs/observability.md) — metrics, Grafana dashboards, alerts and JSON logs (traces to follow)
+- [Observability](docs/observability.md) — metrics, Grafana dashboards, alerts, JSON logs and traces across both services
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)
 

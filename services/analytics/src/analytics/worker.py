@@ -23,15 +23,16 @@ import logging
 import os
 import signal
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
 import jsonschema
+from opentelemetry.trace import SpanKind, Status, StatusCode
 
-from analytics import __version__, contracts, detection, logs, verification
+from analytics import __version__, contracts, detection, logs, tracing, verification
 from analytics.metrics import Stopwatch, WorkerMetrics, job_id_of, kind_of
 
 log = logging.getLogger("analytics.worker")
@@ -50,6 +51,7 @@ class BlobStore(Protocol):
 class Message:
     body: str
     receipt: str
+    attributes: dict[str, str] = field(default_factory=dict)  # the trace it belongs to (analytics.tracing)
 
 
 class Queue(Protocol):
@@ -130,12 +132,15 @@ def handle(
     if existing is not None and _matches(existing, manifest, kind):
         body, outcome = existing, Outcome.REUSED
     else:
-        data = store.get(manifest["extract"]["object_key"])
+        span = tracing.tracer().start_as_current_span
+        with span("read extract"):
+            data = store.get(manifest["extract"]["object_key"])
         if data is None:
             raise FileNotFoundError(manifest["extract"]["object_key"])
-        result = kind.run(manifest, data, model_version)
-        body = encode(result)
-        store.put(key, body, "application/json")
+        with span("compute"):
+            body = encode(kind.run(manifest, data, model_version))
+        with span("write result"):
+            store.put(key, body, "application/json")
         outcome = Outcome.COMPUTED
     if fault is Fault.CRASH_AFTER_RESULT_WRITE:
         raise SimulatedCrash(fault.value)
@@ -207,18 +212,46 @@ class S3Store:
 
 
 class SqsQueue:
+    """Messages carry their trace beside the body, in attributes: the contracts don't change."""
+
     def __init__(self, client, name: str):
         self._sqs = client
+        self._name = name
         self._url = client.get_queue_url(QueueName=name)["QueueUrl"]
 
     def receive(self, wait_seconds: int) -> list[Message]:
         response = self._sqs.receive_message(
-            QueueUrl=self._url, MaxNumberOfMessages=1, WaitTimeSeconds=wait_seconds
+            QueueUrl=self._url,
+            MaxNumberOfMessages=1,
+            WaitTimeSeconds=wait_seconds,
+            MessageAttributeNames=list(tracing.ATTRIBUTES),
         )
-        return [Message(m["Body"], m["ReceiptHandle"]) for m in response.get("Messages", [])]
+        return [
+            Message(
+                m["Body"],
+                m["ReceiptHandle"],
+                {
+                    k: v["StringValue"]
+                    for k, v in m.get("MessageAttributes", {}).items()
+                    if "StringValue" in v
+                },
+            )
+            for m in response.get("Messages", [])
+        ]
 
     def send(self, body: str) -> None:
-        self._sqs.send_message(QueueUrl=self._url, MessageBody=body)
+        with tracing.tracer().start_as_current_span(
+            f"{self._name} send",
+            kind=SpanKind.PRODUCER,
+            attributes={"messaging.system": "aws_sqs", "messaging.destination.name": self._name},
+        ):
+            self._sqs.send_message(
+                QueueUrl=self._url,
+                MessageBody=body,
+                MessageAttributes={
+                    k: {"DataType": "String", "StringValue": v} for k, v in tracing.outgoing().items()
+                },
+            )
 
     def delete(self, receipt: str) -> None:
         self._sqs.delete_message(QueueUrl=self._url, ReceiptHandle=receipt)
@@ -237,6 +270,7 @@ def main() -> None:
     from botocore.config import Config
 
     logs.configure("analytics-worker")
+    tracing.configure("analytics-worker")
     region = os.environ.get("AWS_REGION", "eu-west-1")
     s3 = boto3.client("s3", region_name=region, config=Config(s3={"addressing_style": "path"}))
     sqs = boto3.client("sqs", region_name=region)
@@ -272,12 +306,14 @@ def process(
     metrics: WorkerMetrics,
 ) -> None:
     """Handles one request and counts it. A failure is logged and counted; the request stays on the queue."""
-    kind, watch = kind_of(message.body), Stopwatch()
-    with logs.job(job_id_of(message.body)):
+    kind, job_id, watch = kind_of(message.body), job_id_of(message.body), Stopwatch()
+    with logs.job(job_id), tracing.request(message.attributes, kind, job_id) as span:
         try:
-            outcome = handle(message, store, requests, results, model_version)
-        except Exception:
-            metrics.observe(kind, "failed", watch.seconds())
+            outcome = handle(message, store, requests, results, model_version).value
+        except Exception as e:
+            outcome = "failed"
+            span.record_exception(e)
+            span.set_status(Status(StatusCode.ERROR, type(e).__name__))
             log.exception("job failed; the request stays on the queue and is retried")
-        else:
-            metrics.observe(kind, outcome.value, watch.seconds())
+        span.set_attribute("energyops.job.outcome", outcome)
+        metrics.observe(kind, outcome, watch.seconds())
