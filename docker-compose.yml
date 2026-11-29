@@ -21,6 +21,7 @@ services:
       POSTGRES_PASSWORD: postgres
       ENERGYOPS_OWNER_PASSWORD: energyops_owner_dev
       ENERGYOPS_APP_PASSWORD: energyops_app_dev
+      KEYCLOAK_DB_PASSWORD: keycloak_dev
     ports: ["5433:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
