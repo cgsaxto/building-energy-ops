@@ -40,6 +40,8 @@ class AwsKeycloakRealmIT {
 
 	static final String INGESTION_SECRET = "aws-test-ingestion-secret-0192a";
 
+	static final String DEMO_RUNNER_SECRET = "aws-test-demo-runner-secret-0192a";
+
 	static final Map<String, List<String>> EXPECTED_USERS = Map.of(
 			"0192a000-0000-7000-8000-000000020001", List.of("ENERGY_MANAGER", "STAFF"),
 			"0192a000-0000-7000-8000-000000020002", List.of("FACILITY_MANAGER", "STAFF"),
@@ -56,7 +58,8 @@ class AwsKeycloakRealmIT {
 		.withRealmImportFile("aws/keycloak/realm-energyops.json")
 		.withEnv("JAVA_OPTS_APPEND", "-Dkeycloak.migration.replace-placeholders=true")
 		.withEnv("CONSOLE_ORIGIN", CONSOLE_ORIGIN)
-		.withEnv("METER_INGESTION_CLIENT_SECRET", INGESTION_SECRET);
+		.withEnv("METER_INGESTION_CLIENT_SECRET", INGESTION_SECRET)
+		.withEnv("DEMO_RUNNER_CLIENT_SECRET", DEMO_RUNNER_SECRET);
 
 	@Test
 	void rawRealmFileContainsNoPasswordsSecretsOrLocalhostOrigins() throws Exception {
@@ -121,6 +124,52 @@ class AwsKeycloakRealmIT {
 					"password", "Str0ng-Test-Pass!"));
 			assertThat(consoleGrant.statusCode()).isEqualTo(400);
 			assertThat(consoleGrant.body()).contains("unauthorized_client");
+
+			// demo-runner is confidential, disabled by default, and issues energyops-api tokens when enabled.
+			ClientRepresentation demoRunner = realmResource.clients().findByClientId("demo-runner").getFirst();
+			assertThat(demoRunner.isEnabled()).isFalse();
+			assertThat(demoRunner.isPublicClient()).isFalse();
+			assertThat(demoRunner.isDirectAccessGrantsEnabled()).isTrue();
+			assertThat(demoRunner.isStandardFlowEnabled()).isFalse();
+			assertThat(demoRunner.isServiceAccountsEnabled()).isFalse();
+
+			HttpResponse<String> disabledGrant = tokenRequest(Map.of(
+					"grant_type", "password",
+					"client_id", "demo-runner",
+					"client_secret", DEMO_RUNNER_SECRET,
+					"username", "fm.cork",
+					"password", "Str0ng-Test-Pass!"));
+			assertThat(disabledGrant.statusCode()).isEqualTo(401);
+			assertThat(disabledGrant.body()).contains("invalid_client");
+
+			demoRunner.setEnabled(true);
+			realmResource.clients().get(demoRunner.getId()).update(demoRunner);
+			try {
+				HttpResponse<String> missingSecret = tokenRequest(Map.of(
+						"grant_type", "password",
+						"client_id", "demo-runner",
+						"username", "fm.cork",
+						"password", "Str0ng-Test-Pass!"));
+				assertThat(missingSecret.statusCode()).isEqualTo(401);
+
+				HttpResponse<String> enabledGrant = tokenRequest(Map.of(
+						"grant_type", "password",
+						"client_id", "demo-runner",
+						"client_secret", DEMO_RUNNER_SECRET,
+						"username", "fm.cork",
+						"password", "Str0ng-Test-Pass!"));
+				assertThat(enabledGrant.statusCode()).isEqualTo(200);
+				JsonNode demoClaims = claims(JSON.readTree(enabledGrant.body()).get("access_token").asString());
+				assertThat(demoClaims.get("sub").asString()).isEqualTo("0192a000-0000-7000-8000-000000020003");
+				assertThat(demoClaims.get("preferred_username").asString()).isEqualTo("fm.cork");
+				assertThat(audiences(demoClaims)).contains("energyops-api");
+				assertThat(demoClaims.get("realm_access").get("roles").valueStream().map(JsonNode::asString))
+					.containsExactlyInAnyOrder("FACILITY_MANAGER", "STAFF");
+			}
+			finally {
+				demoRunner.setEnabled(false);
+				realmResource.clients().get(demoRunner.getId()).update(demoRunner);
+			}
 		}
 
 		// Ingestion machine client uses the env-injected secret and includes the API audience.

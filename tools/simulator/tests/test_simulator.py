@@ -4,10 +4,12 @@ import hashlib
 import http.server
 import json
 import threading
+import urllib.parse
 from pathlib import Path
 
 import pytest
 
+import simulator
 from simulator import DEFAULT_WEATHER, calendar, output, presets, replay, scenario
 from simulator.weather import Weather
 
@@ -198,16 +200,29 @@ def test_galway_september_fault_spans_three_weekends(tmp_path, weather):
 
 class _Recorder(http.server.BaseHTTPRequestHandler):
     uploads: list[tuple[str, bytes]] = []
+    token_requests: list[tuple[str, dict[str, str]]] = []
+    api_calls: list[tuple[str, str, str]] = []
 
     def do_POST(self):  # noqa: N802 (http.server naming)
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path.endswith("/token"):
+            form = {k: v[0] for k, v in urllib.parse.parse_qs(body.decode()).items()}
+            _Recorder.token_requests.append((self.path, form))
             payload = {"access_token": "t", "expires_in": 300}
         else:
             _Recorder.uploads.append((self.headers["Authorization"], body))
             payload = {"id": str(len(_Recorder.uploads)), "status": "RECEIVED"}
         data = json.dumps(payload).encode()
         self.send_response(202 if not self.path.endswith("/token") else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):  # noqa: N802 (http.server naming)
+        _Recorder.api_calls.append(("GET", self.path, self.headers["Authorization"]))
+        data = json.dumps({"items": []}).encode()
+        self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -266,3 +281,129 @@ def test_every_story_resolves_after_detection_and_verifies_after_resolution():
     for story in scenario.STORIES.values():
         assert story.detected_by < story.resolved_at < story.verified_by
         assert story.preset in presets.PRESETS
+
+
+def test_token_url_strips_trailing_slash_and_uses_realm():
+    assert replay.token_url_for("https://auth.example.ie/") == (
+        "https://auth.example.ie/realms/energyops/protocol/openid-connect/token"
+    )
+    assert replay.token_url_for("https://auth.example.ie", "custom") == (
+        "https://auth.example.ie/realms/custom/protocol/openid-connect/token"
+    )
+
+
+def test_scenario_api_uses_configured_client_secret_and_password():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _Recorder.token_requests.clear()
+        _Recorder.api_calls.clear()
+        public_api = scenario.Api(f"{base}/", replay.token_url_for(base))
+        assert public_api.call("GET", "/api/v1/cases", "fm.cork")[0] == 200
+
+        confidential_api = scenario.Api(
+            f"{base}/",
+            replay.token_url_for(base),
+            client_id="demo-runner",
+            client_secret="runner-secret",
+            password="aws-password",
+        )
+        assert confidential_api.call("GET", "/api/v1/cases", "energy.manager")[0] == 200
+    finally:
+        server.shutdown()
+
+    assert _Recorder.token_requests == [
+        (
+            "/realms/energyops/protocol/openid-connect/token",
+            {
+                "grant_type": "password",
+                "client_id": "energyops-console",
+                "username": "fm.cork",
+                "password": "demo",
+            },
+        ),
+        (
+            "/realms/energyops/protocol/openid-connect/token",
+            {
+                "grant_type": "password",
+                "client_id": "demo-runner",
+                "client_secret": "runner-secret",
+                "username": "energy.manager",
+                "password": "aws-password",
+            },
+        ),
+    ]
+    assert _Recorder.api_calls == [
+        ("GET", "/api/v1/cases", "Bearer t"),
+        ("GET", "/api/v1/cases", "Bearer t"),
+    ]
+
+
+def test_replay_cli_reads_keycloak_url_and_client_credentials_from_env(demo, monkeypatch):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setenv("API_URL", f"{base}/")
+    monkeypatch.setenv("KEYCLOAK_URL", f"{base}/")
+    monkeypatch.setenv("INGESTION_CLIENT_ID", "aws-uploader")
+    monkeypatch.setenv("INGESTION_CLIENT_SECRET", "aws-secret")
+    monkeypatch.delenv("TOKEN_URL", raising=False)
+    try:
+        _Recorder.uploads.clear()
+        _Recorder.token_requests.clear()
+        rc = simulator.main(["replay", "--from", str(demo), "--until", "2026-07-02T04:00:00Z"])
+    finally:
+        server.shutdown()
+
+    assert rc == 0
+    assert len(_Recorder.uploads) == 4
+    assert _Recorder.token_requests == [
+        (
+            "/realms/energyops/protocol/openid-connect/token",
+            {
+                "grant_type": "client_credentials",
+                "client_id": "aws-uploader",
+                "client_secret": "aws-secret",
+                "scope": "readings:write",
+            },
+        )
+    ]
+
+
+def test_play_story_cli_wires_configurable_demo_and_ingestion_clients(demo, monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_play(story, folder, api, uploader, timeout):
+        captured["story"] = story.preset
+        captured["api"] = api
+        captured["uploader"] = uploader
+
+    monkeypatch.setattr(scenario, "play", fake_play)
+    monkeypatch.setenv("API_URL", "https://energyops.example.ie/")
+    monkeypatch.setenv("KEYCLOAK_URL", "https://auth.example.ie/")
+    monkeypatch.setenv("INGESTION_CLIENT_ID", "meter-ingestion")
+    monkeypatch.setenv("INGESTION_CLIENT_SECRET", "ing-secret")
+    monkeypatch.setenv("DEMO_CLIENT_ID", "demo-runner")
+    monkeypatch.setenv("DEMO_CLIENT_SECRET", "runner-secret")
+    monkeypatch.setenv("DEMO_PASSWORD", "str0ng-pass")
+    monkeypatch.delenv("TOKEN_URL", raising=False)
+
+    rc = simulator.main(["play-story", "--from", str(demo), "--story", "brightwater-oct-2026"])
+
+    assert rc == 0
+    api = captured["api"]
+    uploader = captured["uploader"]
+    assert isinstance(api, scenario.Api)
+    assert isinstance(uploader, replay.Uploader)
+    assert api.api == "https://energyops.example.ie"
+    assert api.token_url == "https://auth.example.ie/realms/energyops/protocol/openid-connect/token"
+    assert api.client_id == "demo-runner"
+    assert api.client_secret == "runner-secret"
+    assert api.password == "str0ng-pass"
+    assert uploader.target == replay.Target(
+        api="https://energyops.example.ie/",
+        token_url="https://auth.example.ie/realms/energyops/protocol/openid-connect/token",
+        client_id="meter-ingestion",
+        client_secret="ing-secret",
+    )
