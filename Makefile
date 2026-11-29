@@ -47,6 +47,7 @@ test-web: ## Staff console tests (Vitest)
 	cd web && npm ci --no-audit --no-fund && npm test
 
 lint: ## Static checks
+	for d in $(ANALYTICS) $(SIMULATOR) $(EVALUATION); do (cd $$d && uv lock --check) || exit 1; done   # evaluation locks analytics' dependencies too
 	cd $(ANALYTICS) && uv run ruff check . && uv run ruff format --check .
 	cd $(SIMULATOR) && uv run ruff check . && uv run ruff format --check .
 	cd $(EVALUATION) && uv run ruff check . && uv run ruff format --check .
