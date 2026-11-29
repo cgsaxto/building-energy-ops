@@ -64,10 +64,28 @@ dashboards: ## Regenerate the Grafana dashboards' JSON from infra/compose/grafan
 web-dev: ## Console dev server on :5173 against the running core-api (the Compose console is on :3000)
 	cd web && npm run dev
 
-# $(call token_for,<demo user>) prints an access token for that user.
-token_for = curl -sSf http://localhost:8180/realms/energyops/protocol/openid-connect/token \
-	  -d grant_type=password -d client_id=energyops-console -d username=$(1) -d password=demo \
-	  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])"
+API_URL ?= http://localhost:8080
+KEYCLOAK_URL ?= http://localhost:8180
+KEYCLOAK_REALM ?= energyops
+TOKEN_URL ?=
+DEMO_CLIENT_ID ?= energyops-console
+DEMO_CLIENT_SECRET ?=
+DEMO_PASSWORD ?= demo
+INGESTION_CLIENT_ID ?= meter-ingestion
+INGESTION_CLIENT_SECRET ?= meter-ingestion-dev-secret
+
+# $(call token_for,<demo user>) prints an access token for that user. Reads credentials from the environment
+# (or the local defaults above) so secrets never appear in command arguments or get mangled by shell quoting.
+token_for = DEMO_USER="$(1)" python3 -c \
+	'import json,os,urllib.parse,urllib.request; \
+	kc=os.environ.get("KEYCLOAK_URL","http://localhost:8180").rstrip("/"); \
+	realm=os.environ.get("KEYCLOAK_REALM","energyops"); \
+	url=os.environ.get("TOKEN_URL") or f"{kc}/realms/{realm}/protocol/openid-connect/token"; \
+	form={"grant_type":"password","client_id":os.environ.get("DEMO_CLIENT_ID","energyops-console"),"username":os.environ["DEMO_USER"],"password":os.environ.get("DEMO_PASSWORD","demo")}; \
+	secret=os.environ.get("DEMO_CLIENT_SECRET"); \
+	secret and form.update(client_secret=secret); \
+	req=urllib.request.Request(url,data=urllib.parse.urlencode(form).encode()); \
+	print(json.load(urllib.request.urlopen(req,timeout=30))["access_token"])'
 
 token: ## Print an access token (USER_NAME=fm.cork by default)
 	@$(call token_for,$(or $(USER_NAME),fm.cork))
@@ -77,7 +95,7 @@ demo-data: ## Generate the demo scenario (docs/demo-scenario.md) into .demo/
 
 demo-weather: ## Import Met Éireann station data into the running stack (needs internet; unchanged files are skipped)
 	@token=$$($(call token_for,energy.manager)) && curl -sSf -X POST --max-time 600 -H "Authorization: Bearer $$token" \
-	  http://localhost:8080/api/v1/weather/imports/met-eireann | python3 -m json.tool
+	  $(patsubst %/,%,$(API_URL))/api/v1/weather/imports/met-eireann | python3 -m json.tool
 
 # Weather first: each detection job snapshots temperatures into its extract when the job is created.
 demo: demo-data demo-weather ## Replay the demo into the running stack (UNTIL=2026-10-23T05:00:00Z to stop early, INTERVAL=1 to slow down)

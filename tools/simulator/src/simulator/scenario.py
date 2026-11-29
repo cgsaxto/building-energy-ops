@@ -134,17 +134,34 @@ STORIES = {
 class Api:
     """The public API as the story's people, through the demo users' password grant."""
 
-    def __init__(self, api: str, token_url: str):
-        self.api, self.token_url = api, token_url
+    def __init__(
+        self,
+        api: str,
+        token_url: str,
+        client_id: str = "energyops-console",
+        client_secret: str | None = None,
+        password: str = "demo",
+    ):
+        self.api = api.rstrip("/")
+        self.token_url = token_url
+        self.client_id = client_id
+        self.client_secret = client_secret or None
+        self.password = password
         self._tokens: dict[str, tuple[str, float]] = {}
 
     def token(self, user: str) -> str:
         cached = self._tokens.get(user)
         if cached and cached[1] > time.monotonic():
             return cached[0]
-        body = urllib.parse.urlencode(
-            {"grant_type": "password", "client_id": "energyops-console", "username": user, "password": "demo"}
-        ).encode()
+        form = {
+            "grant_type": "password",
+            "client_id": self.client_id,
+            "username": user,
+            "password": self.password,
+        }
+        if self.client_secret:
+            form["client_secret"] = self.client_secret
+        body = urllib.parse.urlencode(form).encode()
         with urllib.request.urlopen(urllib.request.Request(self.token_url, data=body), timeout=30) as r:
             payload = json.load(r)
         self._tokens[user] = (payload["access_token"], time.monotonic() + payload.get("expires_in", 300) - 30)

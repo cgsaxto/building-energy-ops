@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import sys
 from pathlib import Path
 
@@ -30,18 +31,37 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--seed", type=int)
     gen.add_argument("--weather", type=Path, default=DEFAULT_WEATHER)
 
+    def add_target_args(cmd: argparse.ArgumentParser) -> None:
+        cmd.add_argument("--api", default=os.environ.get("API_URL") or replay.DEFAULT_API)
+        cmd.add_argument("--keycloak-url", default=os.environ.get("KEYCLOAK_URL") or replay.DEFAULT_KEYCLOAK_URL)
+        cmd.add_argument("--keycloak-realm", default=os.environ.get("KEYCLOAK_REALM") or replay.DEFAULT_REALM)
+        cmd.add_argument("--token-url", default=os.environ.get("TOKEN_URL") or None)
+        cmd.add_argument(
+            "--ingestion-client-id",
+            "--client-id",
+            dest="ingestion_client_id",
+            default=os.environ.get("INGESTION_CLIENT_ID") or replay.Target.client_id,
+        )
+        cmd.add_argument(
+            "--ingestion-client-secret",
+            "--client-secret",
+            dest="ingestion_client_secret",
+            default=os.environ.get("INGESTION_CLIENT_SECRET") or replay.Target.client_secret,
+        )
+
     rep = sub.add_parser("replay", help="upload generated files to core-api in delivery order")
     rep.add_argument("--from", dest="folder", type=Path, required=True)
     rep.add_argument("--until", help="stop after files delivered at this ISO instant, e.g. 2026-10-23T05:00:00Z")
     rep.add_argument("--interval", type=float, default=0.0, help="seconds between uploads")
-    rep.add_argument("--api", default=replay.Target.api)
-    rep.add_argument("--token-url", default=replay.Target.token_url)
+    add_target_args(rep)
 
     story = sub.add_parser("play-story", help="play a demo story against a fresh stack and check its outcomes")
     story.add_argument("--from", dest="folder", type=Path, required=True)
     story.add_argument("--story", choices=sorted(scenario_names()), default="brightwater-oct-2026")
-    story.add_argument("--api", default=replay.Target.api)
-    story.add_argument("--token-url", default=replay.Target.token_url)
+    add_target_args(story)
+    story.add_argument("--demo-client-id", default=os.environ.get("DEMO_CLIENT_ID") or "energyops-console")
+    story.add_argument("--demo-client-secret", default=os.environ.get("DEMO_CLIENT_SECRET") or None)
+    story.add_argument("--demo-password", default=os.environ.get("DEMO_PASSWORD") or "demo")
     story.add_argument("--timeout", type=float, default=600.0, help="seconds to wait at each checkpoint")
 
     bench = sub.add_parser("benchmark", help="write the Phase 6 multi-building benchmark (extracts + truth)")
@@ -68,12 +88,25 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "play-story":
         from simulator import scenario
 
-        target = replay.Target(api=args.api, token_url=args.token_url)
+        token_url = args.token_url or replay.token_url_for(args.keycloak_url, args.keycloak_realm)
+        target = replay.Target(
+            api=args.api,
+            token_url=token_url,
+            client_id=args.ingestion_client_id,
+            client_secret=args.ingestion_client_secret,
+        )
+        api = scenario.Api(
+            target.api,
+            target.token_url,
+            client_id=args.demo_client_id,
+            client_secret=args.demo_client_secret,
+            password=args.demo_password,
+        )
         try:
             scenario.play(
                 scenario.STORIES[args.story],
                 args.folder,
-                scenario.Api(target.api, target.token_url),
+                api,
                 replay.Uploader(target),
                 timeout=args.timeout,
             )
@@ -82,7 +115,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{args.story}: every outcome matched the story")
     elif args.command == "replay":
-        uploader = replay.Uploader(replay.Target(api=args.api, token_url=args.token_url))
+        token_url = args.token_url or replay.token_url_for(args.keycloak_url, args.keycloak_realm)
+        target = replay.Target(
+            api=args.api,
+            token_url=token_url,
+            client_id=args.ingestion_client_id,
+            client_secret=args.ingestion_client_secret,
+        )
+        uploader = replay.Uploader(target)
         sent = replay.replay(args.folder, uploader, until=args.until, interval=args.interval)
         print(f"uploaded {sent} files")
     elif args.command == "benchmark":

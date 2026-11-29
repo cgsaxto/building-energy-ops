@@ -11,6 +11,10 @@ uv run pytest
 ```
 
 From the repo root, `make demo` does both (`UNTIL=…` stops early, `INTERVAL=1` adds a pause between uploads).
+Against a remote deployment (e.g. AWS, where `energyops-console` disables password grants and `demo-runner` is
+enabled only for the demo), set `API_URL`, `KEYCLOAK_URL` (or `TOKEN_URL`), `INGESTION_CLIENT_ID`,
+`INGESTION_CLIENT_SECRET`, `DEMO_CLIENT_ID=demo-runner`, `DEMO_CLIENT_SECRET`, and `DEMO_PASSWORD` (or the matching
+CLI flags).
 
 ## Presets
 

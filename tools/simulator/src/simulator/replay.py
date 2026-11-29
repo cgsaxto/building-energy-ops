@@ -17,11 +17,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+DEFAULT_API = "http://localhost:8080"
+DEFAULT_KEYCLOAK_URL = "http://localhost:8180"
+DEFAULT_REALM = "energyops"
+
+
+def token_url_for(keycloak_url: str = DEFAULT_KEYCLOAK_URL, realm: str = DEFAULT_REALM) -> str:
+    return f"{keycloak_url.rstrip('/')}/realms/{realm}/protocol/openid-connect/token"
+
 
 @dataclass
 class Target:
-    api: str = "http://localhost:8080"
-    token_url: str = "http://localhost:8180/realms/energyops/protocol/openid-connect/token"
+    api: str = DEFAULT_API
+    token_url: str = token_url_for()
     client_id: str = "meter-ingestion"
     client_secret: str = "meter-ingestion-dev-secret"
 
@@ -68,7 +76,7 @@ class Uploader:
         body, content_type = multipart({"sourceAsOf": source_as_of}, path.name, path.read_bytes())
         for attempt in range(1, self.attempts + 1):
             request = urllib.request.Request(
-                f"{self.target.api}/api/v1/imports",
+                f"{self.target.api.rstrip('/')}/api/v1/imports",
                 data=body,
                 method="POST",
                 headers={"Content-Type": content_type, "Authorization": f"Bearer {self.token()}"},
