@@ -32,6 +32,7 @@ jobs:
             core:
               - 'services/core-api/**'
               - 'infra/compose/**'          # integration tests reuse these files
+              - 'infra/aws/**'              # hardened AWS realm validated by integration tests
               - 'contracts/**'
               - '.github/workflows/ci.yml'
             analytics:
