@@ -87,7 +87,10 @@ class ReportService {
 		Instant generatedAt = clock.instant();
 		byte[] pdf = renderer.render(model(d, c, generatedAt));
 		String sha256 = sha256(pdf);
-		String key = PREFIX + c.reference() + "/" + verificationId + ".pdf";
+		// Named by its content: writers at the same time (two instances, or the listener and the catch-up) make
+		// different files, since the generation time differs, and must not overwrite each other's. Whichever row
+		// wins below, it describes the file it points to.
+		String key = PREFIX + c.reference() + "/" + verificationId + "/" + sha256 + ".pdf";
 		store.put(key, pdf, sha256);
 		int inserted = jdbc.sql("""
 				INSERT INTO verification_report (verification_id, case_id, object_key, sha256, size_bytes, generated_at)
@@ -98,6 +101,9 @@ class ReportService {
 		if (inserted == 1) {
 			log.info("Verification report for {} stored at {} ({} bytes, sha256 {})", c.reference(), key, pdf.length,
 					sha256);
+		}
+		else {
+			log.info("Another writer recorded the report of verification {} first; {} stays unused", verificationId, key);
 		}
 		return true;
 	}

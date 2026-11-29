@@ -234,7 +234,7 @@ erDiagram
     VERIFICATION_REPORT {
         uuid verification_id PK
         uuid case_id FK
-        text object_key "S3 reports/{reference}/{verification}.pdf"
+        text object_key "S3 reports/{reference}/{verification}/{sha256}.pdf"
         text sha256 "of the stored PDF, checked on download"
         int size_bytes
         timestamptz generated_at

@@ -5,11 +5,18 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -17,6 +24,11 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import io.github.cgsaxto.energyops.buildings.BuildingDirectory;
+import io.github.cgsaxto.energyops.cases.CaseRecords;
+import io.github.cgsaxto.energyops.reports.internal.ReportService.StoredReport;
+import io.github.cgsaxto.energyops.staff.StaffDirectory;
+import io.github.cgsaxto.energyops.verification.VerificationResults;
 import io.github.cgsaxto.energyops.verification.VerificationTestSupport;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +51,18 @@ class ReportIT extends VerificationTestSupport {
 
 	@Autowired
 	S3Client s3;
+
+	@Autowired
+	VerificationResults verifications;
+
+	@Autowired
+	CaseRecords cases;
+
+	@Autowired
+	BuildingDirectory buildings;
+
+	@Autowired
+	StaffDirectory staff;
 
 	/** Cork's story up to a recovered verification; returns the verification's id once its report exists. */
 	private UUID reported(Fixture f) throws Exception {
@@ -66,7 +90,8 @@ class ReportIT extends VerificationTestSupport {
 
 		Map<String, Object> row = jdbc.sql("SELECT * FROM verification_report WHERE verification_id = ?")
 			.param(verification).query().singleRow();
-		assertThat(row.get("object_key")).isEqualTo("reports/" + f.reference() + "/" + verification + ".pdf");
+		assertThat(row.get("object_key"))
+			.isEqualTo("reports/" + f.reference() + "/" + verification + "/" + row.get("sha256") + ".pdf");
 
 		JsonNode listed = JSON.readTree(get("/api/v1/cases/" + f.reference() + "/reports", userToken("fm.cork")).body());
 		assertThat(listed).hasSize(1);
@@ -116,6 +141,73 @@ class ReportIT extends VerificationTestSupport {
 		assertThat(reports.find(scheduled)).isEmpty();
 		assertThat(JSON.readTree(get("/api/v1/cases/" + f.reference() + "/reports", userToken("fm.cork")).body()))
 			.isEmpty();
+	}
+
+	/**
+	 * Two instances (or the listener and the catch-up) make the same report at once, at different times, so their
+	 * PDFs differ. The worst order: both upload, the second last, and the first one's row wins. The row must
+	 * still describe the file it points to.
+	 */
+	@Test
+	void twoWritersAtOnceLeaveARowThatMatchesItsFile() throws Exception {
+		Fixture f = resolvedCase("RPE-01", "10000001305");
+		UUID verification = reported(f);
+		jdbc.sql("DELETE FROM verification_report WHERE verification_id = ?").param(verification).update();
+		CountDownLatch firstUploaded = new CountDownLatch(1);
+		CountDownLatch secondUploaded = new CountDownLatch(1);
+		CountDownLatch firstDone = new CountDownLatch(1);
+		ReportService first = writer("2026-10-23T07:00:00Z", new ReportStore(s3, BUCKET) {
+			@Override
+			void put(String key, byte[] pdf, String sha256) {
+				super.put(key, pdf, sha256);
+				firstUploaded.countDown();
+				waitFor(secondUploaded);
+			}
+		});
+		ReportService second = writer("2026-10-23T08:00:00Z", new ReportStore(s3, BUCKET) {
+			@Override
+			void put(String key, byte[] pdf, String sha256) {
+				waitFor(firstUploaded);
+				super.put(key, pdf, sha256);
+				secondUploaded.countDown();
+				waitFor(firstDone);
+			}
+		});
+
+		CompletableFuture<Boolean> a = CompletableFuture.supplyAsync(() -> first.create(verification))
+			.whenComplete((made, e) -> firstDone.countDown());
+		CompletableFuture<Boolean> b = CompletableFuture.supplyAsync(() -> second.create(verification));
+
+		assertThat(a.get(60, TimeUnit.SECONDS)).isTrue();
+		assertThat(b.get(60, TimeUnit.SECONDS)).isTrue();
+		StoredReport stored = reports.find(verification).orElseThrow();
+		assertThat(stored.generatedAt()).isEqualTo(Instant.parse("2026-10-23T07:00:00Z")); // the first one's row
+		HttpResponse<byte[]> pdf = download("/api/v1/cases/" + f.reference() + "/reports/" + verification,
+				userToken("fm.cork"));
+		assertThat(pdf.statusCode()).as(new String(pdf.body(), StandardCharsets.ISO_8859_1).lines().findFirst().orElse(""))
+			.isEqualTo(200);
+		assertThat(ReportService.sha256(pdf.body())).isEqualTo(stored.sha256());
+		// The three files made here (the story's, which lost its row above, and these two) are all still there.
+		assertThat(s3.listObjectsV2(r -> r.bucket(BUCKET).prefix("reports/" + f.reference() + "/")).contents())
+			.hasSize(3);
+	}
+
+	/** A report service of another instance, with its own clock. */
+	private ReportService writer(String now, ReportStore store) {
+		return new ReportService(verifications, cases, buildings, staff, store, jdbc,
+				Optional.of(Clock.fixed(Instant.parse(now), ZoneOffset.UTC)));
+	}
+
+	private static void waitFor(CountDownLatch latch) {
+		try {
+			if (!latch.await(30, TimeUnit.SECONDS)) {
+				throw new IllegalStateException("the other writer didn't get there");
+			}
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(e);
+		}
 	}
 
 	@Test

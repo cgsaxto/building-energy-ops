@@ -8,7 +8,10 @@ import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 
-/** Report PDFs in S3 under {@code reports/} (ADR-0024), with their SHA-256 as object metadata too. */
+/**
+ * Report PDFs in S3 under {@code reports/} (ADR-0024), with their SHA-256 as object metadata too. Nothing is
+ * deleted or overwritten with other content: keys end in the file's SHA-256.
+ */
 @Component
 class ReportStore {
 

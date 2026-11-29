@@ -19,8 +19,15 @@ what draws the PDF, and when it is made.
   verification with a new report, and earlier ones stay.
   - `VerificationCompleted` is handled after the verification's transaction commits. Verifications without an
     analysis (data-quality meters, deferred creep cases) get no report.
-  - The object is written first and the row (`verification_report`: key, SHA-256, size, time) second. A crash in
-    between leaves an object that the next attempt overwrites.
+  - The object is written first and the row (`verification_report`: key, SHA-256, size, time) second. **Its key
+    ends in its SHA-256** (`reports/{reference}/{verification}/{sha256}.pdf`), so different content never
+    overwrites a report. Two writers can make the same report at once (two instances, or the listener and the
+    catch-up), and their files differ because their generation times do. Both files are kept, one row wins
+    (`ON CONFLICT DO NOTHING`), and it describes the file it points to, whatever the order. *(Until 2026-11-29 the
+    key was `{verification}.pdf`: the later upload could replace the file the earlier row described, and that
+    report could never be downloaded again. Rows hold the full key, so older reports still work.)*
+  - A file no row points to, after such a race or a crash in between, is left in place: a few tens of KB, rarely.
+    Nothing deletes reports, so core-api needs no permission to.
   - An hourly job makes any report missing for a verification completed in the last 30 days, so a failed listener
     doesn't lose one.
   - `GET /api/v1/cases/{reference}/reports` lists a case's reports and `…/reports/{verificationId}` returns the
@@ -40,6 +47,9 @@ what draws the PDF, and when it is made.
   trust in a service that holds tokens and database credentials.
 - **The analytics worker, with matplotlib.** Its charts would match the evaluation report's, but it would need a
   new job kind and an SQS round trip for what is layout of numbers core-api already holds.
+- **A database lock held from the upload until the row commits**, for the race above. It would work, but it is held
+  during an S3 call, and one writer that doesn't take it can still replace a file. Files named by content are safe
+  whoever writes them.
 - **Rendering on every download, storing nothing.** Simpler, but an old report would change with the template or
   a renamed building, and there would be no file whose hash can be quoted.
 
@@ -49,6 +59,10 @@ completed, and a download's SHA-256 matched the recorded one. In a browser, `fm.
 from the case page ([screenshot](../img/console/case-report.png)); both pages read as intended
 ([page 1](../img/console/report.png)). `energy.manager` saw no report section on Dublin's data-quality case. No
 browser console messages or CSP errors for any of them.
+
+On 2026-11-29, `ReportIT` reproduced the race with two writers in the worst order: the download failed its integrity
+check (500). With files named by content, the same test passes: the download matches its row, and every file is
+still there.
 
 ## Consequences
 - Layout is code: cursor, wrapping and page breaks live in `PdfCanvas`; headings move to the next page with
