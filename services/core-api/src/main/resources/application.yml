@@ -6,6 +6,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  task:
+    execution:
+      # A trace continues into @Async work: Modulith's module listeners run there (NFR-05).
+      propagate-context: true
   datasource:
     # Runtime connections use the least-privilege role (ADR-0008).
     url: ${DB_URL}
@@ -41,6 +45,8 @@ spring:
     aws:
       region:
         static: ${AWS_REGION:eu-west-1}
+      sqs:
+        observation-enabled: true   # the results listener continues the worker's trace (traceparent attribute)
 
 energyops:
   security:
@@ -87,6 +93,17 @@ management:
     web:
       exposure:
         include: health,info,modulith,prometheus
+  # Traces (NFR-05). Exported over OTLP only where MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT is set
+  # (Compose: Tempo). A handful of files and jobs a day, so every trace is kept unless told otherwise.
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  observations:
+    enable:
+      # No traces of work that does nothing: schedules poll constantly (an import batch starts its own trace),
+      # and Spring Security adds several spans to every request. Actuator requests: TracingConfiguration.
+      tasks.scheduled.execution: false
+      spring.security: false
   metrics:
     tags:
       application: core-api

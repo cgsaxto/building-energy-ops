@@ -115,6 +115,7 @@ make help     # all targets
 | Mailpit | http://localhost:8025 | catches all outgoing email |
 | Grafana | http://localhost:3001 | admin / admin · dashboards *Data pipeline* and *Cases and API* ([observability](docs/observability.md)) |
 | Prometheus | http://localhost:9095 | targets, alert rules (`/alerts`) |
+| Tempo | http://localhost:3200 | traces; browse them in Grafana (*Explore*, data source *Tempo*) |
 | PostgreSQL | localhost:5433 | db `energyops` |
 
 All credentials are for local development only.

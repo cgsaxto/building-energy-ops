@@ -12,6 +12,7 @@ MAILPIT=${MAILPIT_URL:-http://localhost:8025}
 WEB=${WEB_URL:-http://localhost:3000}
 PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9095}
 GRAFANA=${GRAFANA_URL:-http://localhost:3001}
+TEMPO=${TEMPO_URL:-http://localhost:3200}
 
 failures=0
 check() { # check <description> <command...>
@@ -80,6 +81,16 @@ check "Prometheus has the energyops alert rules" sh -c "curl -sf $PROMETHEUS/api
 check "Grafana is up"                          curl -sf "$GRAFANA/api/health"
 check "Grafana has both dashboards"            sh -c \
   "[ \"\$(curl -sf -u admin:admin '$GRAFANA/api/search?tag=energyops' | grep -o '\"uid\"' | wc -l | tr -d ' ')\" = 2 ]"
+
+traced() { # traced <service>: Tempo holds a trace with a span of that service (spans are exported in batches)
+  for _ in $(seq 1 30); do
+    curl -sf -G "$TEMPO/api/search" --data-urlencode "q={ resource.service.name = \"$1\" }" | grep -q '"traceID"' && return 0
+    sleep 2
+  done
+  return 1
+}
+check "Tempo has traces from core-api"         traced core-api
+check "Grafana has the Tempo data source"      curl -sf -u admin:admin "$GRAFANA/api/datasources/uid/tempo"
 
 if [ "$failures" -eq 0 ]; then echo "All checks passed."; else echo "$failures check(s) failed."; fi
 exit "$failures"

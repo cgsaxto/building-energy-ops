@@ -121,6 +121,21 @@
 			<artifactId>micrometer-registry-prometheus</artifactId>
 		</dependency>
 
+		<!-- Traces over OTLP (NFR-05). Not spring-boot-starter-opentelemetry: that also exports metrics over
+		     OTLP, which Prometheus already scrapes. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-tracing-bridge-otel</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.opentelemetry</groupId>
+			<artifactId>opentelemetry-exporter-otlp</artifactId>
+		</dependency>
+
 		<!-- Verification reports as PDF (VER-07, ADR-0024) -->
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>

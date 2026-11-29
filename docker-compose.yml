@@ -2,7 +2,7 @@
 #   make up      build and start everything, wait until healthy
 #   make smoke   end-to-end checks against the running stack
 #
-# Host ports: console 3000 · core-api 8080 (actuator 8081, localhost only) · grafana 3001 · prometheus 9095 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
+# Host ports: console 3000 · core-api 8080 (actuator 8081, localhost only) · grafana 3001 · prometheus 9095 · tempo 3200 · analytics 8001 (analytics-worker has none) · keycloak 8180 · postgres 5433 · s3 9090 · sqs 9324/9325 · mailpit 8025/1025
 name: building-energy-ops
 
 x-aws-local: &aws-local
@@ -87,6 +87,7 @@ services:
       SMTP_PORT: "1025"
       PUBLIC_URL: http://localhost:8080
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs   # JSON logs (docs/observability.md)
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
     # 8081: actuator (health, Prometheus metrics), for this machine only; Prometheus scrapes it in the network.
     ports: ["8080:8080", "127.0.0.1:8081:8081"]
     depends_on:
@@ -168,6 +169,16 @@ services:
     depends_on:
       core-api: { condition: service_healthy }
 
+  # Traces over OTLP from core-api and the worker. Nothing waits for it: without it, spans are dropped.
+  tempo:
+    image: grafana/tempo:2.10.10
+    user: "0"   # its volume is root-owned; the image's own user couldn't write to it
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./infra/compose/tempo/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/var/tempo
+    ports: ["127.0.0.1:3200:3200"]
+
   grafana:
     image: grafana/grafana:13.3.1
     environment:
@@ -189,3 +200,4 @@ volumes:
   pgdata:
   promdata:
   grafanadata:
+  tempodata:

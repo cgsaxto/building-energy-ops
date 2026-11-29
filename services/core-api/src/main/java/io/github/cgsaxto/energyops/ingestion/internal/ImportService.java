@@ -44,6 +44,8 @@ import io.github.cgsaxto.energyops.ingestion.domain.UnsupportedMeterFileExceptio
 import io.github.cgsaxto.energyops.ingestion.internal.ImportBatchRepository.NewBatch;
 import io.github.cgsaxto.energyops.ingestion.internal.ImportBatchRepository.Pending;
 import io.github.cgsaxto.energyops.shared.id.Uuids;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -99,10 +101,13 @@ public class ImportService {
 
 	private final MeterFileParser parser = new MeterFileParser();
 
+	private final ObservationRegistry observations;
+
 	ImportService(ImportBatchRepository batches, ReadingStore readings, DataQualityStore dataQuality,
 			RawFileStore files, MeterDirectory meters,
 			ApplicationEventPublisher events, TransactionTemplate tx, IngestionProperties properties,
-			Optional<Clock> clock) {
+			ObservationRegistry observations, Optional<Clock> clock) {
+		this.observations = observations;
 		this.batches = batches;
 		this.readings = readings;
 		this.dataQuality = dataQuality;
@@ -201,10 +206,16 @@ public class ImportService {
 	}
 
 	private void process(UUID id) {
-		// Every log line while processing it carries the batch (NFR-05).
-		try (MDC.MDCCloseable _ = MDC.putCloseable("batch.id", id.toString())) {
-			processBatch(id);
-		}
+		// The start of a trace: what the batch sets off (detection, its analysis, a case) joins it. Every log line
+		// while processing it carries the batch (NFR-05).
+		Observation.createNotStarted("energyops.import.batch.process", observations)
+			.contextualName("import batch")
+			.highCardinalityKeyValue("energyops.batch.id", id.toString())
+			.observe(() -> {
+				try (MDC.MDCCloseable _ = MDC.putCloseable("batch.id", id.toString())) {
+					processBatch(id);
+				}
+			});
 	}
 
 	private void processBatch(UUID id) {

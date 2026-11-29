@@ -106,3 +106,31 @@ applied` / `Verification result applied` (INFO) for every result; `Result alread
 for a redelivery (ADR-0005); WARN for a batch attempt that failed, a job the watchdog gave up on, and a gauge
 that couldn't be refreshed.
 
+## Traces
+
+core-api traces with Micrometer Tracing and OpenTelemetry and exports over OTLP to Tempo
+(`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`, set in Compose; without it nothing is exported, as in
+tests). Browse them in Grafana: *Explore*, data source *Tempo*. With a handful of files and jobs a day every
+trace is kept; `TRACING_SAMPLING_PROBABILITY` lowers that.
+
+**What starts a trace.** An API request, or an import batch (`import batch`). What a batch sets off belongs to its
+trace: the module listeners that run after its transaction commits (`spring.task.execution.propagate-context`
+carries the trace to their threads), and the analysis request they end in.
+
+**Across SQS.** `AnalysisRequestRelay` sends in a producer span (`analysis-requests send`) and puts its context in
+the message's `traceparent` attribute ([W3C Trace Context](https://www.w3.org/TR/trace-context/)). It travels
+beside the body, so the message contract doesn't change. The results listener reads the same attribute and joins
+the trace it names (`spring.cloud.aws.sqs.observation-enabled`). The worker's side, which connects the two, is
+7d-4b.
+
+A request the outbox resubmits after a failure, or the watchdog repeats, starts a trace of its own: the original
+one isn't stored with the event. `job.id` still ties them together, in the logs and as `energyops.job.id` on the
+send.
+
+**What isn't traced**, because it would bury the rest: health checks and Prometheus scrapes
+(`TracingConfiguration`), scheduled polls that usually find nothing (`tasks.scheduled.execution`) and Spring
+Security's internal steps (`spring.security`), both switched off under `management.observations.enable`.
+
+**From a log line to its trace.** core-api's JSON log lines carry `traceId` and `spanId` whenever a trace is
+active; paste the `traceId` into Tempo.
+
