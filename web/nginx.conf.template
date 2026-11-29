@@ -20,6 +20,9 @@ server {
     }
 
     location /api/ {
+        # Match core-api's spring.servlet.multipart.max-request-size (21MB for the 20 MB upload cap, ADR-0009);
+        # nginx's default 1m rejects larger uploads with 413 before they reach core-api.
+        client_max_body_size 21m;
         # Resolved per request (cached 10 s), not once at start-up: a recreated core-api container gets a new
         # address, which a start-up lookup would keep using. NGINX_RESOLVER: Docker's DNS here, the VPC's in AWS.
         resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
