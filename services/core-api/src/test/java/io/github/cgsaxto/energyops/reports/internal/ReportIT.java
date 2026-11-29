@@ -16,6 +16,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.pdfbox.Loader;
@@ -174,12 +176,15 @@ class ReportIT extends VerificationTestSupport {
 			}
 		});
 
-		CompletableFuture<Boolean> a = CompletableFuture.supplyAsync(() -> first.create(verification))
-			.whenComplete((made, e) -> firstDone.countDown());
-		CompletableFuture<Boolean> b = CompletableFuture.supplyAsync(() -> second.create(verification));
+		// A thread each: they wait for one another, and the common pool has only one on a machine with two CPUs (CI).
+		try (ExecutorService writers = Executors.newFixedThreadPool(2)) {
+			CompletableFuture<Boolean> a = CompletableFuture.supplyAsync(() -> first.create(verification), writers)
+				.whenComplete((made, e) -> firstDone.countDown());
+			CompletableFuture<Boolean> b = CompletableFuture.supplyAsync(() -> second.create(verification), writers);
 
-		assertThat(a.get(60, TimeUnit.SECONDS)).isTrue();
-		assertThat(b.get(60, TimeUnit.SECONDS)).isTrue();
+			assertThat(a.get(60, TimeUnit.SECONDS)).isTrue();
+			assertThat(b.get(60, TimeUnit.SECONDS)).isTrue();
+		}
 		StoredReport stored = reports.find(verification).orElseThrow();
 		assertThat(stored.generatedAt()).isEqualTo(Instant.parse("2026-10-23T07:00:00Z")); // the first one's row
 		HttpResponse<byte[]> pdf = download("/api/v1/cases/" + f.reference() + "/reports/" + verification,
@@ -214,12 +219,15 @@ class ReportIT extends VerificationTestSupport {
 	void theCatchUpMakesAMissedReportAndADownloadRefusesATamperedOne() throws Exception {
 		Fixture f = resolvedCase("RPD-01", "10000001304");
 		UUID verification = reported(f);
-		String key = reports.find(verification).orElseThrow().objectKey();
+		String missed = reports.find(verification).orElseThrow().objectKey();
+		ReportService later = writer(Instant.now().plusSeconds(3600).toString(), new ReportStore(s3, BUCKET));
 
 		jdbc.sql("DELETE FROM verification_report WHERE verification_id = ?").param(verification).update();
-		assertThat(reports.catchUp(Instant.now().minusSeconds(3600))).isGreaterThanOrEqualTo(1);
-		assertThat(reports.find(verification)).isPresent();
+		assertThat(later.catchUp(Instant.now().minusSeconds(3600))).isGreaterThanOrEqualTo(1);
 		assertThat(reports.catchUp(Instant.now().minusSeconds(3600))).isZero(); // nothing left to make
+		// Made at another time, so it is another file: the one to tamper with is the one the row points to now.
+		String key = reports.find(verification).orElseThrow().objectKey();
+		assertThat(key).isNotEqualTo(missed);
 
 		s3.putObject(r -> r.bucket(BUCKET).key(key).contentType("application/pdf"),
 				RequestBody.fromString("%PDF-1.7 not the report"));
