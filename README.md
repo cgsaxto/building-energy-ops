@@ -17,8 +17,8 @@ flowchart LR
 
 > **Status:** Phases 0–6 done: import, detection, cases, verification, and an evaluation on 50 simulated
 > buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 is under
-> way: the staff console (overview, building chart, case before/after) and the PDF verification report are done;
-> monitoring and deployment are next. See [`docs/roadmap.md`](docs/roadmap.md).
+> way: the staff console (overview, building chart, case before/after), the PDF verification report and
+> observability (metrics, dashboards, alerts, logs, traces) are done; deployment is next. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## The scenario
 
@@ -53,6 +53,17 @@ of the days the verification judged, each against the normal baseline it used
 and kept with its SHA-256, which every download is checked against:
 
 ![Page 1 of Cork's verification report: recovered, an indicative saving of 683 kWh, the case and the before/after chart](docs/img/console/report.png)
+
+## Seeing it run
+
+One trace follows a file from its import, through the queue and the Python worker, to the result core-api applies.
+This is the job that verified Cork's fix:
+
+![One trace of 8 spans across core-api and analytics-worker, from the import batch to the applied result](docs/img/observability/trace.png)
+
+Grafana also shows how old each building's data is, the analysis jobs and their queues
+([dashboard](docs/img/observability/pipeline.png)), and the open cases by SLA status. Both services log JSON with the
+same trace and job ids. More in [observability](docs/observability.md).
 
 ## What makes it different from a threshold alerter
 

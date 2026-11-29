@@ -1,8 +1,8 @@
 # Observability (NFR-05)
 
 What the platform reports about itself, so that whoever runs it can tell whether data is arriving, analyses are
-running and cases are being handled. Phase 7d builds it in segments: metrics (7d-1), Prometheus and Grafana
-dashboards with alerts (7d-2), JSON logs (7d-3), and traces across core-api and the analytics worker (7d-4).
+running and cases are being handled: metrics with dashboards and alerts, JSON logs, and traces across core-api and
+the analytics worker. [ADR-0025](adr/0025-observability.md) has the decisions behind them.
 
 ## Where to scrape
 
@@ -76,8 +76,10 @@ http://localhost:9095/alerts. In a deployment they would route to the energy man
 | `ImportLagHigh` | a building's newest readings are over 48 h old (a day's file missing), for 1 h | warning |
 | `CaseSlaBreached` | any open case past its SLA for 15 min | warning |
 
-On a stack loaded with the demo story, `ImportLagHigh` fires: the story's data stops in October 2026. That is the
-data's age, not a fault.
+On a stack loaded with the demo story, `ImportLagHigh` is pending for its first hour and then fires, once per
+building: the story's data stops in October 2026. That is the data's age, not a fault. Right after a story or a
+bulk import, the gauges can be up to about 45 s behind (a 30 s refresh, then a 15 s scrape), and Tempo's search
+can take a little longer to list every trace.
 
 ## Logs
 
@@ -115,7 +117,8 @@ trace is kept; `TRACING_SAMPLING_PROBABILITY` lowers that. The worker traces wit
 (`analytics.tracing`), exports where `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, and follows core-api's decision on
 whether a trace is kept.
 
-One uploaded file, from import to applied result (Compose, one day of one meter):
+One uploaded file, from import to applied result (Compose, one day of one meter;
+[the job that verified Cork's fix, in Grafana](img/observability/trace.png)):
 
 ```
    0 ms  32 ms  core-api: import batch

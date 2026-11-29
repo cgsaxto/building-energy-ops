@@ -114,7 +114,7 @@ each import ([ADR-0004](adr/0004-python-analytics-service.md)).
 | NFR-02 Reliability | Outbox, idempotent consumers, DLQs, watchdog; the failure scenarios in ADR-0005 are covered by integration tests. |
 | NFR-03 Correctness | Time, calendar and reading-precedence logic covered by table-driven and property-based tests. |
 | NFR-04 Reproducibility | Exact recomputation within extract retention (ANA-08); best-effort afterwards, verified by extract hash. |
-| NFR-05 Observability | JSON logs; metrics (import lag, job duration, stuck jobs, DLQ depth, open cases by SLA status); OpenTelemetry traces across both services. |
+| NFR-05 Observability | JSON logs; metrics (import lag, job duration, stuck jobs, DLQ depth, open cases by SLA status); OpenTelemetry traces across both services. ✅ Phase 7d: [observability.md](observability.md), [ADR-0025](adr/0025-observability.md). |
 | NFR-06 Quality | ≥ 80 % line coverage on domain code; Modulith verification in CI; Testcontainers integration tests. |
 | NFR-07 API | REST, OpenAPI 3.1, RFC 9457 Problem Details, cursor pagination, optimistic locking with ETags. |
 | NFR-08 Data residency | Production in AWS `eu-west-1`. |

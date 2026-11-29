@@ -42,7 +42,7 @@ groups:
 
       - alert: ImportLagHigh
         # Daily files make 24-36 h normal; past 48 h a day's file is missing. The demo's data stops in October,
-        # so this fires on a stack loaded with the demo story: that is the data, not a fault.
+        # so on a stack loaded with the demo story this fires after its hour: that is the data, not a fault.
         expr: max by (building) (energyops_import_lag_seconds) > 48 * 3600
         for: 1h
         labels: { severity: warning }
