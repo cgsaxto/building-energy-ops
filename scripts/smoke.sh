@@ -66,6 +66,24 @@ check "console serves the app on its routes" sh -c "curl -sf $WEB/cases | grep -
 check "console sends a Content-Security-Policy" sh -c "curl -sfI $WEB/ | grep -qi '^content-security-policy:'"
 check "console proxies /api to core-api"  sh -c \
   "curl -sf -H 'Authorization: Bearer $FM' $WEB/api/v1/me | grep -q '\"username\":\"fm.cork\"'"
+check "console allows >1 MB API uploads (client_max_body_size 21m)" python3 -c "
+import sys, urllib.error, urllib.request
+req = urllib.request.Request('$WEB/api/v1/imports', data=b'x' * (2 * 1024 * 1024), method='POST')
+try:
+    urllib.request.urlopen(req, timeout=15)
+    sys.exit(1)
+except urllib.error.HTTPError as e:
+    sys.exit(0 if e.code == 401 else 1)
+"
+check "console rejects >21 MB API uploads (413)" python3 -c "
+import http.client, sys, urllib.parse
+u = urllib.parse.urlparse('$WEB/api/v1/imports')
+c = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+c.putrequest('POST', u.path)
+c.putheader('Content-Length', str(22 * 1024 * 1024))
+c.endheaders()
+sys.exit(0 if c.getresponse().status == 413 else 1)
+"
 
 # Observability (NFR-05): both targets scraped and up, rules loaded, dashboards provisioned.
 target_up() { # target_up <job>: Prometheus has scraped it and it answered (allow a first scrape to happen)
