@@ -1,0 +1,19 @@
+# AWS Keycloak realm
+
+`realm-energyops.json` is the hardened realm import for AWS deployments (as opposed to the local development realm under `infra/compose/keycloak/`):
+
+- **No secrets or passwords in git.** Client secrets are substituted from environment variables at import time, and the five demo staff accounts are imported without `credentials` so passwords must be set after deployment (via the Keycloak Admin Console or `kcadm.sh`).
+- **AWS origin only.** `energyops-console` allows only `${CONSOLE_ORIGIN}` in `redirectUris` and `webOrigins` (no `localhost`), requires PKCE (`S256`), and disables password grants (`directAccessGrantsEnabled: false`).
+- **Brute-force protection enabled.** Locks out temporarily after 5 failed attempts (`waitIncrementSeconds: 60`, up to `maxFailureWaitSeconds: 900`).
+- **Fixed demo user ids and `STAFF`.** Keeps the five fixed UUIDs used by `R__brightwater_demo.sql` and the `STAFF` role required by ADR-0022.
+
+## Importing with placeholder replacement
+
+Start Keycloak with `--import-realm` and `-Dkeycloak.migration.replace-placeholders=true` (via `JAVA_OPTS_APPEND`), supplying:
+
+| Variable | Purpose |
+|---|---|
+| `CONSOLE_ORIGIN` | Public HTTPS origin of the staff console, without trailing slash (e.g. `https://energyops.example.com`) |
+| `METER_INGESTION_CLIENT_SECRET` | Client secret for the `meter-ingestion` machine client (from AWS Secrets Manager) |
+
+Keycloak only imports the realm when it does not already exist in the database.

@@ -268,6 +268,11 @@
 				<directory>${project.basedir}/../../infra/compose</directory>
 				<targetPath>compose</targetPath>
 			</testResource>
+			<!-- AWS deployment config validated by integration tests (hardened Keycloak realm). -->
+			<testResource>
+				<directory>${project.basedir}/../../infra/aws</directory>
+				<targetPath>aws</targetPath>
+			</testResource>
 			<!-- Shared analysis contracts (ADR-0021): Java validates its own output against them. -->
 			<testResource>
 				<directory>${project.basedir}/../../contracts</directory>
