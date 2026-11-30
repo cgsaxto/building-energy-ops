@@ -1,0 +1,12 @@
+# Copy this file to backend.tf (and backend.hcl.example to backend.hcl) AFTER creating
+# the state bucket with local state, then run:
+#   terraform init -migrate-state -backend-config=backend.hcl
+#
+# Uses Terraform >= 1.10 native S3 lockfiles (use_lockfile = true) instead of a DynamoDB lock table.
+terraform {
+  backend "s3" {
+    key          = "persistent/terraform.tfstate"
+    encrypt      = true
+    use_lockfile = true
+  }
+}

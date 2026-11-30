@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (gitignored) when deploying to a real AWS account.
+# Never commit real email addresses, hosted zone IDs, or AWS account IDs.
+
+aws_region = "eu-west-1"
+
+# Leave domain_name and hosted_zone_id null to skip public Route 53 DNS, ACM, and SES domain records.
+# domain_name      = "console.example.test"
+# auth_domain_name = "auth.example.test"
+# hosted_zone_id   = "Z0123456789ABCDEF"
+
+# Monthly cost guardrail (alerts only; AWS Budgets does not stop charges automatically).
+monthly_budget_usd  = 20
+budget_alert_emails = ["you@example.test"]
+
+# Verified recipients for SES sandbox testing (ADR-0011).
+ses_verified_emails = ["you@example.test"]
