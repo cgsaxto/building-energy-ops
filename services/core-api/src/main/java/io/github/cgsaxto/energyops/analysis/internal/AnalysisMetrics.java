@@ -28,8 +28,9 @@ import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
 
 /**
  * Analysis pipeline metrics (NFR-05): job duration by kind and outcome, queued and stuck jobs (past the watchdog's
- * timeout, ADR-0005), and the depth of the two dead-letter queues ({@code <queue>-dlq}, as in ElasticMQ's config
- * and the Terraform).
+ * timeout, ADR-0005), the depth of {@code analysis-requests} (polling it every 30 s also keeps the SQS queue active
+ * on AWS so CloudWatch metrics don't go idle after 6 h and delay worker scale-from-zero), and the depth of the two
+ * dead-letter queues ({@code <queue>-dlq}, as in ElasticMQ's config and the Terraform).
  */
 @Component
 class AnalysisMetrics implements MetricsRefresher {
@@ -54,6 +55,8 @@ class AnalysisMetrics implements MetricsRefresher {
 
 	private final AtomicLong stuck = new AtomicLong();
 
+	private final AtomicLong requestQueueDepth = new AtomicLong();
+
 	private final Map<String, AtomicLong> deadLetters = new LinkedHashMap<>();
 
 	AnalysisMetrics(MeterRegistry registry, JdbcClient jdbc, SqsAsyncClient sqs, PipelineProperties properties,
@@ -75,6 +78,10 @@ class AnalysisMetrics implements MetricsRefresher {
 			.register(registry);
 		Gauge.builder("energyops.analysis.jobs.stuck", stuck, AtomicLong::get)
 			.description("Queued analysis jobs with no result within the watchdog's timeout")
+			.register(registry);
+		Gauge.builder("energyops.sqs.queue.messages", requestQueueDepth, AtomicLong::get)
+			.description("Messages in the analysis request queue (approximate, as SQS reports it)")
+			.tag("queue", properties.requestQueue())
 			.register(registry);
 		for (String queue : List.of(properties.requestQueue() + "-dlq", properties.resultQueue() + "-dlq")) {
 			AtomicLong depth = new AtomicLong();
@@ -103,22 +110,25 @@ class AnalysisMetrics implements MetricsRefresher {
 			.param(now.minus(properties.watchdogTimeout()).atOffset(ZoneOffset.UTC))
 			.query(Long.class)
 			.single());
-		deadLetters.forEach((queue, depth) -> {
-			try {
-				String url = sqs.getQueueUrl(r -> r.queueName(queue)).get(5, TimeUnit.SECONDS).queueUrl();
-				String messages = sqs.getQueueAttributes(r -> r.queueUrl(url)
-					.attributeNames(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES))
-					.get(5, TimeUnit.SECONDS)
-					.attributes()
-					.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES);
-				depth.set(Long.parseLong(messages));
+		refreshQueueDepth(properties.requestQueue(), requestQueueDepth);
+		deadLetters.forEach(this::refreshQueueDepth);
+	}
+
+	private void refreshQueueDepth(String queue, AtomicLong depth) {
+		try {
+			String url = sqs.getQueueUrl(r -> r.queueName(queue)).get(5, TimeUnit.SECONDS).queueUrl();
+			String messages = sqs.getQueueAttributes(r -> r.queueUrl(url)
+				.attributeNames(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES))
+				.get(5, TimeUnit.SECONDS)
+				.attributes()
+				.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES);
+			depth.set(Long.parseLong(messages));
+		}
+		catch (Exception e) {
+			if (e instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
 			}
-			catch (Exception e) {
-				if (e instanceof InterruptedException) {
-					Thread.currentThread().interrupt();
-				}
-				log.warn("Couldn't read the depth of {}; keeping the last value", queue, e);
-			}
-		});
+			log.warn("Couldn't read the depth of {}; keeping the last value", queue, e);
+		}
 	}
 }

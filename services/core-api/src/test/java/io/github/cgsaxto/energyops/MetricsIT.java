@@ -51,6 +51,7 @@ class MetricsIT extends VerificationTestSupport {
 		for (String status : List.of("ON_TRACK", "DUE_SOON", "DUE_TODAY", "BREACHED", "NONE")) {
 			assertThat(value(scrape, "energyops_cases_open", "sla_status=\"" + status + "\"")).isGreaterThanOrEqualTo(0);
 		}
+		assertThat(value(scrape, "energyops_sqs_queue_messages", "queue=\"analysis-requests\"")).isGreaterThanOrEqualTo(0);
 		assertThat(value(scrape, "energyops_sqs_dlq_messages", "queue=\"analysis-requests-dlq\"")).isGreaterThanOrEqualTo(0);
 		assertThat(value(scrape, "energyops_sqs_dlq_messages", "queue=\"analysis-results-dlq\"")).isGreaterThanOrEqualTo(0);
 		assertThat(scrape).contains("energyops_analysis_jobs_queued", "energyops_analysis_jobs_stuck");
@@ -92,6 +93,21 @@ class MetricsIT extends VerificationTestSupport {
 			.isEqualTo(before + 1);
 		// The newest reading ends at 2026-10-06 00:00 Dublin; the lag is the time since, in seconds.
 		assertThat(value(scrape, "energyops_import_lag_seconds", "building=\"MTB-01\"")).isGreaterThan(0);
+	}
+
+	@Test
+	void aMessageInTheRequestQueueIsCountedWithoutTrippingDlqMetrics() throws Exception {
+		String url = sqs.getQueueUrl(r -> r.queueName("analysis-requests")).get().queueUrl();
+		double dlqBefore = value(scrape(), "energyops_sqs_dlq_messages", "queue=\"analysis-requests-dlq\"");
+		sqs.sendMessage(r -> r.queueUrl(url).messageBody("{\"probe\":\"" + UUID.randomUUID() + "\"}")).get();
+		try {
+			String scrape = scrape();
+			assertThat(value(scrape, "energyops_sqs_queue_messages", "queue=\"analysis-requests\"")).isGreaterThanOrEqualTo(1);
+			assertThat(value(scrape, "energyops_sqs_dlq_messages", "queue=\"analysis-requests-dlq\"")).isEqualTo(dlqBefore);
+		}
+		finally {
+			sqs.purgeQueue(r -> r.queueUrl(url)).get();
+		}
 	}
 
 	@Test

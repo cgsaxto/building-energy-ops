@@ -27,6 +27,7 @@ rather than "no data". Timers count work whose transaction committed.
 | `energyops_analysis_job_duration_seconds` | histogram | `kind` (`DETECTION`, `VERIFICATION`), `outcome` (`COMPLETED`, `FAILED`) | An analysis job from created to its result applied, or to the watchdog giving up on it. |
 | `energyops_analysis_jobs_queued` | gauge | — | Jobs waiting for a result. |
 | `energyops_analysis_jobs_stuck` | gauge | — | Queued jobs with no result within the watchdog's timeout (`energyops.analysis.pipeline.watchdog-timeout`, 60 min): the ones the watchdog re-requests or fails next ([ADR-0005](adr/0005-transactional-outbox-and-sqs.md)). Should be 0. |
+| `energyops_sqs_queue_messages` | gauge | `queue` (`analysis-requests`) | Messages in the analysis request queue, as SQS approximates it. Polling it every 30 s alongside the DLQs also keeps the queue active on AWS so CloudWatch metrics don't pause after 6 h of inactivity. |
 | `energyops_sqs_dlq_messages` | gauge | `queue` (`analysis-requests-dlq`, `analysis-results-dlq`) | Messages in a dead-letter queue, as SQS approximates it. Should be 0; anything else needs a look. |
 | `energyops_cases_open` | gauge | `sla_status` (`ON_TRACK`, `DUE_SOON`, `DUE_TODAY`, `BREACHED`, `NONE`) | Open cases by where they stand against their working-day SLA ([case-lifecycle.md](case-lifecycle.md)), counted as the overview counts them: verified cases awaiting their close aren't open; `NONE` is a case fixed and being verified. |
 
