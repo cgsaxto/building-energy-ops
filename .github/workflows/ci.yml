@@ -23,6 +23,7 @@ jobs:
       simulator: ${{ steps.filter.outputs.simulator }}
       evaluation: ${{ steps.filter.outputs.evaluation }}
       web: ${{ steps.filter.outputs.web }}
+      terraform: ${{ steps.filter.outputs.terraform }}
       stack: ${{ steps.filter.outputs.stack }}
     steps:
       - uses: actions/checkout@v7
@@ -52,6 +53,9 @@ jobs:
               - '.github/workflows/ci.yml'
             web:
               - 'web/**'
+              - '.github/workflows/ci.yml'
+            terraform:
+              - 'infra/terraform/**'
               - '.github/workflows/ci.yml'
             stack:
               - 'services/**'
@@ -172,6 +176,36 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  terraform:
+    name: terraform (validate, tflint, mock tests)
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.17.2'
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: 'v0.66.0'
+      - name: Format check
+        run: terraform fmt -check -recursive
+      - name: Init, validate, and mock-provider tests (persistent)
+        working-directory: infra/terraform/persistent
+        run: |
+          terraform init -backend=false
+          terraform validate
+          terraform test
+      - name: TFLint
+        run: |
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --config "$PWD/.tflint.hcl" --chdir persistent
 
   compose-smoke:
     name: Compose stack smoke test
