@@ -62,8 +62,8 @@ energyops:
     default-emission-factor-kg-kwh: 0.25
   notification:
     from: energyops@brightwater.example
-    # Where emails link to: the API until the console exists (Phase 7).
-    case-link: ${PUBLIC_URL}/api/v1/cases/{reference}
+    # Where emails link to: the staff console's case page (the API returns 401 without a token).
+    case-link: ${PUBLIC_URL}/cases/{reference}
     send-interval: PT30S
     quiet-period: PT60S    # a group is sent once its newest item is this old, so one import's cases share an email
     max-attempts: 5

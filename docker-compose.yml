@@ -86,7 +86,7 @@ services:
       SPRING_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/demo
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
-      PUBLIC_URL: http://localhost:8080
+      PUBLIC_URL: http://localhost:3000
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs   # JSON logs (docs/observability.md)
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
     # 8081: actuator (health, Prometheus metrics), for this machine only; Prometheus scrapes it in the network.
