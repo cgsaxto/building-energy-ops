@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web lint web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web test-terraform lint web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -45,6 +45,17 @@ test-evaluation: ## Phase 6 evaluation harness tests
 
 test-web: ## Staff console tests (Vitest)
 	cd web && npm ci --no-audit --no-fund && npm test
+
+test-terraform: ## Zero-spend Terraform fmt, isolation, validate, mock tests, and TFLint
+	terraform -chdir=infra/terraform fmt -check -recursive
+	./infra/terraform/scripts/check-state-isolation.sh
+	tflint --init --config "$(CURDIR)/infra/terraform/.tflint.hcl"
+	for stack in persistent demo; do \
+	  terraform -chdir=infra/terraform/$$stack init -backend=false && \
+	  terraform -chdir=infra/terraform/$$stack validate && \
+	  terraform -chdir=infra/terraform/$$stack test && \
+	  tflint --config "$(CURDIR)/infra/terraform/.tflint.hcl" --chdir "infra/terraform/$$stack" || exit 1; \
+	done
 
 lint: ## Static checks
 	for d in $(ANALYTICS) $(SIMULATOR) $(EVALUATION); do (cd $$d && uv lock --check) || exit 1; done   # evaluation locks analytics' dependencies too

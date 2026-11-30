@@ -196,8 +196,16 @@ jobs:
           tflint_version: 'v0.66.0'
       - name: Format check
         run: terraform fmt -check -recursive
+      - name: State isolation check
+        run: ./scripts/check-state-isolation.sh
       - name: Init, validate, and mock-provider tests (persistent)
         working-directory: infra/terraform/persistent
+        run: |
+          terraform init -backend=false
+          terraform validate
+          terraform test
+      - name: Init, validate, and mock-provider tests (demo)
+        working-directory: infra/terraform/demo
         run: |
           terraform init -backend=false
           terraform validate
@@ -206,6 +214,7 @@ jobs:
         run: |
           tflint --init --config "$PWD/.tflint.hcl"
           tflint --config "$PWD/.tflint.hcl" --chdir persistent
+          tflint --config "$PWD/.tflint.hcl" --chdir demo
 
   compose-smoke:
     name: Compose stack smoke test

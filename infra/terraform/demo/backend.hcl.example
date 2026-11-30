@@ -1,0 +1,5 @@
+# Copy to backend.hcl (gitignored) after applying infra/terraform/persistent.
+# Initialize with:
+#   terraform init -backend-config=backend.hcl
+bucket = "energyops-tfstate-123456789012-eu-west-1"
+region = "eu-west-1"

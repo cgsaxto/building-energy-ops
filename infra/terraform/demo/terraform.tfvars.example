@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (gitignored) when deploying to a real AWS account.
+# Never commit real AWS account IDs or secrets.
+
+aws_region              = "eu-west-1"
+persistent_state_bucket = "energyops-tfstate-123456789012-eu-west-1"
+persistent_state_key    = "persistent/terraform.tfstate"
