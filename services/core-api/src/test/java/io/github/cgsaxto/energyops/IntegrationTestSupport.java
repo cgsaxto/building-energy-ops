@@ -107,7 +107,7 @@ public abstract class IntegrationTestSupport {
 
 		registry.add("spring.mail.host", MAILPIT::getHost);
 		registry.add("spring.mail.port", () -> MAILPIT.getMappedPort(1025));
-		registry.add("energyops.notification.case-link", () -> "http://localhost/api/v1/cases/{reference}");
+		registry.add("PUBLIC_URL", () -> "http://localhost");
 	}
 
 	/** Mailpit's REST API, e.g. {@code /api/v1/messages}. */

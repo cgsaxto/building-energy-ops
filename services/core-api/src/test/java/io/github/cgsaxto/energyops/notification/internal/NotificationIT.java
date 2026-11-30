@@ -73,7 +73,8 @@ class NotificationIT extends IntegrationTestSupport {
 		assertThat(mail.get("Subject").asString()).matches("\\[EN-\\d{4}-\\d{4}] High case for NTA-01 assigned to you");
 		String text = text(mail);
 		assertThat(text).startsWith("Hello Aoife Demo,").contains("High usage on non-working days, HIGH severity")
-			.contains("Acknowledge by ").contains("http://localhost/api/v1/cases/EN-");
+			.contains("Acknowledge by ").contains("http://localhost/cases/EN-")
+			.doesNotContain("/api/v1/cases/");
 	}
 
 	@Test

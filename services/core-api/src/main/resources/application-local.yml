@@ -28,4 +28,4 @@ energyops:
     jwk-set-uri: http://localhost:8180/realms/energyops/protocol/openid-connect/certs
     issuer: http://localhost:8180/realms/energyops
   notification:
-    case-link: http://localhost:8080/api/v1/cases/{reference}
+    case-link: http://localhost:3000/cases/{reference}
