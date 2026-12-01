@@ -67,3 +67,51 @@ variable "persistent_state_key" {
     error_message = "persistent_state_key must be a relative S3 key ending in .tfstate."
   }
 }
+
+variable "vpc_cidr" {
+  description = "IPv4 /16 CIDR block for the disposable demo VPC (ADR-0026)."
+  type        = string
+  default     = "10.42.0.0/16"
+
+  validation {
+    condition     = can(cidrnetmask(var.vpc_cidr)) && endswith(var.vpc_cidr, "/16")
+    error_message = "vpc_cidr must be a valid IPv4 /16 CIDR block (e.g. 10.42.0.0/16)."
+  }
+}
+
+variable "availability_zones" {
+  description = "Two eu-west-1 Availability Zones for the demo VPC (minimum required by ALB and RDS)."
+  type        = list(string)
+  default     = ["eu-west-1a", "eu-west-1b"]
+
+  validation {
+    condition = (
+      length(var.availability_zones) == 2 &&
+      length(distinct(var.availability_zones)) == 2 &&
+      alltrue([for az in var.availability_zones : can(regex("^eu-west-1[a-z]$", az))])
+    )
+    error_message = "availability_zones must contain exactly 2 distinct eu-west-1 Availability Zones."
+  }
+}
+
+variable "alb_ingress_cidrs" {
+  description = "IPv4 CIDRs allowed to reach the public ALB on ports 443 and 80 (narrow to operator /32 during live demos if desired)."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+
+  validation {
+    condition     = length(var.alb_ingress_cidrs) > 0 && alltrue([for c in var.alb_ingress_cidrs : can(cidrnetmask(c))])
+    error_message = "alb_ingress_cidrs must be a non-empty list of valid IPv4 CIDR blocks."
+  }
+}
+
+variable "cloudmap_namespace" {
+  description = "Private DNS namespace registered in AWS Cloud Map for internal service discovery (ADR-0026)."
+  type        = string
+  default     = "energyops.internal"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", var.cloudmap_namespace))
+    error_message = "cloudmap_namespace must be a valid lowercase DNS name without a trailing dot."
+  }
+}

@@ -4,6 +4,26 @@ mock_provider "aws" {
       arn = "arn:aws:resource-groups:eu-west-1:123456789012:group/energyops-demo"
     }
   }
+
+  mock_resource "aws_lb" {
+    defaults = {
+      arn      = "arn:aws:elasticloadbalancing:eu-west-1:123456789012:loadbalancer/app/energyops-demo-alb/0123456789abcdef"
+      dns_name = "energyops-demo-alb-123456789.eu-west-1.elb.amazonaws.com"
+      zone_id  = "Z32O12XQLNTSW2"
+    }
+  }
+
+  mock_resource "aws_lb_target_group" {
+    defaults = {
+      arn = "arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/energyops-demo-tg/0123456789abcdef"
+    }
+  }
+
+  mock_resource "aws_lb_listener" {
+    defaults = {
+      arn = "arn:aws:elasticloadbalancing:eu-west-1:123456789012:listener/app/energyops-demo-alb/0123456789abcdef/fedcba9876543210"
+    }
+  }
 }
 
 variables {
@@ -57,6 +77,11 @@ run "applies_and_destroys_cleanly_without_public_dns" {
     condition     = aws_resourcegroups_group.demo.name == "energyops-demo" && strcontains(aws_resourcegroups_group.demo.resource_query[0].query, "\"Disposable\"") && strcontains(aws_resourcegroups_group.demo.resource_query[0].query, "\"demo\"")
     error_message = "Disposable resource group must filter for Stack=demo and Disposable=true tags."
   }
+
+  assert {
+    condition     = output.alb_https_enabled == false && output.vpc_dns_resolver_ip == "10.42.0.2" && output.core_api_internal_url == "http://core-api.energyops.internal:8080" && length(output.public_subnet_ids) == 2 && length(output.private_subnet_ids) == 2 && length(output.security_group_ids) == 8
+    error_message = "Demo root must wire modules/network cleanly with 2+2 subnets, 8 tier SGs, Cloud Map URLs, and HTTPS disabled when domain_name is null."
+  }
 }
 
 run "consumes_persistent_console_example_test_outputs" {
@@ -88,8 +113,8 @@ run "consumes_persistent_console_example_test_outputs" {
   }
 
   assert {
-    condition     = output.acm_certificate_arn == "arn:aws:acm:eu-west-1:123456789012:certificate/0192a000-0000-7000-8000-000000000001" && output.ses_domain_identity_arn == "arn:aws:ses:eu-west-1:123456789012:identity/console.example.test"
-    error_message = "Demo stack must surface validated ACM certificate and SES domain ARNs from persistent state."
+    condition     = output.acm_certificate_arn == "arn:aws:acm:eu-west-1:123456789012:certificate/0192a000-0000-7000-8000-000000000001" && output.ses_domain_identity_arn == "arn:aws:ses:eu-west-1:123456789012:identity/console.example.test" && output.alb_https_enabled == true
+    error_message = "Demo stack must surface validated ACM certificate/SES ARNs and enable ALB HTTPS routing when persistent provides public DNS outputs."
   }
 }
 

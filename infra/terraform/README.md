@@ -1,7 +1,8 @@
 # AWS Infrastructure (`eu-west-1`) — Terraform
 
 Infrastructure as Code for deploying *Building Energy Ops* to AWS `eu-west-1` (Ireland) per
-[ADR-0011](../../docs/adr/0011-aws-eu-west-1-terraform.md) and
+[ADR-0011](../../docs/adr/0011-aws-eu-west-1-terraform.md),
+[ADR-0026](../../docs/adr/0026-aws-network-without-nat.md), and
 [Threat Model T7](../../docs/threat-model.md).
 
 > **Current spend posture: US$0.** No live AWS account has been provisioned, no `terraform apply`
@@ -52,7 +53,8 @@ flowchart LR
 
     subgraph DEMO["infra/terraform/demo (Disposable · Stack=demo, Disposable=true)"]
         RG["Resource Group: energyops-demo"]
-        MODS["Upcoming ADR-0011 modules (Steps 2-5): network, data, services, observability"]
+        NET["modules/network (VPC, S3 GW EP, Cloud Map, 8 SGs, ALB)"]
+        MODS["Upcoming modules (Steps 3-5): data, services, observability"]
     end
 
     PERSISTENT -- "writes" --> PSTATE
@@ -110,7 +112,8 @@ by variable validations in [`persistent/variables.tf`](persistent/variables.tf).
 | `./infra/terraform/scripts/check-state-isolation.sh` | Both stacks | State key separation, `encrypt` + `use_lockfile`, `prevent_destroy` boundaries, zero shared resources in `demo`, read-only `terraform_remote_state` |
 | `terraform init -backend=false` & `terraform validate` | `persistent` & `demo` | Schema, provider constraint (`hashicorp/aws` locked to `6.74.0` for `darwin_arm64` + `linux_amd64`), and expression validity |
 | `terraform test` ([`persistent.tftest.hcl`](persistent/tests/persistent.tftest.hcl)) | `persistent` (7/7 tests, `command = plan`, `mock_provider "aws"`) | S3 state bucket versioning/KMS/Block Public Access/non-TLS deny policy; KMS rotation & scoped CloudWatch Logs policy; 3 immutable scan-on-push KMS ECR repos; zero DNS/ACM/SES-domain/budget resources when defaults are used; full Route 53 + ACM (`console.example.test` + `auth.example.test`) + SES + Budgets plan; existing `hosted_zone_id` reuse without duplication; OIDC trust policy forbidding `*` and `*.tflock`-only state lock writes; negative tests rejecting `us-east-1`, orphan `hosted_zone_id`/`auth_domain_name`, and wildcard OIDC ref |
-| `terraform test` ([`demo.tftest.hcl`](demo/tests/demo.tftest.hcl)) | `demo` (6/6 tests, `mock_provider "aws"` + `override_data`) | Full mock **`command = apply` + destroy teardown** with `domain_name = null` (`public_dns_enabled == false`, shared KMS/ECR read-only wiring, `Stack=demo`/`Disposable=true` Resource Group); full mock `apply` + destroy with `console.example.test` + `auth.example.test` (`public_dns_enabled == true`); partial-DNS guard when ACM ARN is `null`; negative tests rejecting colliding state key (`demo/terraform.tfstate`), `us-east-1`, and invalid S3 bucket names |
+| `terraform test` ([`demo.tftest.hcl`](demo/tests/demo.tftest.hcl)) | `demo` root (6/6 tests, `mock_provider "aws"` + `override_data`) | Full mock **`command = apply` + destroy teardown** with `domain_name = null` (`public_dns_enabled == false`, `alb_https_enabled == false`, 2+2 subnets, 8 tier SGs, Cloud Map URLs, shared KMS/ECR read-only wiring, `Stack=demo`/`Disposable=true` Resource Group); full mock `apply` + destroy with `console.example.test` + `auth.example.test` (`alb_https_enabled == true`); partial-DNS guard when ACM ARN is `null`; negative tests rejecting colliding state key (`demo/terraform.tfstate`), `us-east-1`, and invalid S3 bucket names |
+| `terraform test` ([`network.tftest.hcl`](demo/tests/network.tftest.hcl)) | `demo/modules/network` (6/6 tests, `mock_provider "aws"`) | VPC DNS (`enable_dns_support` + `enable_dns_hostnames`), 2+2 AZ subnets (`map_public_ip_on_launch = false`), zero NAT Gateways, free S3 Gateway Endpoint attached to both public and private route tables, Cloud Map A-record services + `VPC+2` resolver output, exact 10 internal SG-to-SG flows, zero ingress on `analytics-worker`/`db-init`/`demo-runner`, zero egress on `rds`, scoped SES SMTP `587` on `core-api`, **zero ingress rules on ports `8081`, `9100`, `4318`**, ALB `:80` `503` vs `301` + `:443` TLS 1.3 + `auth.example.test` Host-header routing + Route 53 Alias records, operator `/32` CIDR restriction, and negative CIDR/AZ validations |
 | `tflint` ([`.tflint.hcl`](.tflint.hcl)) | `persistent` & `demo` | `terraform` recommended preset + `tflint-ruleset-aws v0.50.0` (0 warnings/errors) |
 
 ### Deferred to a live AWS account (🧪 not yet executed)

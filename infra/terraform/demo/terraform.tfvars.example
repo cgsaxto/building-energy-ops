@@ -4,3 +4,6 @@
 aws_region              = "eu-west-1"
 persistent_state_bucket = "energyops-tfstate-123456789012-eu-west-1"
 persistent_state_key    = "persistent/terraform.tfstate"
+
+# Optional: narrow ALB ingress to your own /32 IP during a live demonstration.
+# alb_ingress_cidrs = ["203.0.113.10/32"]
