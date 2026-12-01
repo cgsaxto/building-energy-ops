@@ -1,6 +1,6 @@
 # ADR-0011: AWS eu-west-1, ECS Fargate and Terraform
 
-**Status:** Accepted · **Date:** 2026-11-08
+**Status:** Accepted (networking amended by [ADR-0026](0026-aws-network-without-nat.md)) · **Date:** 2026-11-08
 
 ## Context
 A live demo is valuable for the portfolio. AWS is frequently requested in Irish job ads (an informal observation), and its Ireland region
