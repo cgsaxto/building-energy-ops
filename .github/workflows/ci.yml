@@ -210,6 +210,8 @@ jobs:
           terraform init -backend=false
           terraform validate
           terraform test
+      - name: Offline IAM policy semantics verification
+        run: python3 ./scripts/test_iam_policy_semantics.py
       - name: TFLint
         run: |
           tflint --init --config "$PWD/.tflint.hcl"

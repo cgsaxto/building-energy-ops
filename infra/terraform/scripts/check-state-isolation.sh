@@ -67,7 +67,16 @@ for pattern in "${FORBIDDEN_DEMO_RESOURCES[@]}"; do
   fi
 done
 
-# 5. Verify demo reads persistent outputs strictly via read-only terraform_remote_state.
+# 5. Verify Option A zero-secrets-in-state invariant: no secret values or random_password in demo.
+for forbidden_secret_pattern in \
+  'resource[[:space:]]+"aws_secretsmanager_secret_version"' \
+  'resource[[:space:]]+"random_password"'; do
+  if grep -rnE "^[[:space:]]*${forbidden_secret_pattern}" "$DEMO_DIR" --include='*.tf' >/dev/null 2>&1; then
+    fail "demo stack must not store secret values in Terraform state (matched: $forbidden_secret_pattern)"
+  fi
+done
+
+# 6. Verify demo reads persistent outputs strictly via read-only terraform_remote_state.
 grep -rnE '^[[:space:]]*data[[:space:]]+"terraform_remote_state"[[:space:]]+"persistent"' "$DEMO_DIR" --include='*.tf' >/dev/null 2>&1 \
   || fail "demo stack must consume persistent outputs via data \"terraform_remote_state\" \"persistent\""
 

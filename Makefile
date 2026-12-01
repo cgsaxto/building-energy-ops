@@ -46,7 +46,7 @@ test-evaluation: ## Phase 6 evaluation harness tests
 test-web: ## Staff console tests (Vitest)
 	cd web && npm ci --no-audit --no-fund && npm test
 
-test-terraform: ## Zero-spend Terraform fmt, isolation, validate, mock tests, and TFLint
+test-terraform: ## Zero-spend Terraform fmt, isolation, validate, mock tests, IAM evaluator, and TFLint
 	terraform -chdir=infra/terraform fmt -check -recursive
 	./infra/terraform/scripts/check-state-isolation.sh
 	tflint --init --config "$(CURDIR)/infra/terraform/.tflint.hcl"
@@ -56,6 +56,7 @@ test-terraform: ## Zero-spend Terraform fmt, isolation, validate, mock tests, an
 	  terraform -chdir=infra/terraform/$$stack test && \
 	  tflint --config "$(CURDIR)/infra/terraform/.tflint.hcl" --chdir "infra/terraform/$$stack" || exit 1; \
 	done
+	python3 ./infra/terraform/scripts/test_iam_policy_semantics.py
 
 lint: ## Static checks
 	for d in $(ANALYTICS) $(SIMULATOR) $(EVALUATION); do (cd $$d && uv lock --check) || exit 1; done   # evaluation locks analytics' dependencies too
