@@ -172,3 +172,28 @@ output "execution_role_arns" {
   description = "Map of per-service scoped ECS task execution role ARNs."
   value       = module.data.execution_role_arns
 }
+
+output "ecs_cluster_arn" {
+  description = "ARN of the disposable demo ECS cluster."
+  value       = module.services.ecs_cluster_arn
+}
+
+output "ecs_cluster_name" {
+  description = "Name of the disposable demo ECS cluster."
+  value       = module.services.ecs_cluster_name
+}
+
+output "ecs_service_names" {
+  description = "Map of the four ECS service names (web, core-api, keycloak, analytics-worker)."
+  value       = module.services.service_names
+}
+
+output "ecs_task_definition_arns" {
+  description = "Map of all five ECS task definition ARNs (including one-off db-init)."
+  value       = module.services.task_definition_arns
+}
+
+output "log_group_names" {
+  description = "Map of workload name to KMS-encrypted CloudWatch Log Group name."
+  value       = module.services.log_group_names
+}

@@ -65,3 +65,35 @@ module "data" {
   rds_engine_version                        = var.rds_engine_version
   allow_task_role_assumption_principal_arns = var.allow_task_role_assumption_principal_arns
 }
+
+module "services" {
+  source = "./modules/services"
+
+  name_prefix                = "${var.project_name}-${var.environment}"
+  project_name               = var.project_name
+  environment                = var.environment
+  aws_region                 = var.aws_region
+  kms_key_arn                = local.shared_kms_key_arn
+  ecr_repository_urls        = local.shared_ecr_repository_urls
+  image_tag                  = var.image_tag
+  fargate_cpu_architecture   = var.fargate_cpu_architecture
+  public_subnet_ids          = module.network.public_subnet_ids
+  security_group_ids         = module.network.security_group_ids
+  target_group_arns          = module.network.target_group_arns
+  cloudmap_service_arns      = module.network.cloudmap_service_arns
+  core_api_internal_url      = module.network.core_api_internal_url
+  keycloak_internal_url      = module.network.keycloak_internal_url
+  nginx_resolver_ip          = var.nginx_resolver_ip
+  console_domain_name        = local.console_domain_name
+  auth_domain_name           = local.auth_domain_name
+  app_bucket_name            = module.data.app_bucket_name
+  rds_address                = module.data.rds_address
+  rds_port                   = module.data.rds_port
+  rds_master_user_secret_arn = module.data.rds_master_user_secret_arn
+  app_secret_arns            = module.data.app_secret_arns
+  task_role_arns             = module.data.task_role_arns
+  execution_role_arns        = module.data.execution_role_arns
+  notification_from_email    = var.notification_from_email
+  service_desired_counts     = var.service_desired_counts
+  enable_execute_command     = var.enable_execute_command
+}

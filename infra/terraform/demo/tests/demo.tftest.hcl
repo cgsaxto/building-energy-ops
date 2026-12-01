@@ -61,10 +61,41 @@ mock_provider "aws" {
       ]
     }
   }
+
+  mock_resource "aws_service_discovery_service" {
+    defaults = {
+      arn = "arn:aws:servicediscovery:eu-west-1:123456789012:service/srv-0123456789abcdef"
+    }
+  }
+
+  mock_resource "aws_ecs_cluster" {
+    defaults = {
+      arn = "arn:aws:ecs:eu-west-1:123456789012:cluster/energyops-demo-cluster"
+    }
+  }
+
+  mock_resource "aws_ecs_task_definition" {
+    defaults = {
+      arn = "arn:aws:ecs:eu-west-1:123456789012:task-definition/energyops-demo-mock:1"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::123456789012:role/energyops-demo-mock"
+    }
+  }
+
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = {
+      arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/mock-AbCdEf"
+    }
+  }
 }
 
 variables {
   persistent_state_bucket = "energyops-tfstate-123456789012-eu-west-1"
+  image_tag               = "93aea5c"
 }
 
 run "applies_and_destroys_cleanly_without_public_dns" {
@@ -126,6 +157,11 @@ run "applies_and_destroys_cleanly_without_public_dns" {
     condition     = output.app_bucket_name == "energyops-demo-data-123456789012-eu-west-1" && length(output.sqs_queue_arns) == 4 && length(output.app_secret_arns) == 6 && length(output.task_role_arns) == 6 && length(output.execution_role_arns) == 6 && output.rds_master_user_secret_arn != null
     error_message = "Demo root must wire modules/data cleanly with app bucket, 4 SQS queues, 6 secret containers, RDS master secret ARN, and 6 task/execution role pairs."
   }
+
+  assert {
+    condition     = output.ecs_cluster_name == "energyops-demo-cluster" && length(output.ecs_service_names) == 4 && length(output.ecs_task_definition_arns) == 5 && length(output.log_group_names) == 5
+    error_message = "Demo root must wire modules/services cleanly with 4 ECS services, 5 task definitions (incl. db-init), and 5 KMS log groups."
+  }
 }
 
 run "consumes_persistent_console_example_test_outputs" {
@@ -171,9 +207,15 @@ run "disables_public_dns_when_acm_certificate_missing" {
     target = data.terraform_remote_state.persistent
     values = {
       outputs = {
-        aws_region              = "eu-west-1"
-        kms_key_arn             = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
-        ecr_repository_urls     = {}
+        aws_region  = "eu-west-1"
+        kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
+        ecr_repository_urls = {
+          core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
+          analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
+          web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+          keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+          db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+        }
         domain_name             = "console.example.test"
         auth_domain_name        = null
         hosted_zone_id          = "Z0123456789ABCDEF"

@@ -159,3 +159,68 @@ variable "allow_task_role_assumption_principal_arns" {
     error_message = "Each entry in allow_task_role_assumption_principal_arns must be a specific IAM role ARN (no wildcards)."
   }
 }
+
+variable "image_tag" {
+  description = "Immutable git commit SHA (7-40 lowercase hex chars) deployed across all ECS images (mutable tags like latest are rejected)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{7,40}$", var.image_tag))
+    error_message = "image_tag must be an immutable lowercase hex git commit SHA (7-40 chars); never use mutable tags such as 'latest'."
+  }
+}
+
+variable "fargate_cpu_architecture" {
+  description = "Fargate CPU architecture matching locally built Docker images (ARM64 for Apple Silicon Macs)."
+  type        = string
+  default     = "ARM64"
+
+  validation {
+    condition     = contains(["ARM64", "X86_64"], var.fargate_cpu_architecture)
+    error_message = "fargate_cpu_architecture must be ARM64 or X86_64."
+  }
+}
+
+variable "nginx_resolver_ip" {
+  description = "DNS resolver IP for nginx Cloud Map lookups (default 169.254.169.253; switch to vpc_dns_resolver_ip if needed)."
+  type        = string
+  default     = "169.254.169.253"
+
+  validation {
+    condition     = can(cidrnetmask("${var.nginx_resolver_ip}/32"))
+    error_message = "nginx_resolver_ip must be a valid IPv4 address."
+  }
+}
+
+variable "notification_from_email" {
+  description = "Verified Amazon SES sender address passed as NOTIFICATION_FROM to core-api."
+  type        = string
+  default     = "noreply@example.test"
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.notification_from_email))
+    error_message = "notification_from_email must be a valid email address."
+  }
+}
+
+variable "service_desired_counts" {
+  description = "Initial desired task counts for the four ECS services (analytics-worker defaults to 0 for scale-from-zero)."
+  type = object({
+    web              = number
+    core_api         = number
+    keycloak         = number
+    analytics_worker = number
+  })
+  default = {
+    web              = 1
+    core_api         = 1
+    keycloak         = 1
+    analytics_worker = 0
+  }
+}
+
+variable "enable_execute_command" {
+  description = "Enable ECS Exec for operator diagnostics (disabled by default)."
+  type        = bool
+  default     = false
+}
