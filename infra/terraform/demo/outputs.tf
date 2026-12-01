@@ -127,3 +127,48 @@ output "target_group_arns" {
   description = "Map of ALB target group ARNs (web, keycloak)."
   value       = module.network.target_group_arns
 }
+
+output "app_bucket_name" {
+  description = "Name of the disposable application S3 bucket (meter-drop, raw-archive, jobs, reports)."
+  value       = module.data.app_bucket_name
+}
+
+output "app_bucket_arn" {
+  description = "ARN of the disposable application S3 bucket."
+  value       = module.data.app_bucket_arn
+}
+
+output "sqs_queue_urls" {
+  description = "Map of SQS queue URLs (analysis_requests, analysis_results, and both DLQs)."
+  value       = module.data.sqs_queue_urls
+}
+
+output "sqs_queue_arns" {
+  description = "Map of SQS queue ARNs (analysis_requests, analysis_results, and both DLQs)."
+  value       = module.data.sqs_queue_arns
+}
+
+output "rds_endpoint" {
+  description = "RDS PostgreSQL 17 host:port endpoint."
+  value       = module.data.rds_endpoint
+}
+
+output "rds_master_user_secret_arn" {
+  description = "ARN of the RDS-managed master password secret in Secrets Manager."
+  value       = module.data.rds_master_user_secret_arn
+}
+
+output "app_secret_arns" {
+  description = "Map of Secrets Manager container ARNs populated out-of-band (zero values in Terraform state)."
+  value       = module.data.app_secret_arns
+}
+
+output "task_role_arns" {
+  description = "Map of least-privilege ECS task role ARNs."
+  value       = module.data.task_role_arns
+}
+
+output "execution_role_arns" {
+  description = "Map of per-service scoped ECS task execution role ARNs."
+  value       = module.data.execution_role_arns
+}
