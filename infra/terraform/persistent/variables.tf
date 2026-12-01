@@ -75,9 +75,9 @@ variable "hosted_zone_id" {
 }
 
 variable "ecr_repositories" {
-  description = "Container image repositories kept across demo teardowns."
+  description = "Container image repositories kept across demo teardowns (core-api, analytics, web, keycloak, db-init)."
   type        = set(string)
-  default     = ["core-api", "analytics", "web"]
+  default     = ["core-api", "analytics", "web", "keycloak", "db-init"]
 }
 
 variable "ecr_max_tagged_images" {

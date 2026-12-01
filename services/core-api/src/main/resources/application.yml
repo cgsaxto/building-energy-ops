@@ -31,6 +31,15 @@ spring:
   mail:
     host: ${SMTP_HOST}
     port: ${SMTP_PORT}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:false}
+          starttls:
+            enable: ${SMTP_STARTTLS_ENABLE:false}
+            required: ${SMTP_STARTTLS_REQUIRED:false}
   jpa:
     open-in-view: false
     hibernate:
@@ -61,7 +70,7 @@ energyops:
     # BLD-03 default when a tariff is entered without one: illustrative demo value (requirements §5, item 4).
     default-emission-factor-kg-kwh: 0.25
   notification:
-    from: energyops@brightwater.example
+    from: ${NOTIFICATION_FROM:energyops@brightwater.example}
     # Where emails link to: the staff console's case page (the API returns 401 without a token).
     case-link: ${PUBLIC_URL}/cases/{reference}
     send-interval: PT30S

@@ -90,8 +90,8 @@ run "defaults_skip_public_dns_acm_ses_domain_and_budget" {
   }
 
   assert {
-    condition     = length(aws_ecr_repository.service) == 3 && alltrue([for r in aws_ecr_repository.service : r.image_tag_mutability == "IMMUTABLE" && r.image_scanning_configuration[0].scan_on_push == true && r.encryption_configuration[0].encryption_type == "KMS"])
-    error_message = "All three ECR repositories must be immutable, scan on push, and use KMS encryption."
+    condition     = length(aws_ecr_repository.service) == 5 && alltrue([for r in aws_ecr_repository.service : r.image_tag_mutability == "IMMUTABLE" && r.image_scanning_configuration[0].scan_on_push == true && r.encryption_configuration[0].encryption_type == "KMS"])
+    error_message = "All five ECR repositories (core-api, analytics, web, keycloak, db-init) must be immutable, scan on push, and use KMS encryption."
   }
 
   assert {

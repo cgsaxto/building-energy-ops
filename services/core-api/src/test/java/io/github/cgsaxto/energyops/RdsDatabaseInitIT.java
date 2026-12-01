@@ -5,7 +5,10 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.junit.jupiter.Container;
@@ -114,6 +117,39 @@ class RdsDatabaseInitIT {
 		assertThatThrownBy(() -> connect("energyops", "keycloak", KEYCLOAK_PASSWORD))
 			.isInstanceOf(SQLException.class)
 			.hasMessageContaining("permission denied for database");
+
+		// Clean up the ad-hoc probe table so the energyops schema is empty before Flyway runs.
+		try (Connection ownerConn = connect("energyops", "energyops_owner", OWNER_PASSWORD);
+				Statement st = ownerConn.createStatement()) {
+			st.execute("DROP TABLE probe");
+		}
+
+		// AWS Flyway migration + demo + demo-aws overrides the 5 seeded staff emails to SES simulator addresses.
+		String jdbcUrl = "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getMappedPort(5432)
+				+ "/energyops?currentSchema=energyops";
+		Flyway.configure()
+			.dataSource(jdbcUrl, "energyops_owner", OWNER_PASSWORD)
+			.schemas("energyops")
+			.defaultSchema("energyops")
+			.createSchemas(false)
+			.locations("classpath:db/migration", "classpath:db/demo", "classpath:db/demo-aws")
+			.load()
+			.migrate();
+
+		try (Connection appConn = connect("energyops", "energyops_app", APP_PASSWORD);
+				Statement st = appConn.createStatement();
+				ResultSet rs = st.executeQuery("SELECT username, email FROM staff_member ORDER BY username")) {
+			Map<String, String> emails = new LinkedHashMap<>();
+			while (rs.next()) {
+				emails.put(rs.getString(1), rs.getString(2));
+			}
+			assertThat(emails).containsOnly(
+					Map.entry("energy.manager", "success+energy.manager@simulator.amazonses.com"),
+					Map.entry("fm.cork", "success+fm.cork@simulator.amazonses.com"),
+					Map.entry("fm.dublin", "success+fm.dublin@simulator.amazonses.com"),
+					Map.entry("fm.galway", "success+fm.galway@simulator.amazonses.com"),
+					Map.entry("viewer", "success+viewer@simulator.amazonses.com"));
+		}
 	}
 
 	private static Connection connect(String db, String user, String password) throws SQLException {

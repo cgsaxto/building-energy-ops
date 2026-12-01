@@ -590,7 +590,7 @@
       "username": "energy.manager",
       "enabled": true,
       "emailVerified": true,
-      "email": "energy.manager@brightwater.example",
+      "email": "success+energy.manager@simulator.amazonses.com",
       "firstName": "Ciarán",
       "lastName": "Demo",
       "realmRoles": [
@@ -603,7 +603,7 @@
       "username": "fm.dublin",
       "enabled": true,
       "emailVerified": true,
-      "email": "fm.dublin@brightwater.example",
+      "email": "success+fm.dublin@simulator.amazonses.com",
       "firstName": "Seán",
       "lastName": "Demo",
       "realmRoles": [
@@ -616,7 +616,7 @@
       "username": "fm.cork",
       "enabled": true,
       "emailVerified": true,
-      "email": "fm.cork@brightwater.example",
+      "email": "success+fm.cork@simulator.amazonses.com",
       "firstName": "Aoife",
       "lastName": "Demo",
       "realmRoles": [
@@ -629,7 +629,7 @@
       "username": "fm.galway",
       "enabled": true,
       "emailVerified": true,
-      "email": "fm.galway@brightwater.example",
+      "email": "success+fm.galway@simulator.amazonses.com",
       "firstName": "Niamh",
       "lastName": "Demo",
       "realmRoles": [
@@ -642,7 +642,7 @@
       "username": "viewer",
       "enabled": true,
       "emailVerified": true,
-      "email": "viewer@brightwater.example",
+      "email": "success+viewer@simulator.amazonses.com",
       "firstName": "Finance",
       "lastName": "Demo",
       "realmRoles": [

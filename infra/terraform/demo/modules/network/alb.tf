@@ -143,6 +143,40 @@ resource "aws_lb_listener_rule" "keycloak" {
       values = [var.auth_domain_name]
     }
   }
+
+  # Expose ONLY the energyops realm and static theme resources on the public auth domain;
+  # /admin, /realms/master, and all other paths fall through to priority 20 (404).
+  condition {
+    path_pattern {
+      values = [
+        "/realms/energyops/*",
+        "/resources/*",
+      ]
+    }
+  }
+}
+
+resource "aws_lb_listener_rule" "keycloak_deny_other" {
+  count = local.auth_routing_enabled ? 1 : 0
+
+  listener_arn = aws_lb_listener.https[0].arn
+  priority     = 20
+
+  action {
+    type = "fixed-response"
+
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not Found"
+      status_code  = "404"
+    }
+  }
+
+  condition {
+    host_header {
+      values = [var.auth_domain_name]
+    }
+  }
 }
 
 resource "aws_route53_record" "console" {

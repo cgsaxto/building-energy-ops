@@ -69,7 +69,8 @@ class AwsKeycloakRealmIT {
 			assertThat(raw)
 				.doesNotContain("\"credentials\"")
 				.doesNotContain("localhost")
-				.doesNotContain("meter-ingestion-dev-secret");
+				.doesNotContain("meter-ingestion-dev-secret")
+				.doesNotContain("@brightwater.example");
 		}
 	}
 
@@ -99,11 +100,12 @@ class AwsKeycloakRealmIT {
 			assertThat(console.getWebOrigins()).containsExactly(CONSOLE_ORIGIN);
 			assertThat(console.getAttributes()).containsEntry("pkce.code.challenge.method", "S256");
 
-			// All five demo users keep their fixed UUIDs and STAFF role, and have no credentials imported.
+			// All five demo users keep their fixed UUIDs, STAFF role, SES simulator emails, and no credentials.
 			for (var entry : EXPECTED_USERS.entrySet()) {
 				String id = entry.getKey();
 				UserRepresentation user = realmResource.users().get(id).toRepresentation();
 				assertThat(user.isEnabled()).isTrue();
+				assertThat(user.getEmail()).isEqualTo("success+" + user.getUsername() + "@simulator.amazonses.com");
 				assertThat(realmResource.users().get(id).credentials()).isEmpty();
 				List<String> roles = realmResource.users().get(id).roles().realmLevel().listAll().stream()
 					.map(RoleRepresentation::getName).toList();
