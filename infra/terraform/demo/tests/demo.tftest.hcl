@@ -80,6 +80,8 @@ run "applies_and_destroys_cleanly_without_public_dns" {
           core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
           analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
           web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+          keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+          db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
         }
         domain_name             = null
         auth_domain_name        = null
@@ -106,8 +108,8 @@ run "applies_and_destroys_cleanly_without_public_dns" {
   }
 
   assert {
-    condition     = output.shared_kms_key_arn == "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099" && length(output.shared_ecr_repository_urls) == 3
-    error_message = "Demo stack must read shared KMS key ARN and all 3 ECR URLs from persistent remote state."
+    condition     = output.shared_kms_key_arn == "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099" && length(output.shared_ecr_repository_urls) == 5
+    error_message = "Demo stack must read shared KMS key ARN and all 5 ECR URLs from persistent remote state."
   }
 
   assert {
@@ -139,6 +141,8 @@ run "consumes_persistent_console_example_test_outputs" {
           core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
           analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
           web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+          keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+          db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
         }
         domain_name             = "console.example.test"
         auth_domain_name        = "auth.example.test"

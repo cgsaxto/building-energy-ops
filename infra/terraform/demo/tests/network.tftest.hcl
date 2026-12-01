@@ -181,6 +181,7 @@ run "network_without_public_dns_enforces_adr0026_and_destroys_cleanly" {
       aws_lb_target_group.keycloak.health_check[0].path == "/health/ready" &&
       length(aws_lb_listener.https) == 0 &&
       length(aws_lb_listener_rule.keycloak) == 0 &&
+      length(aws_lb_listener_rule.keycloak_deny_other) == 0 &&
       length(aws_route53_record.console) == 0 &&
       length(aws_route53_record.auth) == 0 &&
       aws_lb_listener.http.default_action[0].type == "fixed-response" &&
@@ -245,10 +246,17 @@ run "network_with_console_and_auth_domains_enables_https_redirect_and_host_routi
   assert {
     condition = (
       length(aws_lb_listener_rule.keycloak) == 1 &&
+      aws_lb_listener_rule.keycloak[0].priority == 10 &&
       aws_lb_listener_rule.keycloak[0].action[0].target_group_arn == aws_lb_target_group.keycloak.arn &&
-      contains(one(aws_lb_listener_rule.keycloak[0].condition).host_header[0].values, "auth.example.test")
+      anytrue([for c in aws_lb_listener_rule.keycloak[0].condition : length(c.host_header) > 0 && contains(c.host_header[0].values, "auth.example.test")]) &&
+      anytrue([for c in aws_lb_listener_rule.keycloak[0].condition : length(c.path_pattern) > 0 && toset(c.path_pattern[0].values) == toset(["/realms/energyops/*", "/resources/*"])]) &&
+      length(aws_lb_listener_rule.keycloak_deny_other) == 1 &&
+      aws_lb_listener_rule.keycloak_deny_other[0].priority == 20 &&
+      aws_lb_listener_rule.keycloak_deny_other[0].action[0].type == "fixed-response" &&
+      aws_lb_listener_rule.keycloak_deny_other[0].action[0].fixed_response[0].status_code == "404" &&
+      anytrue([for c in aws_lb_listener_rule.keycloak_deny_other[0].condition : length(c.host_header) > 0 && contains(c.host_header[0].values, "auth.example.test")])
     )
-    error_message = "auth.example.test must route via Host-header listener rule to the Keycloak target group."
+    error_message = "auth.example.test must allow only /realms/energyops/* and /resources/* at priority 10 and return 404 for all other paths (incl. /admin and /realms/master) at priority 20."
   }
 
   assert {

@@ -20,6 +20,8 @@ ARG GIT_SHA=unknown
 ENV GIT_SHA=${GIT_SHA} JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 RUN useradd --system --uid 10001 --no-create-home coreapi
 WORKDIR /app
+# Official AWS RDS eu-west-1 CA bundle for JDBC sslmode=verify-full (no effect on local Compose).
+COPY --chmod=0644 infra/aws/certs/rds-eu-west-1-bundle.pem /etc/ssl/certs/aws-rds-eu-west-1-bundle.pem
 # Spring Boot layers, least to most frequently changing, so rebuilds reuse cached layers.
 COPY --from=build /extracted/dependencies/ ./
 COPY --from=build /extracted/spring-boot-loader/ ./
