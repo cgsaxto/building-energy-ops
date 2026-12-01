@@ -51,3 +51,17 @@ module "network" {
   hosted_zone_id      = local.hosted_zone_id
   acm_certificate_arn = local.acm_certificate_arn
 }
+
+module "data" {
+  source = "./modules/data"
+
+  name_prefix                               = "${var.project_name}-${var.environment}"
+  aws_region                                = var.aws_region
+  kms_key_arn                               = local.shared_kms_key_arn
+  private_subnet_ids                        = module.network.private_subnet_ids
+  rds_security_group_id                     = module.network.security_group_ids["rds"]
+  app_bucket_name                           = var.app_bucket_name
+  rds_instance_class                        = var.rds_instance_class
+  rds_engine_version                        = var.rds_engine_version
+  allow_task_role_assumption_principal_arns = var.allow_task_role_assumption_principal_arns
+}

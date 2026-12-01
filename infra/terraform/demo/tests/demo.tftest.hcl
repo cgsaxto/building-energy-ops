@@ -1,4 +1,12 @@
 mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "123456789012"
+      arn        = "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Admin/local-test"
+      user_id    = "AROAEXAMPLE:local-test"
+    }
+  }
+
   mock_resource "aws_resourcegroups_group" {
     defaults = {
       arn = "arn:aws:resource-groups:eu-west-1:123456789012:group/energyops-demo"
@@ -22,6 +30,35 @@ mock_provider "aws" {
   mock_resource "aws_lb_listener" {
     defaults = {
       arn = "arn:aws:elasticloadbalancing:eu-west-1:123456789012:listener/app/energyops-demo-alb/0123456789abcdef/fedcba9876543210"
+    }
+  }
+
+  mock_resource "aws_s3_bucket" {
+    defaults = {
+      id  = "energyops-demo-data-123456789012-eu-west-1"
+      arn = "arn:aws:s3:::energyops-demo-data-123456789012-eu-west-1"
+    }
+  }
+
+  mock_resource "aws_sqs_queue" {
+    defaults = {
+      arn = "arn:aws:sqs:eu-west-1:123456789012:mock-queue"
+      url = "https://sqs.eu-west-1.amazonaws.com/123456789012/mock-queue"
+    }
+  }
+
+  mock_resource "aws_db_instance" {
+    defaults = {
+      address  = "energyops-demo-postgres.abcdefghijkl.eu-west-1.rds.amazonaws.com"
+      endpoint = "energyops-demo-postgres.abcdefghijkl.eu-west-1.rds.amazonaws.com:5432"
+      port     = 5432
+      master_user_secret = [
+        {
+          kms_key_id    = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
+          secret_arn    = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:rds!db-0192a000-0000-7000-8000-000000000001-AbCdEf"
+          secret_status = "active"
+        }
+      ]
     }
   }
 }
@@ -81,6 +118,11 @@ run "applies_and_destroys_cleanly_without_public_dns" {
   assert {
     condition     = output.alb_https_enabled == false && output.vpc_dns_resolver_ip == "10.42.0.2" && output.core_api_internal_url == "http://core-api.energyops.internal:8080" && length(output.public_subnet_ids) == 2 && length(output.private_subnet_ids) == 2 && length(output.security_group_ids) == 8
     error_message = "Demo root must wire modules/network cleanly with 2+2 subnets, 8 tier SGs, Cloud Map URLs, and HTTPS disabled when domain_name is null."
+  }
+
+  assert {
+    condition     = output.app_bucket_name == "energyops-demo-data-123456789012-eu-west-1" && length(output.sqs_queue_arns) == 4 && length(output.app_secret_arns) == 6 && length(output.task_role_arns) == 6 && length(output.execution_role_arns) == 6 && output.rds_master_user_secret_arn != null
+    error_message = "Demo root must wire modules/data cleanly with app bucket, 4 SQS queues, 6 secret containers, RDS master secret ARN, and 6 task/execution role pairs."
   }
 }
 

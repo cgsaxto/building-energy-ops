@@ -115,3 +115,47 @@ variable "cloudmap_namespace" {
     error_message = "cloudmap_namespace must be a valid lowercase DNS name without a trailing dot."
   }
 }
+
+variable "app_bucket_name" {
+  description = "Optional explicit name for the disposable application S3 bucket (defaults to <project>-<env>-data-<account_id>-<region>)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.app_bucket_name == null || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.app_bucket_name))
+    error_message = "app_bucket_name must be a valid S3 bucket name (3-63 lowercase letters, digits, dots, or hyphens)."
+  }
+}
+
+variable "rds_instance_class" {
+  description = "RDS PostgreSQL 17 instance class (ADR-0011 uses db.t4g.micro)."
+  type        = string
+  default     = "db.t4g.micro"
+
+  validation {
+    condition     = can(regex("^db\\.[a-z0-9]+\\.[a-z0-9]+$", var.rds_instance_class))
+    error_message = "rds_instance_class must be a valid RDS instance class."
+  }
+}
+
+variable "rds_engine_version" {
+  description = "RDS PostgreSQL 17 engine version."
+  type        = string
+  default     = "17.4"
+
+  validation {
+    condition     = can(regex("^17(\\.[0-9]+)?$", var.rds_engine_version))
+    error_message = "rds_engine_version must target PostgreSQL 17."
+  }
+}
+
+variable "allow_task_role_assumption_principal_arns" {
+  description = "Optional IAM role ARNs temporarily permitted to assume core-api/analytics-worker task roles during live Step 3 IAM testing."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for arn in var.allow_task_role_assumption_principal_arns : can(regex("^arn:aws:iam::[0-9]{12}:role/.+$", arn))])
+    error_message = "Each entry in allow_task_role_assumption_principal_arns must be a specific IAM role ARN (no wildcards)."
+  }
+}
