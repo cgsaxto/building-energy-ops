@@ -112,6 +112,7 @@ Requirements: Docker, JDK 25, Python 3.12 with [uv](https://docs.astral.sh/uv/),
 make up       # build and start the stack, wait until everything is healthy
 make smoke    # end-to-end checks: health, tokens, queues, bucket, console
 make test     # core-api (Testcontainers), analytics, simulator, evaluation and console tests
+make test-terraform  # US$0 Terraform fmt, state-isolation, validate, mock tests, and TFLint
 make demo     # generate the demo scenario and replay its 493 meter files into the stack
 make demo-check   # on a fresh stack: play the demo story end to end and check every outcome
 make help     # all targets
@@ -142,6 +143,7 @@ All credentials are for local development only.
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
 - [Observability](docs/observability.md) — metrics, Grafana dashboards, alerts, JSON logs and traces across both services
+- [AWS & Terraform infrastructure](infra/terraform/README.md) — `eu-west-1` persistent vs disposable demo state isolation, US$0 verification matrix, cost estimates, and zero-static-key runbook
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)
 

@@ -1,0 +1,292 @@
+# AWS Infrastructure (`eu-west-1`) — Terraform
+
+Infrastructure as Code for deploying *Building Energy Ops* to AWS `eu-west-1` (Ireland) per
+[ADR-0011](../../docs/adr/0011-aws-eu-west-1-terraform.md) and
+[Threat Model T7](../../docs/threat-model.md).
+
+> **Current spend posture: US$0.** No live AWS account has been provisioned, no `terraform apply`
+> has been run against real AWS, and no domain has been purchased. All configurations are verified
+> automatically at US$0 via `terraform fmt -check`, static state-isolation checks,
+> `terraform validate`, `terraform test` (`mock_provider "aws"`), and `tflint` (both locally via
+> `make test-terraform` and in GitHub Actions CI). Items that require a live AWS account are
+> explicitly marked **🧪** in [§4 Verification matrix](#4-verification-matrix-us0-automated-vs-live-aws).
+
+---
+
+## 1. Design principles
+
+1. **Strict EU data residency (`eu-west-1` only).** Both root stacks enforce `var.aws_region == "eu-west-1"`
+   via Terraform variable validation (ADR-0011), tested negatively in `terraform test`.
+2. **Two isolated Terraform states (`persistent` vs `demo`).** Running `terraform destroy` on the
+   disposable `demo` stack cannot modify or delete shared resources owned by `persistent`.
+3. **Defence in depth for state and storage (Threat Model T7).** The remote-state S3 bucket enforces
+   Block Public Access, `BucketOwnerEnforced` ownership, versioning, SSE-KMS (`aws_kms_key.main`
+   with automatic annual rotation), and a bucket policy denying any request with
+   `aws:SecureTransport == false`. Native S3 state locking (`use_lockfile = true`, Terraform ≥ 1.10)
+   removes the legacy DynamoDB lock table.
+4. **Zero static IAM access keys.** Operators authenticate with AWS IAM Identity Center (SSO)
+   short-lived sessions; GitHub Actions uses OIDC federation scoped strictly to `pull_request` and
+   `refs/heads/main` with read-only planning permissions (`*.tflock`-only S3 writes).
+5. **On-demand demo economics.** Stopping ECS tasks to `0` still incurs ALB, RDS, and Public IPv4
+   charges. The intended operating model is to keep only `persistent` (~US$1.16–1.66/month) and
+   `terraform destroy` the entire `demo` stack after each demonstration.
+
+---
+
+## 2. Two-stack architecture & state isolation
+
+```mermaid
+flowchart LR
+    subgraph S3["Shared S3 State Bucket (KMS + Versioning + use_lockfile = true)"]
+        PSTATE["persistent/terraform.tfstate"]
+        DSTATE["demo/terraform.tfstate"]
+    end
+
+    subgraph PERSISTENT["infra/terraform/persistent (Shared · prevent_destroy = true)"]
+        KMS["KMS CMK (rotation on)"]
+        ECR["3x ECR repos (immutable, scan-on-push)"]
+        DNS["Optional Route 53 + ACM + SES domain"]
+        OIDC["GitHub OIDC + ReadOnly plan role"]
+        BUDGET["AWS Budgets monthly alerts"]
+    end
+
+    subgraph DEMO["infra/terraform/demo (Disposable · Stack=demo, Disposable=true)"]
+        RG["Resource Group: energyops-demo"]
+        MODS["Upcoming ADR-0011 modules (Steps 2-5): network, data, services, observability"]
+    end
+
+    PERSISTENT -- "writes" --> PSTATE
+    DEMO -- "writes & destroys" --> DSTATE
+    DEMO -. "read-only terraform_remote_state" .-> PSTATE
+    DEMO -. "consumes KMS ARN, ECR URLs, optional ACM/DNS" .-> PERSISTENT
+```
+
+| Stack | Directory | Remote-state key | Locking & encryption | `prevent_destroy` | Lifecycle |
+|---|---|---|---|---|---|
+| **Persistent** | [`persistent/`](persistent/) | `persistent/terraform.tfstate` | `encrypt = true`, `use_lockfile = true`, SSE-KMS | Yes (`aws_s3_bucket.tfstate`, `aws_kms_key.main`, `aws_ecr_repository.service`, `aws_route53_zone.public`) | Created once (bootstrapped on local state, then migrated to S3); retained across demos |
+| **Demo** | [`demo/`](demo/) | `demo/terraform.tfstate` | `encrypt = true`, `use_lockfile = true`, SSE-KMS | **None** (enforced statically by CI) | Created before a live demo, destroyed immediately afterwards (`terraform destroy`) |
+
+### Static isolation guardrails
+
+[`scripts/check-state-isolation.sh`](scripts/check-state-isolation.sh) runs in both
+`make test-terraform` and CI and fails the build if any invariant regresses:
+
+- `persistent/backend.s3.tf.example` uses `persistent/terraform.tfstate` and `demo/versions.tf` uses
+  `demo/terraform.tfstate` (strictly distinct keys, both with `encrypt = true` and `use_lockfile = true`).
+- `persistent` keeps `prevent_destroy = true` on `state_bucket.tf`, `kms.tf`, `ecr.tf`, and `dns_acm.tf`.
+- `demo` contains **zero** `prevent_destroy = true` blocks and declares **zero** persistent-owned
+  resource types (`tfstate` bucket, KMS key, ECR repos, Route 53 zone, ACM cert, SES identities,
+  GitHub OIDC provider, AWS Budgets).
+- `demo` reads `persistent` strictly through `data "terraform_remote_state" "persistent"`, and
+  `demo/variables.tf` rejects `persistent_state_key == "demo/terraform.tfstate"`.
+
+---
+
+## 3. Optional public domain (`domain_name = null`)
+
+To keep local development on `localhost` and avoid paying for a domain or Route 53 hosted zone while
+validating infrastructure, both `domain_name` and `hosted_zone_id` are optional and default to `null`:
+
+| Configuration in `persistent` | Route 53 hosted zone | ACM TLS cert & DNS validation | SES domain & DKIM | `demo` output `public_dns_enabled` |
+|---|---|---|---|---|
+| `domain_name = null` *(default)* | Skipped | Skipped | Skipped | `false` |
+| `domain_name = "console.example.test"`, `hosted_zone_id = null` | Created (`prevent_destroy = true`) | Created (`auth_domain_name` optional SAN) + DNS records | Created + TXT & 3 DKIM CNAMEs | `true` |
+| `domain_name = "console.example.test"`, `hosted_zone_id = "Z..."` | Reused (no duplicate zone) | Created + DNS records in existing zone | Created + TXT & 3 DKIM CNAMEs in existing zone | `true` |
+
+Providing `hosted_zone_id` or `auth_domain_name` while `domain_name = null` is rejected at plan time
+by variable validations in [`persistent/variables.tf`](persistent/variables.tf). In `demo`,
+`public_dns_enabled` stays `false` unless `domain_name`, `hosted_zone_id`, **and**
+`acm_certificate_arn` are all non-null ([`demo/remote_state.tf`](demo/remote_state.tf)).
+
+---
+
+## 4. Verification matrix (US$0 automated vs live AWS)
+
+### Verified automatically at US$0 (local `make test-terraform` + GitHub Actions CI)
+
+| Check | Scope | Evidence / Assertions |
+|---|---|---|
+| `terraform fmt -check -recursive` | `infra/terraform/**` | Canonical HCL formatting across both stacks and tests |
+| `./infra/terraform/scripts/check-state-isolation.sh` | Both stacks | State key separation, `encrypt` + `use_lockfile`, `prevent_destroy` boundaries, zero shared resources in `demo`, read-only `terraform_remote_state` |
+| `terraform init -backend=false` & `terraform validate` | `persistent` & `demo` | Schema, provider constraint (`hashicorp/aws` locked to `6.74.0` for `darwin_arm64` + `linux_amd64`), and expression validity |
+| `terraform test` ([`persistent.tftest.hcl`](persistent/tests/persistent.tftest.hcl)) | `persistent` (7/7 tests, `command = plan`, `mock_provider "aws"`) | S3 state bucket versioning/KMS/Block Public Access/non-TLS deny policy; KMS rotation & scoped CloudWatch Logs policy; 3 immutable scan-on-push KMS ECR repos; zero DNS/ACM/SES-domain/budget resources when defaults are used; full Route 53 + ACM (`console.example.test` + `auth.example.test`) + SES + Budgets plan; existing `hosted_zone_id` reuse without duplication; OIDC trust policy forbidding `*` and `*.tflock`-only state lock writes; negative tests rejecting `us-east-1`, orphan `hosted_zone_id`/`auth_domain_name`, and wildcard OIDC ref |
+| `terraform test` ([`demo.tftest.hcl`](demo/tests/demo.tftest.hcl)) | `demo` (6/6 tests, `mock_provider "aws"` + `override_data`) | Full mock **`command = apply` + destroy teardown** with `domain_name = null` (`public_dns_enabled == false`, shared KMS/ECR read-only wiring, `Stack=demo`/`Disposable=true` Resource Group); full mock `apply` + destroy with `console.example.test` + `auth.example.test` (`public_dns_enabled == true`); partial-DNS guard when ACM ARN is `null`; negative tests rejecting colliding state key (`demo/terraform.tfstate`), `us-east-1`, and invalid S3 bucket names |
+| `tflint` ([`.tflint.hcl`](.tflint.hcl)) | `persistent` & `demo` | `terraform` recommended preset + `tflint-ruleset-aws v0.50.0` (0 warnings/errors) |
+
+### Deferred to a live AWS account (🧪 not yet executed)
+
+| Item | Why it requires live AWS | Planned verification |
+|---|---|---|
+| 🧪 S3 local-to-remote state migration | Requires a real S3 bucket and KMS key | Bootstrap `persistent` locally, migrate via `terraform init -migrate-state -backend-config=backend.hcl`, confirm `.tflock` locking works |
+| 🧪 End-to-end `demo` apply & destroy | Requires live AWS APIs | Apply `demo`, inspect `energyops-demo` Resource Group, run `terraform destroy`, verify `persistent` reports `No changes` |
+| 🧪 Route 53 / ACM / SES live verification | Requires real public DNS delegation and inbox | Validate ACM issuance, SES domain/DKIM status, and sandbox test email delivery |
+| 🧪 GitHub Actions OIDC plan role | Requires real AWS STS federation | Trigger PR plan workflow against `energyops-github-actions-plan` and verify `*.tflock` lock succeeds while `*.tfstate` write is denied |
+| 🧪 AWS Budgets alert delivery | Requires AWS Billing & Cost Management | Confirm threshold alert emails fire on budget notifications |
+| 🧪 Upcoming Step 2–5 runtime items | Require live ECS/RDS/CloudWatch | Non-superuser RDS PostgreSQL 17 `01-roles.sh` grant/revoke; nginx Cloud Map DNS resolver (`169.254.169.253` vs VPC CIDR `+2`); `MANAGEMENT_SERVER_ADDRESS=127.0.0.1` task-local isolation; SQS >6 h idle metric lag & worker scale-from-0 (checking visible + in-flight == 0); ADOT OTLP to CloudWatch + Transaction Search |
+
+---
+
+## 5. AWS `eu-west-1` cost estimate & network trade-off analysis
+
+All estimates use **AWS `eu-west-1` (Ireland) on-demand pricing** and a **730-hour month**
+(standard [AWS Pricing Calculator](https://calculator.aws/) convention). Numbers are indicative
+pre-deployment planning estimates (excluding VAT and AWS Free Tier credits).
+
+### Persistent stack (monthly idle baseline)
+
+| Component | Configuration | Monthly estimate |
+|---|---|---|
+| KMS customer-managed key | 1 CMK (`alias/energyops-main`), negligible idle API calls | US$1.00 |
+| Route 53 Public Hosted Zone | Optional (`US$0.00` when `domain_name = null`) | US$0.50 *(or US$0.00)* |
+| Amazon ECR | 3 repos, max 5 tagged images each (~1.5 GB @ US$0.10/GB-mo) | ~US$0.15 |
+| S3 remote-state bucket | < 1 MB state + versions + lockfiles | < US$0.01 |
+| ACM cert, GitHub OIDC, SES sandbox, AWS Budgets (1 budget) | Free tier / no base charge | US$0.00 |
+| **Persistent total** | **`domain_name = null` / with Route 53 zone** | **~US$1.16 / ~US$1.66 per month** |
+
+### Demo stack: "4-hour live demo" vs "24×7 full month (730 h)"
+
+#### Base compute, database, ingress & observability (identical across network options)
+
+| Component | AWS Pricing Calculator inputs (`eu-west-1`) | 4 h demo | 730 h / month |
+|---|---|---|---|
+| Application Load Balancer | 1 ALB (US$0.0252/hr) + 1 LCU (US$0.008/hr) | US$0.13 | US$24.24 |
+| RDS PostgreSQL 17 | `db.t4g.micro`, Single-AZ (~US$0.018/hr) + 20 GB gp3 (US$2.53/mo pro-rated) | US$0.09 | US$15.67 |
+| ECS Fargate — `core-api` | 0.5 vCPU, 1 GB Linux/x86_64 (US$0.02469/hr) | US$0.10 | US$18.02 |
+| ECS Fargate — `keycloak` | 0.5 vCPU, 1 GB Linux/x86_64 (US$0.02469/hr) | US$0.10 | US$18.02 |
+| ECS Fargate — `web` (nginx) | 0.25 vCPU, 0.5 GB Linux/x86_64 (US$0.01234/hr) | US$0.05 | US$9.01 |
+| ECS Fargate — `analytics` | 0.5 vCPU, 1 GB, **scale-from-0** (~1 h active per 4 h demo; ~15 h/mo) | US$0.03 | US$0.37 |
+| Secrets Manager | 3 secrets (US$0.40/secret-month, pro-rated hourly) | US$0.01 | US$1.20 |
+| CloudWatch Logs / Metrics / ADOT OTLP | ~1–2 GB logs/traces, ~10 custom metrics, 5 alarms | ~US$0.05 | ~US$8.00 |
+| Cloud Map + SQS + Disposable S3 buckets | Private DNS namespace, 2 queues + 2 DLQs, small object volume | ~US$0.02 | ~US$1.00 |
+| **Base demo subtotal (before egress & Public IPv4)** | *(ARM64/Graviton reduces Fargate compute by ~20 %)* | **~US$0.58** | **~US$95.53** |
+
+#### Network egress & Public IPv4 comparison (added to the base subtotal)
+
+> **Key architectural finding (superseding ADR-0011's initial VPC-endpoint sketch):**
+> Interface VPC Endpoints in `eu-west-1` cost ~US$0.011/hr per AZ per endpoint. Six endpoints across
+> 2 AZs (`ecr.api`, `ecr.dkr`, `sqs`, `logs`, `secretsmanager`, `monitoring`/OTLP) cost **~US$96/month**
+> — more than **2× a single-AZ NAT Gateway (~US$39/month)** — and still cannot reach the external
+> HTTPS weather feeds (**Met Éireann** and **Open-Meteo**).
+
+| Egress topology *(all include free S3 Gateway Endpoint + 2 ALB Public IPv4s @ US$0.005/hr each)* | Egress + IPv4 (4 h) | Egress + IPv4 (730 h) | **Total 4 h demo** | **Total 730 h / mo** | Reaches Met Éireann / Open-Meteo? |
+|---|---|---|---|---|---|
+| **Option A (Recommended for demos):** Public-subnet ECS tasks with strictly locked Security Groups (ALB→nginx only; `core-api` internal via Cloud Map; RDS in private subnets) · 5 Public IPv4s total | US$0.10 | US$18.25 | **~US$0.68** | **~US$113.78** | Yes (via IGW) |
+| **Option B:** Private-subnet ECS tasks + 1 Single-AZ NAT Gateway (`US$0.048/hr` + 1 NAT EIP + ~1 GB data) | US$0.26 | US$46.99 | **~US$0.84** | **~US$142.52** | Yes (via NAT GW) |
+| **Option C:** Private-subnet ECS tasks + 6 Interface VPC Endpoints × 2 AZs (12 ENIs) | US$0.57 | US$103.66 | **~US$1.15** | **~US$199.19** | **No** (weather import blocked) |
+
+> **Billing guardrail reminder:**
+> - Scaling ECS tasks to `0` still leaves ALB (~US$24/mo), RDS (~US$16/mo), Public IPv4s, and any NAT/Endpoints accruing charges. **Always run `terraform destroy` inside `infra/terraform/demo` after a demo.**
+> - **AWS Budgets only sends email notifications** (50 % / 80 % / 100 % actual + 100 % forecasted); it never automatically terminates resources or caps spend.
+
+---
+
+## 6. Zero-static-credential access model
+
+### Human operators (local CLI — IAM Identity Center)
+
+Never create IAM user long-lived access keys (`AKIA...`). Configure short-lived SSO sessions:
+
+```bash
+aws configure sso --profile energyops-admin
+aws sso login --profile energyops-admin
+export AWS_PROFILE=energyops-admin
+aws sts get-caller-identity   # verify assumed SSO role before running Terraform
+```
+
+### GitHub Actions CI (`terraform plan` only)
+
+[`persistent/github_oidc.tf`](persistent/github_oidc.tf) provisions the GitHub OIDC identity
+provider (`https://token.actions.githubusercontent.com`) and the `energyops-github-actions-plan`
+role with:
+
+- **Strict subject scoping:** `token.actions.githubusercontent.com:sub` allows only
+  `repo:cgsaxto/building-energy-ops:pull_request` and
+  `repo:cgsaxto/building-energy-ops:ref:refs/heads/main` (variable validation forbids `*`).
+- **Read-only infrastructure access:** AWS managed `ReadOnlyAccess` (no `apply`/`destroy`).
+- **Least-privilege state lock access:** `s3:ListBucket` + `s3:GetObject` on the state bucket, and
+  `s3:PutObject`/`s3:DeleteObject` **strictly restricted to `*.tflock` lockfiles** — CI cannot
+  overwrite `*.tfstate` objects.
+
+---
+
+## 7. Local zero-spend verification & toolchain
+
+Pinned tool versions verified locally and in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml):
+
+| Tool | Version | Purpose |
+|---|---|---|
+| Terraform | `1.17.2` (`required_version >= 1.10.0`) | Native S3 lockfiles (`use_lockfile = true`), native `terraform test` + `mock_provider` |
+| `hashicorp/aws` provider | `6.74.0` (`~> 6.0`) | Locked for `darwin_arm64` + `linux_amd64` in both `.terraform.lock.hcl` files |
+| TFLint | `v0.66.0` (`tflint-ruleset-aws v0.50.0`) | Terraform recommended rules + AWS provider-specific static checks |
+| AWS CLI | `2.x` | IAM Identity Center (`aws sso login`) and post-destroy verification |
+
+Run the entire US$0 verification suite locally from the repository root:
+
+```bash
+make test-terraform
+```
+
+This runs, in order: `terraform fmt -check -recursive`, `scripts/check-state-isolation.sh`,
+`tflint --init`, and for both `persistent` and `demo`: `terraform init -backend=false`,
+`terraform validate`, `terraform test`, and `tflint`.
+
+---
+
+## 8. Bootstrap, state migration & teardown runbook (🧪 live AWS)
+
+Follow this exact order only when you are ready to deploy to a real AWS account.
+
+### Step 1 — Bootstrap `persistent` on local state (with Budgets enabled first)
+
+```bash
+cd infra/terraform/persistent
+cp terraform.tfvars.example terraform.tfvars   # gitignored
+# Edit terraform.tfvars: set budget_alert_emails and monthly_budget_usd first;
+# keep domain_name and hosted_zone_id commented out unless you own a domain.
+
+terraform init
+terraform plan
+terraform apply
+```
+
+Note the `state_bucket_name` output (default: `energyops-tfstate-<account_id>-eu-west-1`).
+
+### Step 2 — Migrate `persistent` state to S3 (`use_lockfile = true`)
+
+```bash
+cp backend.s3.tf.example backend.tf            # enables backend "s3" with persistent/terraform.tfstate
+cp backend.hcl.example backend.hcl             # gitignored; set bucket = "<state_bucket_name>"
+
+terraform init -migrate-state -backend-config=backend.hcl
+terraform plan                                 # expect: No changes
+rm -f terraform.tfstate terraform.tfstate.backup
+```
+
+### Step 3 — Provision the disposable `demo` stack
+
+```bash
+cd ../demo
+cp backend.hcl.example backend.hcl             # gitignored; same state bucket
+cp terraform.tfvars.example terraform.tfvars   # gitignored; set persistent_state_bucket
+
+terraform init -backend-config=backend.hcl
+terraform plan
+terraform apply
+```
+
+For the hardened AWS Keycloak realm import parameters required when services are added in Step 4,
+see [`infra/aws/keycloak/README.md`](../aws/keycloak/README.md).
+
+### Step 4 — Tear down `demo` immediately after the session
+
+```bash
+cd infra/terraform/demo
+terraform destroy
+
+# Confirm zero leftover resources in the disposable demo group:
+aws resource-groups list-group-resources --group-name energyops-demo --region eu-west-1
+
+# Confirm shared persistent resources are completely untouched:
+cd ../persistent
+terraform plan                                 # expect: No changes
+```
