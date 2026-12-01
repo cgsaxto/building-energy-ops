@@ -5,5 +5,10 @@ aws_region              = "eu-west-1"
 persistent_state_bucket = "energyops-tfstate-123456789012-eu-west-1"
 persistent_state_key    = "persistent/terraform.tfstate"
 
+# Immutable git commit SHA pushed to ECR via ../scripts/build-push-images.sh
+image_tag                = "93aea5c"
+fargate_cpu_architecture = "ARM64"
+notification_from_email  = "noreply@example.test"
+
 # Optional: narrow ALB ingress to your own /32 IP during a live demonstration.
 # alb_ingress_cidrs = ["203.0.113.10/32"]
