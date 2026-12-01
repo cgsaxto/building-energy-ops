@@ -54,7 +54,8 @@ flowchart LR
     subgraph DEMO["infra/terraform/demo (Disposable · Stack=demo, Disposable=true)"]
         RG["Resource Group: energyops-demo"]
         NET["modules/network (VPC, S3 GW EP, Cloud Map, 8 SGs, ALB)"]
-        MODS["Upcoming modules (Steps 3-5): data, services, observability"]
+        DATA["modules/data (S3, 4x SQS, RDS PG17, 6 Secrets, Task/Exec IAM)"]
+        MODS["Upcoming modules (Steps 4-5): services, observability"]
     end
 
     PERSISTENT -- "writes" --> PSTATE
@@ -109,11 +110,13 @@ by variable validations in [`persistent/variables.tf`](persistent/variables.tf).
 | Check | Scope | Evidence / Assertions |
 |---|---|---|
 | `terraform fmt -check -recursive` | `infra/terraform/**` | Canonical HCL formatting across both stacks and tests |
-| `./infra/terraform/scripts/check-state-isolation.sh` | Both stacks | State key separation, `encrypt` + `use_lockfile`, `prevent_destroy` boundaries, zero shared resources in `demo`, read-only `terraform_remote_state` |
+| `./infra/terraform/scripts/check-state-isolation.sh` | Both stacks | State key separation, `encrypt` + `use_lockfile`, `prevent_destroy` boundaries, zero shared resources in `demo`, Option A zero-secrets-in-state guard (forbids `aws_secretsmanager_secret_version` and `random_password`), read-only `terraform_remote_state` |
 | `terraform init -backend=false` & `terraform validate` | `persistent` & `demo` | Schema, provider constraint (`hashicorp/aws` locked to `6.74.0` for `darwin_arm64` + `linux_amd64`), and expression validity |
 | `terraform test` ([`persistent.tftest.hcl`](persistent/tests/persistent.tftest.hcl)) | `persistent` (7/7 tests, `command = plan`, `mock_provider "aws"`) | S3 state bucket versioning/KMS/Block Public Access/non-TLS deny policy; KMS rotation & scoped CloudWatch Logs policy; 3 immutable scan-on-push KMS ECR repos; zero DNS/ACM/SES-domain/budget resources when defaults are used; full Route 53 + ACM (`console.example.test` + `auth.example.test`) + SES + Budgets plan; existing `hosted_zone_id` reuse without duplication; OIDC trust policy forbidding `*` and `*.tflock`-only state lock writes; negative tests rejecting `us-east-1`, orphan `hosted_zone_id`/`auth_domain_name`, and wildcard OIDC ref |
-| `terraform test` ([`demo.tftest.hcl`](demo/tests/demo.tftest.hcl)) | `demo` root (6/6 tests, `mock_provider "aws"` + `override_data`) | Full mock **`command = apply` + destroy teardown** with `domain_name = null` (`public_dns_enabled == false`, `alb_https_enabled == false`, 2+2 subnets, 8 tier SGs, Cloud Map URLs, shared KMS/ECR read-only wiring, `Stack=demo`/`Disposable=true` Resource Group); full mock `apply` + destroy with `console.example.test` + `auth.example.test` (`alb_https_enabled == true`); partial-DNS guard when ACM ARN is `null`; negative tests rejecting colliding state key (`demo/terraform.tfstate`), `us-east-1`, and invalid S3 bucket names |
+| `terraform test` ([`demo.tftest.hcl`](demo/tests/demo.tftest.hcl)) | `demo` root (6/6 tests, `mock_provider "aws"` + `override_data`) | Full mock **`command = apply` + destroy teardown** with `domain_name = null` (`public_dns_enabled == false`, `alb_https_enabled == false`, 2+2 subnets, 8 tier SGs, Cloud Map URLs, app S3 bucket, 4 SQS queues, 6 secret containers, RDS master secret ARN, 6 task/exec role pairs, shared KMS/ECR read-only wiring, `Stack=demo`/`Disposable=true` Resource Group); full mock `apply` + destroy with `console.example.test` + `auth.example.test` (`alb_https_enabled == true`); partial-DNS guard when ACM ARN is `null`; negative tests rejecting colliding state key (`demo/terraform.tfstate`), `us-east-1`, and invalid S3 bucket names |
 | `terraform test` ([`network.tftest.hcl`](demo/tests/network.tftest.hcl)) | `demo/modules/network` (6/6 tests, `mock_provider "aws"`) | VPC DNS (`enable_dns_support` + `enable_dns_hostnames`), 2+2 AZ subnets (`map_public_ip_on_launch = false`), zero NAT Gateways, free S3 Gateway Endpoint attached to both public and private route tables, Cloud Map A-record services + `VPC+2` resolver output, exact 10 internal SG-to-SG flows, zero ingress on `analytics-worker`/`db-init`/`demo-runner`, zero egress on `rds`, scoped SES SMTP `587` on `core-api`, **zero ingress rules on ports `8081`, `9100`, `4318`**, ALB `:80` `503` vs `301` + `:443` TLS 1.3 + `auth.example.test` Host-header routing + Route 53 Alias records, operator `/32` CIDR restriction, and negative CIDR/AZ validations |
+| `terraform test` ([`data.tftest.hcl`](demo/tests/data.tftest.hcl)) | `demo/modules/data` (5/5 tests, `mock_provider "aws"`) | App S3 bucket versioning/Block Public Access/SSE-KMS + Bucket Key/TLS-only policy/`force_destroy`; 4 SQS queues (`analysis-requests` 900 s, `analysis-results` 60 s, `<queue>-dlq`, `maxReceiveCount = 5`, SSE-SQS, TLS-only policies); private RDS PG17 (`db.t4g.micro`, `rds.force_ssl = 1`, `rds-ca-rsa2048-g1`, `manage_master_user_password = true`); 6 KMS-encrypted empty Secrets Manager containers (`recovery_window_in_days = 0`); `jsondecode` verification of `core-api` and `analytics-worker` S3/KMS/SQS policies + per-service execution-role secret isolation; optional operator assumption & negative validations |
+| `python3 ./scripts/test_iam_policy_semantics.py` ([`test_iam_policy_semantics.py`](scripts/test_iam_policy_semantics.py)) | Rendered `modules/data` IAM/S3/SQS policies (81 decision checks) | Evaluates actual Terraform `test_state` policies with AWS IAM rules (`Explicit Deny > Allow > Implicit Deny`), resource-policy TLS enforcement, and S3's `404 NoSuchKey` vs `403 AccessDenied` (`s3:ListBucket` without `s3:prefix`) semantics — including mutation self-tests proving adding `s3:prefix` or removing `ListBucket` breaks `404 -> 403` |
 | `tflint` ([`.tflint.hcl`](.tflint.hcl)) | `persistent` & `demo` | `terraform` recommended preset + `tflint-ruleset-aws v0.50.0` (0 warnings/errors) |
 
 ### Deferred to a live AWS account (🧪 not yet executed)
@@ -122,10 +125,11 @@ by variable validations in [`persistent/variables.tf`](persistent/variables.tf).
 |---|---|---|
 | 🧪 S3 local-to-remote state migration | Requires a real S3 bucket and KMS key | Bootstrap `persistent` locally, migrate via `terraform init -migrate-state -backend-config=backend.hcl`, confirm `.tflock` locking works |
 | 🧪 End-to-end `demo` apply & destroy | Requires live AWS APIs | Apply `demo`, inspect `energyops-demo` Resource Group, run `terraform destroy`, verify `persistent` reports `No changes` |
+| 🧪 Live Step 3 task-role S3 verification | Requires real AWS IAM STS & S3 enforcement | Populate secrets via [`scripts/populate-demo-secrets.sh`](scripts/populate-demo-secrets.sh) and run [`scripts/verify-step3-iam.sh`](scripts/verify-step3-iam.sh) using the actual `core-api` & `analytics-worker` task roles (report Put/Get 200, report Delete 403 `AccessDenied`, worker missing-key Get 404 `NoSuchKey`) |
 | 🧪 Route 53 / ACM / SES live verification | Requires real public DNS delegation and inbox | Validate ACM issuance, SES domain/DKIM status, and sandbox test email delivery |
 | 🧪 GitHub Actions OIDC plan role | Requires real AWS STS federation | Trigger PR plan workflow against `energyops-github-actions-plan` and verify `*.tflock` lock succeeds while `*.tfstate` write is denied |
 | 🧪 AWS Budgets alert delivery | Requires AWS Billing & Cost Management | Confirm threshold alert emails fire on budget notifications |
-| 🧪 Upcoming Step 2–5 runtime items | Require live ECS/RDS/CloudWatch | Non-superuser RDS PostgreSQL 17 `01-roles.sh` grant/revoke; nginx Cloud Map DNS resolver (`169.254.169.253` vs VPC CIDR `+2`); `MANAGEMENT_SERVER_ADDRESS=127.0.0.1` task-local isolation; SQS >6 h idle metric lag & worker scale-from-0 (checking visible + in-flight == 0); ADOT OTLP to CloudWatch + Transaction Search |
+| 🧪 Upcoming Step 4–5 runtime items | Require live ECS/RDS/CloudWatch | Bundle AWS RDS CA (`rds-ca-rsa2048-g1`) in Step 4 images for client-side `sslmode=verify-full`; non-superuser RDS PostgreSQL 17 `01-roles.sh` grant/revoke; verify `worker.py` `addressing_style="path"` in `eu-west-1`; nginx Cloud Map DNS resolver (`169.254.169.253` vs VPC CIDR `+2`); `MANAGEMENT_SERVER_ADDRESS=127.0.0.1` task-local isolation; SQS >6 h idle metric lag & worker scale-from-0 (visible + in-flight == 0); ADOT OTLP to CloudWatch + Transaction Search |
 
 ---
 
@@ -265,7 +269,7 @@ terraform plan                                 # expect: No changes
 rm -f terraform.tfstate terraform.tfstate.backup
 ```
 
-### Step 3 — Provision the disposable `demo` stack
+### Step 3 — Provision the disposable `demo` stack, populate secrets out-of-band, and verify IAM
 
 ```bash
 cd ../demo
@@ -275,10 +279,19 @@ cp terraform.tfvars.example terraform.tfvars   # gitignored; set persistent_stat
 terraform init -backend-config=backend.hcl
 terraform plan
 terraform apply
+
+# Populate Secrets Manager out-of-band (Option A: zero secret values in Terraform state):
+../scripts/populate-demo-secrets.sh
+
+# Live Step 3 IAM check using the actual core-api & analytics-worker task roles
+# (temporarily list your SSO role ARN in allow_task_role_assumption_principal_arns, then clear it):
+../scripts/verify-step3-iam.sh
 ```
 
-For the hardened AWS Keycloak realm import parameters required when services are added in Step 4,
-see [`infra/aws/keycloak/README.md`](../aws/keycloak/README.md).
+Note for Step 4: RDS enforces TLS server-side (`rds.force_ssl = 1`, `rds-ca-rsa2048-g1`). Container
+images (`core-api`, `keycloak`, `db-init`) must bundle the AWS RDS `eu-west-1` CA certificate for
+client-side `sslmode=verify-full`. For the hardened AWS Keycloak realm import parameters, see
+[`infra/aws/keycloak/README.md`](../aws/keycloak/README.md).
 
 ### Step 4 — Tear down `demo` immediately after the session
 
