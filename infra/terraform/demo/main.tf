@@ -2,9 +2,8 @@
 # stack. Useful for verifying zero leftover billable resources after `terraform destroy`,
 # and intentionally has NO prevent_destroy lifecycle block.
 #
-# Upcoming ADR-0011 modules will be wired into this root module while consuming the
-# read-only outputs in remote_state.tf:
-#   - modules/network       (Step 2: VPC, subnets, Cloud Map private DNS, ALB, SGs)
+# ADR-0011 / ADR-0026 module layout wired into this root:
+#   - modules/network       (Step 2: VPC, 2+2 subnets, S3 Gateway Endpoint, Cloud Map, SGs, ALB)
 #   - modules/data          (Step 3: RDS PostgreSQL 17, S3 buckets, SQS queues, Secrets)
 #   - modules/services      (Step 4: ECS Fargate tasks, worker scale-from-0)
 #   - modules/observability (Step 5: CloudWatch Logs/Alarms, ADOT OTLP tracing)
@@ -36,4 +35,19 @@ resource "aws_resourcegroups_group" "demo" {
       ]
     })
   }
+}
+
+module "network" {
+  source = "./modules/network"
+
+  name_prefix         = "${var.project_name}-${var.environment}"
+  aws_region          = var.aws_region
+  vpc_cidr            = var.vpc_cidr
+  availability_zones  = var.availability_zones
+  alb_ingress_cidrs   = var.alb_ingress_cidrs
+  cloudmap_namespace  = var.cloudmap_namespace
+  console_domain_name = local.console_domain_name
+  auth_domain_name    = local.auth_domain_name
+  hosted_zone_id      = local.hosted_zone_id
+  acm_certificate_arn = local.acm_certificate_arn
 }

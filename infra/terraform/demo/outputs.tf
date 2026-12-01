@@ -62,3 +62,68 @@ output "ses_domain_identity_arn" {
   description = "SES domain identity ARN from persistent state (null when public DNS is disabled)."
   value       = local.ses_domain_identity_arn
 }
+
+output "vpc_id" {
+  description = "ID of the disposable demo VPC."
+  value       = module.network.vpc_id
+}
+
+output "vpc_dns_resolver_ip" {
+  description = "AmazonProvidedDNS IP (VPC base + 2), usable as nginx NGINX_RESOLVER fallback if 169.254.169.253 is unreachable."
+  value       = module.network.vpc_dns_resolver_ip
+}
+
+output "public_subnet_ids" {
+  description = "Ordered list of public subnet IDs for ALB and zero-public-ingress Fargate tasks."
+  value       = module.network.public_subnet_ids
+}
+
+output "private_subnet_ids" {
+  description = "Ordered list of private subnet IDs for RDS PostgreSQL 17."
+  value       = module.network.private_subnet_ids
+}
+
+output "s3_gateway_endpoint_id" {
+  description = "ID of the free S3 Gateway VPC Endpoint."
+  value       = module.network.s3_gateway_endpoint_id
+}
+
+output "cloudmap_namespace_id" {
+  description = "ID of the Cloud Map private DNS namespace."
+  value       = module.network.cloudmap_namespace_id
+}
+
+output "cloudmap_service_arns" {
+  description = "Map of internal Cloud Map service ARNs (core-api, keycloak)."
+  value       = module.network.cloudmap_service_arns
+}
+
+output "core_api_internal_url" {
+  description = "Internal Cloud Map FQDN URL for nginx CORE_API_URL."
+  value       = module.network.core_api_internal_url
+}
+
+output "keycloak_internal_url" {
+  description = "Internal Cloud Map FQDN URL for core-api JWKS resolution."
+  value       = module.network.keycloak_internal_url
+}
+
+output "security_group_ids" {
+  description = "Map of tier Security Group IDs (alb, web, core-api, keycloak, rds, analytics-worker, db-init, demo-runner)."
+  value       = module.network.security_group_ids
+}
+
+output "alb_dns_name" {
+  description = "DNS name of the public Application Load Balancer."
+  value       = module.network.alb_dns_name
+}
+
+output "alb_https_enabled" {
+  description = "Whether the ALB :443 HTTPS listener and Route 53 alias records are enabled."
+  value       = module.network.alb_https_enabled
+}
+
+output "target_group_arns" {
+  description = "Map of ALB target group ARNs (web, keycloak)."
+  value       = module.network.target_group_arns
+}
