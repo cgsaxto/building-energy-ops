@@ -5,8 +5,8 @@
 # ADR-0011 / ADR-0026 module layout wired into this root:
 #   - modules/network       (Step 2: VPC, 2+2 subnets, S3 Gateway Endpoint, Cloud Map, SGs, ALB)
 #   - modules/data          (Step 3: RDS PostgreSQL 17, S3 buckets, SQS queues, Secrets)
-#   - modules/services      (Step 4: ECS Fargate tasks, worker scale-from-0)
-#   - modules/observability (Step 5: CloudWatch Logs/Alarms, ADOT OTLP tracing)
+#   - modules/services      (Step 4-5: ECS Fargate tasks, stopTimeout=120, worker 0<->1 Step Scaling)
+#   - modules/observability (Step 5: KMS SNS + SQS Age/DLQ operational alarms; Step 6: ADOT OTLP tracing)
 resource "aws_resourcegroups_group" "demo" {
   name        = "${var.project_name}-${var.environment}"
   description = "Disposable ${var.environment} stack resources for ${var.project_name} (safe to destroy without affecting persistent shared resources)."
@@ -97,4 +97,15 @@ module "services" {
   service_desired_counts     = var.service_desired_counts
   enable_execute_command     = var.enable_execute_command
   request_queue_name         = module.data.sqs_queue_names["analysis_requests"]
+}
+
+module "observability" {
+  source = "./modules/observability"
+
+  name_prefix               = "${var.project_name}-${var.environment}"
+  aws_region                = var.aws_region
+  kms_key_arn               = local.shared_kms_key_arn
+  sqs_queue_names           = module.data.sqs_queue_names
+  alarm_notification_emails = var.alarm_notification_emails
+  enable_import_lag_alarm   = var.enable_import_lag_alarm
 }

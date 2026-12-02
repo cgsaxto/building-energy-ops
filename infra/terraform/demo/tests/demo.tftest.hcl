@@ -97,6 +97,12 @@ mock_provider "aws" {
       arn = "arn:aws:autoscaling:eu-west-1:123456789012:scalingPolicy:0192a000-0000-7000-8000-000000000001:resource/ecs/service/energyops-demo-cluster/energyops-demo-analytics-worker:policyName/mock"
     }
   }
+
+  mock_resource "aws_sns_topic" {
+    defaults = {
+      arn = "arn:aws:sns:eu-west-1:123456789012:energyops-demo-alerts"
+    }
+  }
 }
 
 variables {
@@ -167,6 +173,11 @@ run "applies_and_destroys_cleanly_without_public_dns" {
   assert {
     condition     = output.ecs_cluster_name == "energyops-demo-cluster" && length(output.ecs_service_names) == 4 && length(output.ecs_task_definition_arns) == 5 && length(output.log_group_names) == 5 && length(output.sqs_queue_names) == 4 && length(output.worker_scaling_alarm_names) == 2
     error_message = "Demo root must wire modules/services cleanly with 4 ECS services, 5 task definitions (incl. db-init), 5 KMS log groups, 4 SQS queue names, and 2 worker scaling alarms."
+  }
+
+  assert {
+    condition     = output.alerts_topic_arn == "arn:aws:sns:eu-west-1:123456789012:energyops-demo-alerts" && length(output.operational_alarm_names) == 4 && output.import_lag_alarm_enabled == false
+    error_message = "Demo root must wire modules/observability with KMS SNS topic, 4 SQS operational alarms (2 age + 2 DLQ), and ImportLagHigh disabled by default."
   }
 }
 
