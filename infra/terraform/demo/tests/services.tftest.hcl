@@ -10,6 +10,12 @@ mock_provider "aws" {
       arn = "arn:aws:ecs:eu-west-1:123456789012:task-definition/energyops-demo-mock:1"
     }
   }
+
+  mock_resource "aws_appautoscaling_policy" {
+    defaults = {
+      arn = "arn:aws:autoscaling:eu-west-1:123456789012:scalingPolicy:0192a000-0000-7000-8000-000000000001:resource/ecs/service/energyops-demo-cluster/energyops-demo-analytics-worker:policyName/mock"
+    }
+  }
 }
 
 variables {
@@ -171,10 +177,11 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
     error_message = "Keycloak must run start --optimized --import-realm with PostgreSQL verify-full TLS, xforwarded headers, Secrets Manager injection, ALB + Cloud Map registration, and ECS healthCheck."
   }
 
-  # 6. analytics-worker: worker command only (no HTTP service), zero portMappings, JSON logs, ANALYTICS_BUCKET, no local AWS endpoints, starts at desired_count = 0
+  # 6. analytics-worker: worker command only (no HTTP service), stopTimeout=120, zero portMappings, JSON logs, ANALYTICS_BUCKET, no local AWS endpoints, starts at desired_count = 0
   assert {
     condition = (
       jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].command == ["analytics-worker"] &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].stopTimeout == 120 &&
       length(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].portMappings) == 0 &&
       contains(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].environment, { name = "ANALYTICS_BUCKET", value = var.app_bucket_name }) &&
       contains(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].environment, { name = "ANALYTICS_LOG_FORMAT", value = "json" }) &&
@@ -184,7 +191,55 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
       aws_ecs_service.analytics_worker.desired_count == 0 &&
       length(aws_ecs_service.analytics_worker.load_balancer) == 0
     )
-    error_message = "analytics-worker must run worker-only with zero portMappings, ANALYTICS_BUCKET, JSON logs, heartbeat healthCheck, no local endpoints, and desired_count = 0."
+    error_message = "analytics-worker must run worker-only with stopTimeout=120, zero portMappings, ANALYTICS_BUCKET, JSON logs, heartbeat healthCheck, no local endpoints, and desired_count = 0."
+  }
+
+  # 6b. Step 5 Worker Step Scaling (0 <-> 1 ExactCapacity, 0->1 visible>=1 for 1m notBreaching,
+  #     1->0 visible+in-flight<=0 for 15m without FILL and notBreaching)
+  assert {
+    condition = (
+      aws_appautoscaling_target.analytics_worker.service_namespace == "ecs" &&
+      aws_appautoscaling_target.analytics_worker.scalable_dimension == "ecs:service:DesiredCount" &&
+      aws_appautoscaling_target.analytics_worker.min_capacity == 0 &&
+      aws_appautoscaling_target.analytics_worker.max_capacity == 1 &&
+      aws_appautoscaling_policy.analytics_worker_scale_out.policy_type == "StepScaling" &&
+      aws_appautoscaling_policy.analytics_worker_scale_out.step_scaling_policy_configuration[0].adjustment_type == "ExactCapacity" &&
+      aws_appautoscaling_policy.analytics_worker_scale_out.step_scaling_policy_configuration[0].metric_aggregation_type == "Maximum" &&
+      one(aws_appautoscaling_policy.analytics_worker_scale_out.step_scaling_policy_configuration[0].step_adjustment).metric_interval_lower_bound == "0" &&
+      one(aws_appautoscaling_policy.analytics_worker_scale_out.step_scaling_policy_configuration[0].step_adjustment).scaling_adjustment == 1 &&
+      aws_appautoscaling_policy.analytics_worker_scale_in.policy_type == "StepScaling" &&
+      aws_appautoscaling_policy.analytics_worker_scale_in.step_scaling_policy_configuration[0].adjustment_type == "ExactCapacity" &&
+      aws_appautoscaling_policy.analytics_worker_scale_in.step_scaling_policy_configuration[0].metric_aggregation_type == "Maximum" &&
+      one(aws_appautoscaling_policy.analytics_worker_scale_in.step_scaling_policy_configuration[0].step_adjustment).metric_interval_upper_bound == "0" &&
+      one(aws_appautoscaling_policy.analytics_worker_scale_in.step_scaling_policy_configuration[0].step_adjustment).scaling_adjustment == 0
+    )
+    error_message = "Worker autoscaling must configure min=0, max=1, StepScaling ExactCapacity with relative step bounds 0->1 and 1->0."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.namespace == "AWS/SQS" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.metric_name == "ApproximateNumberOfMessagesVisible" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.dimensions["QueueName"] == "analysis-requests" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.statistic == "Maximum" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.period == 60 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.evaluation_periods == 1 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.datapoints_to_alarm == 1 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.comparison_operator == "GreaterThanOrEqualToThreshold" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.threshold == 1 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_out.treat_missing_data == "notBreaching" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_in.comparison_operator == "LessThanOrEqualToThreshold" &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_in.threshold == 0 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_in.evaluation_periods == 15 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_in.datapoints_to_alarm == 15 &&
+      aws_cloudwatch_metric_alarm.analytics_worker_scale_in.treat_missing_data == "notBreaching" &&
+      length(aws_cloudwatch_metric_alarm.analytics_worker_scale_in.metric_query) == 3 &&
+      one([for q in aws_cloudwatch_metric_alarm.analytics_worker_scale_in.metric_query : q.expression if q.id == "e_total"]) == "m_visible + m_inflight" &&
+      !strcontains(one([for q in aws_cloudwatch_metric_alarm.analytics_worker_scale_in.metric_query : q.expression if q.id == "e_total"]), "FILL") &&
+      one([for q in aws_cloudwatch_metric_alarm.analytics_worker_scale_in.metric_query : q.metric[0].metric_name if q.id == "m_visible"]) == "ApproximateNumberOfMessagesVisible" &&
+      one([for q in aws_cloudwatch_metric_alarm.analytics_worker_scale_in.metric_query : q.metric[0].metric_name if q.id == "m_inflight"]) == "ApproximateNumberOfMessagesNotVisible"
+    )
+    error_message = "Worker scaling alarms must enforce 0->1 (visible>=1 for 1m, notBreaching) and 1->0 (m_visible + m_inflight <= 0 for 15m without FILL, notBreaching)."
   }
 
   # 7. db-init one-off task: PGSSLMODE=verify-full, RDS master secret + 3 app DB secrets, zero portMappings, zero ECS service, zero ECS Exec SSM policy by default
@@ -263,4 +318,18 @@ run "services_module_rejects_invalid_architecture" {
   }
 
   expect_failures = [var.fargate_cpu_architecture]
+}
+
+run "services_module_rejects_nonzero_worker_min_capacity" {
+  command = plan
+
+  module {
+    source = "./modules/services"
+  }
+
+  variables {
+    worker_min_capacity = 1
+  }
+
+  expect_failures = [var.worker_min_capacity]
 }

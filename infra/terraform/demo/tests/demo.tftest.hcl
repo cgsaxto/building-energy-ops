@@ -91,6 +91,12 @@ mock_provider "aws" {
       arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/mock-AbCdEf"
     }
   }
+
+  mock_resource "aws_appautoscaling_policy" {
+    defaults = {
+      arn = "arn:aws:autoscaling:eu-west-1:123456789012:scalingPolicy:0192a000-0000-7000-8000-000000000001:resource/ecs/service/energyops-demo-cluster/energyops-demo-analytics-worker:policyName/mock"
+    }
+  }
 }
 
 variables {
@@ -159,8 +165,8 @@ run "applies_and_destroys_cleanly_without_public_dns" {
   }
 
   assert {
-    condition     = output.ecs_cluster_name == "energyops-demo-cluster" && length(output.ecs_service_names) == 4 && length(output.ecs_task_definition_arns) == 5 && length(output.log_group_names) == 5
-    error_message = "Demo root must wire modules/services cleanly with 4 ECS services, 5 task definitions (incl. db-init), and 5 KMS log groups."
+    condition     = output.ecs_cluster_name == "energyops-demo-cluster" && length(output.ecs_service_names) == 4 && length(output.ecs_task_definition_arns) == 5 && length(output.log_group_names) == 5 && length(output.sqs_queue_names) == 4 && length(output.worker_scaling_alarm_names) == 2
+    error_message = "Demo root must wire modules/services cleanly with 4 ECS services, 5 task definitions (incl. db-init), 5 KMS log groups, 4 SQS queue names, and 2 worker scaling alarms."
   }
 }
 

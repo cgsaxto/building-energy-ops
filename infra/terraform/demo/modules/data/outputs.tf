@@ -8,6 +8,16 @@ output "app_bucket_arn" {
   value       = aws_s3_bucket.app.arn
 }
 
+output "sqs_queue_names" {
+  description = "Map of queue key to SQS queue name (for CloudWatch Alarm dimensions)."
+  value = {
+    analysis_requests     = aws_sqs_queue.analysis_requests.name
+    analysis_requests_dlq = aws_sqs_queue.analysis_requests_dlq.name
+    analysis_results      = aws_sqs_queue.analysis_results.name
+    analysis_results_dlq  = aws_sqs_queue.analysis_results_dlq.name
+  }
+}
+
 output "sqs_queue_urls" {
   description = "Map of queue key to SQS queue URL."
   value = {

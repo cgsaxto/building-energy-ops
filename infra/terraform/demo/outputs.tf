@@ -138,6 +138,11 @@ output "app_bucket_arn" {
   value       = module.data.app_bucket_arn
 }
 
+output "sqs_queue_names" {
+  description = "Map of SQS queue names (analysis_requests, analysis_results, and both DLQs)."
+  value       = module.data.sqs_queue_names
+}
+
 output "sqs_queue_urls" {
   description = "Map of SQS queue URLs (analysis_requests, analysis_results, and both DLQs)."
   value       = module.data.sqs_queue_urls
@@ -196,4 +201,9 @@ output "ecs_task_definition_arns" {
 output "log_group_names" {
   description = "Map of workload name to KMS-encrypted CloudWatch Log Group name."
   value       = module.services.log_group_names
+}
+
+output "worker_scaling_alarm_names" {
+  description = "Map of CloudWatch scaling alarm names for analytics-worker (scale_out, scale_in)."
+  value       = module.services.worker_scaling_alarm_names
 }

@@ -283,3 +283,69 @@ variable "enable_container_insights" {
   type        = bool
   default     = false
 }
+
+variable "request_queue_name" {
+  description = "SQS queue name monitored by analytics-worker scale-from-zero CloudWatch alarms."
+  type        = string
+  default     = "analysis-requests"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]{1,80}$", var.request_queue_name))
+    error_message = "request_queue_name must be a valid SQS queue name (1-80 alphanumeric, hyphen, or underscore characters)."
+  }
+}
+
+variable "worker_min_capacity" {
+  description = "Minimum ECS desired task count for analytics-worker (0 enables scale-to-zero)."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.worker_min_capacity == 0
+    error_message = "worker_min_capacity must be 0 so analytics-worker scales to zero when idle."
+  }
+}
+
+variable "worker_max_capacity" {
+  description = "Maximum ECS desired task count for analytics-worker (Step 5 caps capacity at 1)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.worker_max_capacity >= 1 && var.worker_max_capacity <= 10
+    error_message = "worker_max_capacity must be between 1 and 10."
+  }
+}
+
+variable "worker_scale_out_evaluation_periods" {
+  description = "Consecutive 1-minute periods with visible messages >= 1 required to scale analytics-worker from 0 to 1."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.worker_scale_out_evaluation_periods >= 1 && var.worker_scale_out_evaluation_periods <= 60
+    error_message = "worker_scale_out_evaluation_periods must be between 1 and 60 minutes."
+  }
+}
+
+variable "worker_scale_in_evaluation_periods" {
+  description = "Consecutive 1-minute periods with visible + in-flight messages == 0 required to scale analytics-worker from 1 to 0."
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.worker_scale_in_evaluation_periods >= 5 && var.worker_scale_in_evaluation_periods <= 120
+    error_message = "worker_scale_in_evaluation_periods must be between 5 and 120 minutes."
+  }
+}
+
+variable "worker_scaling_cooldown_seconds" {
+  description = "Cooldown in seconds after an analytics-worker Step Scaling activity."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.worker_scaling_cooldown_seconds >= 0 && var.worker_scaling_cooldown_seconds <= 3600
+    error_message = "worker_scaling_cooldown_seconds must be between 0 and 3600 seconds."
+  }
+}

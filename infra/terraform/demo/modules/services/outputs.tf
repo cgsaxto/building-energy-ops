@@ -33,3 +33,19 @@ output "task_definition_arns" {
     db-init          = aws_ecs_task_definition.db_init.arn
   }
 }
+
+output "worker_scaling_policy_arns" {
+  description = "Map of analytics-worker Step Scaling policy ARNs (scale_out, scale_in)."
+  value = {
+    scale_out = aws_appautoscaling_policy.analytics_worker_scale_out.arn
+    scale_in  = aws_appautoscaling_policy.analytics_worker_scale_in.arn
+  }
+}
+
+output "worker_scaling_alarm_names" {
+  description = "Map of CloudWatch alarm names driving analytics-worker scale-from-zero (scale_out, scale_in)."
+  value = {
+    scale_out = aws_cloudwatch_metric_alarm.analytics_worker_scale_out.alarm_name
+    scale_in  = aws_cloudwatch_metric_alarm.analytics_worker_scale_in.alarm_name
+  }
+}
