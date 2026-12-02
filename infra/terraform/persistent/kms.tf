@@ -32,13 +32,33 @@ locals {
             "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/${var.project_name}/*"
           }
         }
+      },
+      {
+        Sid    = "AllowCloudWatchAlarmsSnsEncryption"
+        Effect = "Allow"
+        Principal = {
+          Service = "cloudwatch.amazonaws.com"
+        }
+        Action = [
+          "kms:Decrypt",
+          "kms:GenerateDataKey*",
+        ]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+          }
+          ArnLike = {
+            "aws:SourceArn" = "arn:aws:cloudwatch:${var.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:*"
+          }
+        }
       }
     ]
   })
 }
 
 resource "aws_kms_key" "main" {
-  description             = "Customer-managed KMS key for ${var.project_name} state, ECR, S3, RDS, SQS, Secrets Manager, and logs"
+  description             = "Customer-managed KMS key for ${var.project_name} state, ECR, S3, RDS, SQS, Secrets Manager, SNS, and logs"
   deletion_window_in_days = 30
   enable_key_rotation     = true
   policy                  = local.kms_key_policy

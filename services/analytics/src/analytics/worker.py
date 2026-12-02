@@ -23,6 +23,7 @@ import logging
 import os
 import signal
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -262,6 +263,37 @@ class SqsQueue:
         )
 
 
+def install_stop_signals() -> Callable[[], bool]:
+    """Installs SIGTERM/SIGINT handlers and returns a predicate that turns False once a stop is requested."""
+    running = True
+
+    def stop(*_) -> None:
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    return lambda: running
+
+
+def run_loop(
+    store: BlobStore,
+    requests: Queue,
+    results: Queue,
+    version: str,
+    metrics: WorkerMetrics,
+    heartbeat: Path,
+    should_run: Callable[[], bool],
+    wait_seconds: int = 10,
+) -> None:
+    """Long-polls requests until ``should_run`` turns False, finishing any in-flight message first."""
+    while should_run():
+        heartbeat.touch()
+        metrics.polled()
+        for message in requests.receive(wait_seconds=wait_seconds):
+            process(message, store, requests, results, version, metrics)
+
+
 def main() -> None:
     """Long-polls analysis-requests until SIGTERM. Endpoints come from the standard AWS environment
     (``AWS_ENDPOINT_URL_S3``/``_SQS`` for S3Mock and ElasticMQ locally)."""
@@ -278,23 +310,12 @@ def main() -> None:
     requests = SqsQueue(sqs, os.environ.get("ANALYTICS_REQUEST_QUEUE", "analysis-requests"))
     results = SqsQueue(sqs, os.environ.get("ANALYTICS_RESULT_QUEUE", "analysis-results"))
     version = model_version()
-    running = True
-
-    def stop(*_):
-        nonlocal running
-        running = False
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
+    should_run = install_stop_signals()
     metrics = WorkerMetrics(prometheus_client.REGISTRY)
     prometheus_client.start_http_server(int(os.environ.get("ANALYTICS_METRICS_PORT", "9100")))
     log.info("worker started, %s", version)
     heartbeat = Path(os.environ.get("ANALYTICS_HEARTBEAT_FILE", HEARTBEAT_FILE))
-    while running:
-        heartbeat.touch()
-        metrics.polled()
-        for message in requests.receive(wait_seconds=10):
-            process(message, store, requests, results, version, metrics)
+    run_loop(store, requests, results, version, metrics, heartbeat, should_run)
 
 
 def process(

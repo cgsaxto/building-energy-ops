@@ -264,10 +264,13 @@ resource "aws_ecs_task_definition" "analytics_worker" {
 
   container_definitions = jsonencode([
     {
-      name         = "analytics-worker"
-      image        = "${var.ecr_repository_urls["analytics"]}:${var.image_tag}"
-      essential    = true
-      command      = ["analytics-worker"]
+      name      = "analytics-worker"
+      image     = "${var.ecr_repository_urls["analytics"]}:${var.image_tag}"
+      essential = true
+      command   = ["analytics-worker"]
+      # Fargate maximum graceful shutdown window: worker catches SIGTERM, finishes its in-flight
+      # job before exiting; if killed after 120 s, SQS redelivers after visibility_timeout (900 s).
+      stopTimeout  = 120
       portMappings = []
       environment = [
         { name = "AWS_REGION", value = var.aws_region },

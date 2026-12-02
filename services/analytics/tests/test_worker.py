@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import signal
 
 import pytest
 from prometheus_client import CollectorRegistry
@@ -230,3 +232,75 @@ def test_an_unreadable_request_is_of_unknown_kind():
     assert kind_of("not json") == "UNKNOWN"
     assert kind_of('{"kind": "DETECTION"}') == "DETECTION"
     assert kind_of('{"kind": "SOMETHING_ELSE"}') == "UNKNOWN"
+
+
+def test_sigterm_finishes_in_flight_job_and_exits_without_polling_again(job, tmp_path):
+    store, first = job
+    second = Message(first.body, receipt="r-2")
+    pending = [first, second]
+    polls = 0
+
+    class DrainingQueue(Queue):
+        def receive(self, wait_seconds):
+            nonlocal polls
+            polls += 1
+            return [pending.pop(0)] if pending else []
+
+    class SignalingStore(Store):
+        def __init__(self, initial: dict[str, bytes]):
+            super().__init__()
+            self.objects = dict(initial)
+
+        def put(self, key, data, content_type):
+            # Simulate ECS scale-in sending SIGTERM while a job is actively running.
+            os.kill(os.getpid(), signal.SIGTERM)
+            super().put(key, data, content_type)
+
+    requests, results = DrainingQueue(), Queue()
+    signaling_store = SignalingStore(store.objects)
+    registry = CollectorRegistry()
+    heartbeat = tmp_path / "analytics-worker.alive"
+
+    prev_term = signal.getsignal(signal.SIGTERM)
+    prev_int = signal.getsignal(signal.SIGINT)
+    try:
+        should_run = worker.install_stop_signals()
+        worker.run_loop(
+            signaling_store,
+            requests,
+            results,
+            "test",
+            WorkerMetrics(registry),
+            heartbeat,
+            should_run,
+            wait_seconds=0,
+        )
+    finally:
+        signal.signal(signal.SIGTERM, prev_term)
+        signal.signal(signal.SIGINT, prev_int)
+
+    assert polls == 1
+    assert f"jobs/{JOB}/results.json" in signaling_store.objects
+    assert len(results.sent) == 1
+    assert requests.deleted == ["r-1"]
+    assert pending == [second]
+    assert heartbeat.exists()
+    assert _count(registry, "analytics_worker_jobs_total", kind="DETECTION", outcome="computed") == 1
+
+
+def test_sqs_queue_receives_at_most_one_message_per_poll():
+    captured: list[dict] = []
+
+    class FakeSqsClient:
+        def get_queue_url(self, QueueName):  # noqa: N803 (matches boto3 SQS parameter name)
+            return {"QueueUrl": f"https://sqs.eu-west-1.amazonaws.com/123456789012/{QueueName}"}
+
+        def receive_message(self, **kwargs):
+            captured.append(kwargs)
+            return {"Messages": []}
+
+    queue = worker.SqsQueue(FakeSqsClient(), "analysis-requests")
+    assert queue.receive(wait_seconds=10) == []
+    assert len(captured) == 1
+    assert captured[0]["MaxNumberOfMessages"] == 1
+    assert captured[0]["WaitTimeSeconds"] == 10

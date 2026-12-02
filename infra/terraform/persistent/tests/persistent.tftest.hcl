@@ -85,8 +85,15 @@ run "defaults_skip_public_dns_acm_ses_domain_and_budget" {
   }
 
   assert {
-    condition     = aws_kms_key.main.enable_key_rotation == true && strcontains(aws_kms_key.main.policy, "arn:aws:iam::123456789012:root") && strcontains(aws_kms_key.main.policy, "logs.eu-west-1.amazonaws.com")
-    error_message = "Shared KMS key must enable rotation and grant account root + scoped CloudWatch Logs access."
+    condition = (
+      aws_kms_key.main.enable_key_rotation == true &&
+      strcontains(aws_kms_key.main.policy, "arn:aws:iam::123456789012:root") &&
+      strcontains(aws_kms_key.main.policy, "logs.eu-west-1.amazonaws.com") &&
+      strcontains(aws_kms_key.main.policy, "cloudwatch.amazonaws.com") &&
+      strcontains(aws_kms_key.main.policy, "aws:SourceAccount") &&
+      strcontains(aws_kms_key.main.policy, "arn:aws:cloudwatch:eu-west-1:123456789012:alarm:*")
+    )
+    error_message = "Shared KMS key must enable rotation and grant account root + scoped CloudWatch Logs and CloudWatch Alarm SNS access."
   }
 
   assert {

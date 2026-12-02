@@ -96,4 +96,5 @@ module "services" {
   notification_from_email    = var.notification_from_email
   service_desired_counts     = var.service_desired_counts
   enable_execute_command     = var.enable_execute_command
+  request_queue_name         = module.data.sqs_queue_names["analysis_requests"]
 }
