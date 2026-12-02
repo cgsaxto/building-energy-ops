@@ -197,12 +197,14 @@ def load_rendered_policies(demo_dir: Path, json_file: Path | None) -> dict[str, 
             "aws_iam_role_policy.core_api_s3",
             "aws_iam_role_policy.core_api_kms",
             "aws_iam_role_policy.core_api_sqs",
+            "aws_iam_role_policy.core_api_telemetry",
         ):
             policies["core_api"].append(json.loads(vals["policy"]))
         elif addr in (
             "aws_iam_role_policy.analytics_worker_s3",
             "aws_iam_role_policy.analytics_worker_kms",
             "aws_iam_role_policy.analytics_worker_sqs",
+            "aws_iam_role_policy.analytics_worker_telemetry",
         ):
             policies["worker"].append(json.loads(vals["policy"]))
         elif res["type"] == "aws_iam_role_policy" and res["name"] == "execution_secrets":
@@ -212,8 +214,8 @@ def load_rendered_policies(demo_dir: Path, json_file: Path | None) -> dict[str, 
         elif res["type"] == "aws_sqs_queue_policy" and res["name"] == "deny_insecure_transport":
             policies["sqs_queue_policies"][res["index"]] = json.loads(vals["policy"])
 
-    assert len(policies["core_api"]) == 3, f"Expected 3 core-api policies, got {len(policies['core_api'])}"
-    assert len(policies["worker"]) == 3, f"Expected 3 worker policies, got {len(policies['worker'])}"
+    assert len(policies["core_api"]) == 4, f"Expected 4 core-api policies, got {len(policies['core_api'])}"
+    assert len(policies["worker"]) == 4, f"Expected 4 worker policies, got {len(policies['worker'])}"
     assert policies["s3_bucket_policy"] is not None, "Missing S3 bucket policy in test_state"
     assert len(policies["sqs_queue_policies"]) == 4, f"Expected 4 SQS queue policies, got {len(policies['sqs_queue_policies'])}"
     return policies
@@ -376,6 +378,15 @@ def run_assertions(policies: dict[str, Any]) -> int:
 
     check(evaluate_policy_set([exec_pols["demo-runner"]], "secretsmanager:GetSecretValue", SECRET_ARNS["keycloak_clients"]), "ALLOW", "demo-runner exec reads keycloak_clients")
     check(evaluate_policy_set([exec_pols["demo-runner"]], "secretsmanager:GetSecretValue", SECRET_ARNS["db_app"]), "IMPLICIT_DENY", "demo-runner exec denied db_app")
+
+    # --- 7. Step 6 ADOT sidecar telemetry least-privilege matrix ---
+    for role_name, role_policies in (("core-api", core), ("analytics-worker", worker)):
+        check(evaluate_policy_set(role_policies, "cloudwatch:PutMetricData", "*"), "ALLOW", f"{role_name} cloudwatch:PutMetricData")
+        check(evaluate_policy_set(role_policies, "xray:PutTraceSegments", "*"), "ALLOW", f"{role_name} xray:PutTraceSegments")
+        check(evaluate_policy_set(role_policies, "xray:PutTelemetryRecords", "*"), "ALLOW", f"{role_name} xray:PutTelemetryRecords")
+        check(evaluate_policy_set(role_policies, "cloudwatch:DeleteAlarms", "*"), "IMPLICIT_DENY", f"{role_name} cloudwatch:DeleteAlarms denied")
+        check(evaluate_policy_set(role_policies, "xray:UpdateTraceSegmentDestination", "*"), "IMPLICIT_DENY", f"{role_name} xray:UpdateTraceSegmentDestination denied")
+        check(evaluate_policy_set(role_policies, "logs:PutLogEvents", "*"), "IMPLICIT_DENY", f"{role_name} logs:PutLogEvents denied on task role")
 
     return checks
 

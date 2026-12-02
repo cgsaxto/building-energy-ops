@@ -135,3 +135,20 @@ variable "budget_alert_emails" {
   type        = set(string)
   default     = []
 }
+
+variable "enable_xray_transaction_search" {
+  description = "Enable account-level CloudWatch/X-Ray Transaction Search (routes OTLP spans into aws/spans in eu-west-1)."
+  type        = bool
+  default     = true
+}
+
+variable "xray_indexing_percentage" {
+  description = "Percentage (0-100) of spans indexed for X-Ray Transaction Search (defaults to 100.0 for low-volume demo traces per ADR-0025)."
+  type        = number
+  default     = 100.0
+
+  validation {
+    condition     = var.xray_indexing_percentage >= 0 && var.xray_indexing_percentage <= 100
+    error_message = "xray_indexing_percentage must be between 0 and 100."
+  }
+}

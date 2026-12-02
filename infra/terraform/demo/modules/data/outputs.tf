@@ -82,17 +82,19 @@ output "execution_role_arns" {
 output "core_api_iam_policies" {
   description = "Rendered non-sensitive IAM policy JSON documents for the core-api task role (for automated verification)."
   value = {
-    s3  = local.core_api_s3_policy
-    kms = local.core_api_kms_policy
-    sqs = local.core_api_sqs_policy
+    s3        = local.core_api_s3_policy
+    kms       = local.core_api_kms_policy
+    sqs       = local.core_api_sqs_policy
+    telemetry = local.telemetry_otlp_policy
   }
 }
 
 output "analytics_worker_iam_policies" {
   description = "Rendered non-sensitive IAM policy JSON documents for the analytics-worker task role (for automated verification)."
   value = {
-    s3  = local.worker_s3_policy
-    kms = local.worker_kms_policy
-    sqs = local.worker_sqs_policy
+    s3        = local.worker_s3_policy
+    kms       = local.worker_kms_policy
+    sqs       = local.worker_sqs_policy
+    telemetry = local.telemetry_otlp_policy
   }
 }

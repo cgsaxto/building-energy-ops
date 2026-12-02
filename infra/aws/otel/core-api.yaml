@@ -1,0 +1,80 @@
+# AWS Distro for OpenTelemetry (ADOT) Collector sidecar configuration for core-api (ECS Fargate ARM64).
+# - Receives OTLP/HTTP traces strictly on loopback 127.0.0.1:4318 (zero external/cross-task exposure).
+# - Scrapes Spring Boot Actuator Prometheus metrics strictly on loopback 127.0.0.1:8081/actuator/prometheus
+#   every 60s with an explicit RE2 allowlist (NFR-05 metrics only) to control CloudWatch OTLP volume.
+# - Signs outgoing requests via SigV4 using the ECS Task Role (cloudwatch:PutMetricData, xray:PutTraceSegments).
+# - Fallback note: if live eu-west-1 spike reveals any OTLP metrics limitation, switch exporters.otlphttp/metrics
+#   to awsemf (see infra/aws/otel/README.md).
+
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+  sigv4auth/metrics:
+    region: eu-west-1
+    service: monitoring
+  sigv4auth/traces:
+    region: eu-west-1
+    service: xray
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: core-api
+          scrape_interval: 60s
+          scrape_timeout: 10s
+          metrics_path: /actuator/prometheus
+          static_configs:
+            - targets: ["127.0.0.1:8081"]
+          metric_relabel_configs:
+            # 1. Explicit allowlist of NFR-05 + runtime metrics matching infra/compose/grafana/dashboards.py.
+            - source_labels: [__name__]
+              regex: "(energyops_import_lag_seconds|energyops_import_batch_duration_seconds(_bucket|_count|_sum)?|energyops_analysis_job_duration_seconds(_bucket|_count|_sum)?|energyops_analysis_jobs_queued|energyops_analysis_jobs_stuck|energyops_sqs_queue_messages|energyops_sqs_dlq_messages|energyops_cases_open|http_server_requests_seconds(_bucket|_count|_sum)?|jvm_memory_(used|max)_bytes|hikaricp_connections_(active|pending))"
+              action: keep
+            # 2. Restrict HTTP request metrics strictly to /api/* routes (drop /actuator/*, 404 probes, etc.).
+            - source_labels: [__name__, uri]
+              regex: "(energyops_.*|jvm_memory_(used|max)_bytes|hikaricp_connections_(active|pending));.*|http_server_requests_seconds(_bucket|_count|_sum)?;(/api/.*)"
+              action: keep
+            # 3. Keep JVM heap memory only (drop nonheap pools to limit series cardinality).
+            - source_labels: [__name__, area]
+              regex: "jvm_memory_(used|max)_bytes;nonheap"
+              action: drop
+
+processors:
+  memory_limiter:
+    check_interval: 2s
+    limit_mib: 150
+    spike_limit_mib: 40
+  batch:
+    send_batch_size: 200
+    timeout: 10s
+
+exporters:
+  otlphttp/metrics:
+    metrics_endpoint: https://monitoring.eu-west-1.amazonaws.com/v1/metrics
+    auth:
+      authenticator: sigv4auth/metrics
+  otlphttp/traces:
+    traces_endpoint: https://xray.eu-west-1.amazonaws.com/v1/traces
+    auth:
+      authenticator: sigv4auth/traces
+
+service:
+  extensions: [health_check, sigv4auth/metrics, sigv4auth/traces]
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/metrics]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/traces]

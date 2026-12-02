@@ -87,3 +87,13 @@ output "monthly_budget_name" {
   description = "Name of the monthly AWS Budgets alert (null when budget_alert_emails is empty)."
   value       = length(aws_budgets_budget.monthly) > 0 ? aws_budgets_budget.monthly[0].name : null
 }
+
+output "xray_transaction_search_enabled" {
+  description = "Whether account-level CloudWatch/X-Ray Transaction Search is enabled in eu-west-1."
+  value       = var.enable_xray_transaction_search
+}
+
+output "xray_indexing_percentage" {
+  description = "Configured Transaction Search indexing percentage (null when Transaction Search is disabled)."
+  value       = var.enable_xray_transaction_search ? var.xray_indexing_percentage : null
+}

@@ -59,6 +59,8 @@ FORBIDDEN_DEMO_RESOURCES=(
   'resource[[:space:]]+"aws_ses_email_identity"'
   'resource[[:space:]]+"aws_iam_openid_connect_provider"'
   'resource[[:space:]]+"aws_budgets_budget"'
+  'resource[[:space:]]+"aws_xray_trace_segment_destination"'
+  'resource[[:space:]]+"aws_xray_indexing_rule"'
 )
 
 for pattern in "${FORBIDDEN_DEMO_RESOURCES[@]}"; do
