@@ -1,0 +1,70 @@
+# AWS Distro for OpenTelemetry (ADOT) Collector sidecar configuration for analytics-worker (ECS Fargate ARM64).
+# - Receives OTLP/HTTP traces strictly on loopback 127.0.0.1:4318 (zero external/cross-task exposure).
+# - Scrapes analytics-worker prometheus_client metrics strictly on loopback 127.0.0.1:9100/metrics
+#   every 60s with an explicit RE2 allowlist (3 worker NFR-05 metrics only; drops Python GC/process series).
+# - Signs outgoing requests via SigV4 using the ECS Task Role (cloudwatch:PutMetricData, xray:PutTraceSegments).
+
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+  sigv4auth/metrics:
+    region: eu-west-1
+    service: monitoring
+  sigv4auth/traces:
+    region: eu-west-1
+    service: xray
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: analytics-worker
+          scrape_interval: 60s
+          scrape_timeout: 10s
+          metrics_path: /metrics
+          static_configs:
+            - targets: ["127.0.0.1:9100"]
+          metric_relabel_configs:
+            # Explicit allowlist matching docs/observability.md (drops python_gc_* and process_* noise).
+            - source_labels: [__name__]
+              regex: "(analytics_worker_jobs_total|analytics_worker_job_duration_seconds(_bucket|_count|_sum)?|analytics_worker_last_poll_timestamp_seconds)"
+              action: keep
+
+processors:
+  memory_limiter:
+    check_interval: 2s
+    limit_mib: 150
+    spike_limit_mib: 40
+  batch:
+    send_batch_size: 200
+    timeout: 10s
+
+exporters:
+  otlphttp/metrics:
+    metrics_endpoint: https://monitoring.eu-west-1.amazonaws.com/v1/metrics
+    auth:
+      authenticator: sigv4auth/metrics
+  otlphttp/traces:
+    traces_endpoint: https://xray.eu-west-1.amazonaws.com/v1/traces
+    auth:
+      authenticator: sigv4auth/traces
+
+service:
+  extensions: [health_check, sigv4auth/metrics, sigv4auth/traces]
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/metrics]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/traces]

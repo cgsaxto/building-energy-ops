@@ -233,6 +233,30 @@ locals {
     ]
   })
 
+  # --- Step 6 ADOT sidecar telemetry policy (attached strictly to core-api & analytics-worker task roles) ---
+  # CloudWatch OTLP (/v1/metrics) uses SigV4 service "monitoring" with cloudwatch:PutMetricData and
+  # has no classic namespace condition; X-Ray OTLP (/v1/traces) uses PutTraceSegments/PutTelemetryRecords.
+  telemetry_otlp_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "AllowCloudWatchOtlpMetrics"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:PutMetricData"]
+        Resource = "*"
+      },
+      {
+        Sid    = "AllowXRayOtlpTraces"
+        Effect = "Allow"
+        Action = [
+          "xray:PutTraceSegments",
+          "xray:PutTelemetryRecords",
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+
   # --- Per-service ECS execution role secret scoping ---
   minimal_task_services = toset(["web", "keycloak", "db-init", "demo-runner"])
 
@@ -296,9 +320,15 @@ resource "aws_iam_role_policy" "core_api_sqs" {
   policy = local.core_api_sqs_policy
 }
 
+resource "aws_iam_role_policy" "core_api_telemetry" {
+  name   = "telemetry-cloudwatch-otlp"
+  role   = aws_iam_role.core_api_task.id
+  policy = local.telemetry_otlp_policy
+}
+
 resource "aws_iam_role" "analytics_worker_task" {
   name               = "${var.name_prefix}-analytics-worker-task"
-  description        = "Least-privilege ECS task role for analytics-worker (S3 jobs/* + ListBucket, SQS, KMS)"
+  description        = "Least-privilege ECS task role for analytics-worker (S3 jobs/* + ListBucket, SQS, KMS, OTLP telemetry)"
   assume_role_policy = local.testable_task_trust
 }
 
@@ -318,6 +348,12 @@ resource "aws_iam_role_policy" "analytics_worker_sqs" {
   name   = "sqs-scoped-access"
   role   = aws_iam_role.analytics_worker_task.id
   policy = local.worker_sqs_policy
+}
+
+resource "aws_iam_role_policy" "analytics_worker_telemetry" {
+  name   = "telemetry-cloudwatch-otlp"
+  role   = aws_iam_role.analytics_worker_task.id
+  policy = local.telemetry_otlp_policy
 }
 
 resource "aws_iam_role" "minimal_task" {

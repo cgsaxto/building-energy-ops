@@ -130,6 +130,22 @@ run "defaults_skip_public_dns_acm_ses_domain_and_budget" {
     condition     = strcontains(aws_iam_role_policy.github_plan_state.policy, "/*.tflock") && !strcontains(aws_iam_role_policy.github_plan_state.policy, "*.tfstate") && aws_iam_role_policy_attachment.github_plan_readonly.policy_arn == "arn:aws:iam::aws:policy/ReadOnlyAccess"
     error_message = "GitHub plan role must have ReadOnlyAccess and write/delete only native S3 lockfiles (*.tflock)."
   }
+
+  assert {
+    condition = (
+      length(aws_cloudwatch_log_resource_policy.xray_transaction_search) == 1 &&
+      strcontains(aws_cloudwatch_log_resource_policy.xray_transaction_search[0].policy_document, "xray.amazonaws.com") &&
+      strcontains(aws_cloudwatch_log_resource_policy.xray_transaction_search[0].policy_document, "log-group:aws/spans:*") &&
+      strcontains(aws_cloudwatch_log_resource_policy.xray_transaction_search[0].policy_document, "aws:SourceAccount") &&
+      strcontains(aws_cloudwatch_log_resource_policy.xray_transaction_search[0].policy_document, "arn:aws:xray:eu-west-1:123456789012:*") &&
+      length(aws_xray_trace_segment_destination.main) == 1 &&
+      aws_xray_trace_segment_destination.main[0].destination == "CloudWatchLogs" &&
+      length(aws_xray_indexing_rule.default) == 1 &&
+      aws_xray_indexing_rule.default[0].name == "Default" &&
+      aws_xray_indexing_rule.default[0].rule[0].probabilistic[0].desired_sampling_percentage == 100
+    )
+    error_message = "Persistent stack must enable account-level X-Ray Transaction Search (CloudWatchLogs + aws/spans resource policy + 100% default indexing)."
+  }
 }
 
 run "with_console_example_test_creates_dns_acm_ses_and_budget" {
@@ -231,4 +247,14 @@ run "rejects_wildcard_github_oidc_ref" {
   }
 
   expect_failures = [var.github_oidc_allowed_refs]
+}
+
+run "rejects_out_of_range_xray_indexing_percentage" {
+  command = plan
+
+  variables {
+    xray_indexing_percentage = 150
+  }
+
+  expect_failures = [var.xray_indexing_percentage]
 }

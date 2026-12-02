@@ -300,6 +300,27 @@ run "data_module_enforces_s3_sqs_rds_secrets_iam_and_destroys_cleanly" {
     )
     error_message = "ECS execution roles must isolate Secrets Manager read access strictly per service (only db-init reads RDS master secret; analytics-worker and web read none)."
   }
+
+  # 10. Step 6 ADOT sidecar telemetry permissions strictly on core-api & analytics-worker task roles
+  assert {
+    condition = (
+      alltrue([
+        for pol in [aws_iam_role_policy.core_api_telemetry.policy, aws_iam_role_policy.analytics_worker_telemetry.policy] : (
+          length([
+            for st in jsondecode(pol).Statement : st
+            if st.Sid == "AllowCloudWatchOtlpMetrics" && toset(st.Action) == toset(["cloudwatch:PutMetricData"]) && st.Resource == "*" && !contains(keys(st), "Condition")
+          ]) == 1 &&
+          length([
+            for st in jsondecode(pol).Statement : st
+            if st.Sid == "AllowXRayOtlpTraces" && toset(st.Action) == toset(["xray:PutTraceSegments", "xray:PutTelemetryRecords"]) && st.Resource == "*"
+          ]) == 1 &&
+          !strcontains(pol, "DeleteAlarms") &&
+          !strcontains(pol, "logs:")
+        )
+      ])
+    )
+    error_message = "Both core-api and analytics-worker task roles must allow only cloudwatch:PutMetricData (unconditioned for OTLP) and xray:PutTraceSegments/PutTelemetryRecords."
+  }
 }
 
 run "data_module_allows_explicit_operator_role_assumption_when_configured" {
