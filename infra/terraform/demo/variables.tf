@@ -224,3 +224,20 @@ variable "enable_execute_command" {
   type        = bool
   default     = false
 }
+
+variable "alarm_notification_emails" {
+  description = "Optional operator email addresses subscribed to the KMS-encrypted SNS operational alerts topic (empty by default)."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for e in var.alarm_notification_emails : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", e))])
+    error_message = "Every entry in alarm_notification_emails must be a valid email address."
+  }
+}
+
+variable "enable_import_lag_alarm" {
+  description = "Enable ImportLagHigh CloudWatch alarm (disabled by default because the Brightwater demo dataset ends in October 2026)."
+  type        = bool
+  default     = false
+}

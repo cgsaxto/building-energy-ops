@@ -12,3 +12,8 @@ notification_from_email  = "noreply@example.test"
 
 # Optional: narrow ALB ingress to your own /32 IP during a live demonstration.
 # alb_ingress_cidrs = ["203.0.113.10/32"]
+
+# Optional: subscribe operator email(s) to the KMS-encrypted SNS alerts topic (requires confirmation click).
+# alarm_notification_emails = ["ops@example.com"]
+# Keep false for the Brightwater demo dataset (data stops in October 2026).
+enable_import_lag_alarm = false

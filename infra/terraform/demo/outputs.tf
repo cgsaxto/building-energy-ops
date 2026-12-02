@@ -207,3 +207,18 @@ output "worker_scaling_alarm_names" {
   description = "Map of CloudWatch scaling alarm names for analytics-worker (scale_out, scale_in)."
   value       = module.services.worker_scaling_alarm_names
 }
+
+output "alerts_topic_arn" {
+  description = "ARN of the KMS-encrypted SNS topic receiving operational CloudWatch alarm notifications."
+  value       = module.observability.alerts_topic_arn
+}
+
+output "operational_alarm_names" {
+  description = "Map of active operational CloudWatch alarm names (SQS oldest-message age + both DLQs; ImportLagHigh disabled by default)."
+  value       = module.observability.operational_alarm_names
+}
+
+output "import_lag_alarm_enabled" {
+  description = "Whether the ImportLagHigh CloudWatch alarm is enabled (false by default for the Oct 2026 demo dataset)."
+  value       = module.observability.import_lag_alarm_enabled
+}
