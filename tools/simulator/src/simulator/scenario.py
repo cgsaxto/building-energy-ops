@@ -168,7 +168,13 @@ class Api:
         return payload["access_token"]
 
     def call(
-        self, method: str, path: str, user: str, body: dict | None = None, etag: str | None = None
+        self,
+        method: str,
+        path: str,
+        user: str,
+        body: dict | None = None,
+        etag: str | None = None,
+        timeout: float = 60.0,
     ) -> tuple[int, dict | list | None, str | None]:
         headers = {"Authorization": f"Bearer {self.token(user)}", "Content-Type": "application/json"}
         if etag:
@@ -176,7 +182,7 @@ class Api:
         data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
         request = urllib.request.Request(self.api + path, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=60) as r:
+            with urllib.request.urlopen(request, timeout=timeout) as r:
                 text = r.read().decode()
                 return r.status, json.loads(text) if text else None, r.headers.get("ETag")
         except urllib.error.HTTPError as e:

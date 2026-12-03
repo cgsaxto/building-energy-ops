@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
 import sys
 from pathlib import Path
@@ -78,6 +79,20 @@ def main(argv: list[str] | None = None) -> int:
         "--tail-bytes", type=int, default=900_000, help="how much of each station file to read, from its end"
     )
 
+    imp_weather = sub.add_parser(
+        "import-weather",
+        help="trigger Met Éireann station import directly against core-api (avoids ALB/nginx 60 s timeout in VPC)",
+    )
+    imp_weather.add_argument("--api", default=os.environ.get("API_URL") or replay.DEFAULT_API)
+    imp_weather.add_argument("--keycloak-url", default=os.environ.get("KEYCLOAK_URL") or replay.DEFAULT_KEYCLOAK_URL)
+    imp_weather.add_argument("--keycloak-realm", default=os.environ.get("KEYCLOAK_REALM") or replay.DEFAULT_REALM)
+    imp_weather.add_argument("--token-url", default=os.environ.get("TOKEN_URL") or None)
+    imp_weather.add_argument("--demo-client-id", default=os.environ.get("DEMO_CLIENT_ID") or "energyops-console")
+    imp_weather.add_argument("--demo-client-secret", default=os.environ.get("DEMO_CLIENT_SECRET") or None)
+    imp_weather.add_argument("--user", default=os.environ.get("DEMO_USER") or "energy.manager")
+    imp_weather.add_argument("--demo-password", default=os.environ.get("DEMO_PASSWORD") or "demo")
+    imp_weather.add_argument("--timeout", type=float, default=600.0, help="HTTP read timeout in seconds (default 600)")
+
     args = parser.parse_args(argv)
     if args.command == "generate":
         scenario = presets.PRESETS[args.preset]()
@@ -129,6 +144,27 @@ def main(argv: list[str] | None = None) -> int:
         b = benchmark.create(args.seed, args.buildings)
         benchmark.generate(b, weather.Weather.load(args.weather), args.out)
         print(f"benchmark: {len(b.buildings)} buildings, {len(b.faults)} faults in {args.out}")
+    elif args.command == "import-weather":
+        from simulator import scenario
+
+        token_url = args.token_url or replay.token_url_for(args.keycloak_url, args.keycloak_realm)
+        api = scenario.Api(
+            args.api,
+            token_url,
+            client_id=args.demo_client_id,
+            client_secret=args.demo_client_secret,
+            password=args.demo_password,
+        )
+        status, payload, _ = api.call(
+            "POST",
+            "/api/v1/weather/imports/met-eireann",
+            args.user,
+            timeout=args.timeout,
+        )
+        if not (200 <= status < 300):
+            print(f"FAILED  POST /api/v1/weather/imports/met-eireann returned HTTP {status}", file=sys.stderr)
+            return 1
+        print(json.dumps(payload, indent=2))
     else:
         rows = weather.fetch(args.start, args.end, args.out, tail_bytes=args.tail_bytes)
         print(f"{rows} rows written to {args.out}")

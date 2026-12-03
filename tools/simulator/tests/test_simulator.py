@@ -202,18 +202,25 @@ class _Recorder(http.server.BaseHTTPRequestHandler):
     uploads: list[tuple[str, bytes]] = []
     token_requests: list[tuple[str, dict[str, str]]] = []
     api_calls: list[tuple[str, str, str]] = []
+    weather_status: int = 200
 
     def do_POST(self):  # noqa: N802 (http.server naming)
-        body = self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         if self.path.endswith("/token"):
             form = {k: v[0] for k, v in urllib.parse.parse_qs(body.decode()).items()}
             _Recorder.token_requests.append((self.path, form))
             payload = {"access_token": "t", "expires_in": 300}
+            status = 200
+        elif self.path == "/api/v1/weather/imports/met-eireann":
+            _Recorder.api_calls.append(("POST", self.path, self.headers["Authorization"]))
+            payload = [{"station": "DUBLIN_AIRPORT", "status": "IMPORTED", "rows": 8760}]
+            status = _Recorder.weather_status
         else:
             _Recorder.uploads.append((self.headers["Authorization"], body))
             payload = {"id": str(len(_Recorder.uploads)), "status": "RECEIVED"}
+            status = 202
         data = json.dumps(payload).encode()
-        self.send_response(202 if not self.path.endswith("/token") else 200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -407,3 +414,62 @@ def test_play_story_cli_wires_configurable_demo_and_ingestion_clients(demo, monk
         client_id="meter-ingestion",
         client_secret="ing-secret",
     )
+
+
+def test_import_weather_cli_posts_directly_to_core_api_with_demo_runner_token(monkeypatch, capsys):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setenv("API_URL", base)
+    monkeypatch.setenv("KEYCLOAK_URL", base)
+    monkeypatch.setenv("DEMO_CLIENT_ID", "demo-runner")
+    monkeypatch.setenv("DEMO_CLIENT_SECRET", "runner-secret")
+    monkeypatch.setenv("DEMO_PASSWORD", "aws-password")
+    monkeypatch.delenv("TOKEN_URL", raising=False)
+    try:
+        _Recorder.token_requests.clear()
+        _Recorder.api_calls.clear()
+        _Recorder.weather_status = 200
+        rc = simulator.main(["import-weather", "--timeout", "600"])
+    finally:
+        server.shutdown()
+
+    assert rc == 0
+    assert _Recorder.token_requests == [
+        (
+            "/realms/energyops/protocol/openid-connect/token",
+            {
+                "grant_type": "password",
+                "client_id": "demo-runner",
+                "client_secret": "runner-secret",
+                "username": "energy.manager",
+                "password": "aws-password",
+            },
+        )
+    ]
+    assert _Recorder.api_calls == [("POST", "/api/v1/weather/imports/met-eireann", "Bearer t")]
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == [{"station": "DUBLIN_AIRPORT", "status": "IMPORTED", "rows": 8760}]
+
+
+def test_import_weather_cli_returns_nonzero_on_http_error(monkeypatch, capsys):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setenv("API_URL", base)
+    monkeypatch.setenv("KEYCLOAK_URL", base)
+    monkeypatch.setenv("DEMO_CLIENT_ID", "demo-runner")
+    monkeypatch.setenv("DEMO_CLIENT_SECRET", "runner-secret")
+    monkeypatch.setenv("DEMO_PASSWORD", "aws-password")
+    monkeypatch.delenv("TOKEN_URL", raising=False)
+    try:
+        _Recorder.token_requests.clear()
+        _Recorder.api_calls.clear()
+        _Recorder.weather_status = 403
+        rc = simulator.main(["import-weather"])
+    finally:
+        _Recorder.weather_status = 200
+        server.shutdown()
+
+    assert rc == 1
+    assert "HTTP 403" in capsys.readouterr().err

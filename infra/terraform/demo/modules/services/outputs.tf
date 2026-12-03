@@ -24,13 +24,14 @@ output "service_names" {
 }
 
 output "task_definition_arns" {
-  description = "Map of all five ECS task definition ARNs (including one-off db-init)."
+  description = "Map of all six ECS task definition ARNs (including one-off db-init and demo-runner)."
   value = {
     web              = aws_ecs_task_definition.web.arn
     core-api         = aws_ecs_task_definition.core_api.arn
     keycloak         = aws_ecs_task_definition.keycloak.arn
     analytics-worker = aws_ecs_task_definition.analytics_worker.arn
     db-init          = aws_ecs_task_definition.db_init.arn
+    demo-runner      = aws_ecs_task_definition.demo_runner.arn
   }
 }
 

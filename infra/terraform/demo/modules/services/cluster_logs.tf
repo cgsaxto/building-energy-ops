@@ -9,6 +9,7 @@ locals {
     "keycloak",
     "analytics-worker",
     "db-init",
+    "demo-runner",
     "otel-collector",
   ])
 }

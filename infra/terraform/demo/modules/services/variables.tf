@@ -52,12 +52,12 @@ variable "kms_key_arn" {
 }
 
 variable "ecr_repository_urls" {
-  description = "Map of ECR repository URLs owned by infra/terraform/persistent (must include core-api, analytics, web, keycloak, db-init)."
+  description = "Map of ECR repository URLs owned by infra/terraform/persistent (must include core-api, analytics, web, keycloak, db-init, demo-runner)."
   type        = map(string)
 
   validation {
-    condition     = alltrue([for k in ["core-api", "analytics", "web", "keycloak", "db-init"] : contains(keys(var.ecr_repository_urls), k)])
-    error_message = "ecr_repository_urls must provide URLs for core-api, analytics, web, keycloak, and db-init."
+    condition     = alltrue([for k in ["core-api", "analytics", "web", "keycloak", "db-init", "demo-runner"] : contains(keys(var.ecr_repository_urls), k)])
+    error_message = "ecr_repository_urls must provide URLs for core-api, analytics, web, keycloak, db-init, and demo-runner."
   }
 }
 
@@ -97,8 +97,8 @@ variable "security_group_ids" {
   type        = map(string)
 
   validation {
-    condition     = alltrue([for k in ["web", "core-api", "keycloak", "analytics-worker", "db-init"] : contains(keys(var.security_group_ids), k)])
-    error_message = "security_group_ids must provide web, core-api, keycloak, analytics-worker, and db-init Security Groups."
+    condition     = alltrue([for k in ["web", "core-api", "keycloak", "analytics-worker", "db-init", "demo-runner"] : contains(keys(var.security_group_ids), k)])
+    error_message = "security_group_ids must provide web, core-api, keycloak, analytics-worker, db-init, and demo-runner Security Groups."
   }
 }
 
@@ -192,8 +192,8 @@ variable "task_role_arns" {
   type        = map(string)
 
   validation {
-    condition     = alltrue([for k in ["web", "core-api", "keycloak", "analytics-worker", "db-init"] : contains(keys(var.task_role_arns), k)])
-    error_message = "task_role_arns must provide web, core-api, keycloak, analytics-worker, and db-init."
+    condition     = alltrue([for k in ["web", "core-api", "keycloak", "analytics-worker", "db-init", "demo-runner"] : contains(keys(var.task_role_arns), k)])
+    error_message = "task_role_arns must provide web, core-api, keycloak, analytics-worker, db-init, and demo-runner."
   }
 }
 
@@ -202,8 +202,8 @@ variable "execution_role_arns" {
   type        = map(string)
 
   validation {
-    condition     = alltrue([for k in ["web", "core-api", "keycloak", "analytics-worker", "db-init"] : contains(keys(var.execution_role_arns), k)])
-    error_message = "execution_role_arns must provide web, core-api, keycloak, analytics-worker, and db-init."
+    condition     = alltrue([for k in ["web", "core-api", "keycloak", "analytics-worker", "db-init", "demo-runner"] : contains(keys(var.execution_role_arns), k)])
+    error_message = "execution_role_arns must provide web, core-api, keycloak, analytics-worker, db-init, and demo-runner."
   }
 }
 
