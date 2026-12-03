@@ -158,3 +158,26 @@ Security's internal steps (`spring.security`), both switched off under `manageme
 **From a log line to its trace, and back.** Both services' JSON log lines carry `traceId` and `spanId` whenever a
 trace is active. Paste the `traceId` into Tempo, or search the logs for it to find the lines of both services.
 
+## AWS telemetry (Phase 7e)
+
+In AWS `eu-west-1` ([ADR-0025](adr/0025-observability.md#aws-deployment-phase-7e--2026-12)), the services emit the
+exact same Prometheus, ECS JSON, and OTLP formats without AWS SDK instrumentation:
+
+- **Non-essential ADOT sidecars:** `core-api` and `analytics-worker` each run a pinned ARM64
+  `aws-otel-collector:v0.47.0` sidecar (`essential = false`, `dependsOn: START`, `832 + 192 MiB` memory split,
+  loopback-only `127.0.0.1:4318`, zero `portMappings`). Collector YAML configs live in
+  [`infra/aws/otel/`](../infra/aws/otel/README.md) and are validated in CI via `validate-otel-configs.sh`.
+- **Metrics & scale-to-zero-safe alarms:** Sidecars scrape `127.0.0.1:8081/actuator/prometheus` and
+  `127.0.0.1:9100/metrics` every `60 s` with RE2 allowlists and export via SigV4 OTLP to CloudWatch Metrics
+  (`awsemf` fallback documented in [`infra/aws/otel/README.md`](../infra/aws/otel/README.md)). Because
+  `analytics-worker` scales `0 ↔ 1`, `ScrapeTargetDown` and `AnalysisWorkerStalled` are replaced by SQS
+  `ApproximateAgeOfOldestMessage > 1800 s` + DLQ `>= 1` alarms (both queues) alongside native CloudWatch PromQL
+  alarms (`AnalysisJobsStuck`, `AnalysisJobsFailing`, `CaseSlaBreached`) notifying a KMS-encrypted SNS topic;
+  `ImportLagHigh` stays disabled by default for the October 2026 demo dataset.
+- **Traces & logs:** Account-level X-Ray Transaction Search (`persistent/transaction_search.tf`, `aws/spans`, 100 %
+  indexing) captures all 8 pipeline spans. Both services write ECS JSON logs to KMS-encrypted CloudWatch Log Groups
+  (`/energyops/demo/*`, 7–14 day retention) searchable across services by a single `traceId`.
+- **Verification:** Static, container, and mock-provider checks pass at US$0 in CI; live AWS spike and
+  fault-isolation verification (`spike-step6-telemetry.sh`, `verify-step6-telemetry.sh --fault-test-collector`) are
+  tracked as 🧪 in [AWS deployment & teardown runbook](aws-deployment.md).
+

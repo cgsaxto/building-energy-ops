@@ -165,9 +165,15 @@ s3 (S3Mock), sqs (ElasticMQ), mailpit, the console (nginx), and Prometheus, Graf
 management port 8081. `make demo` runs the simulator in replay mode, so
 the demo scenario unfolds in a few minutes.
 
-**AWS (`eu-west-1`, Phase 7):** ALB → ECS Fargate (core-api, analytics, keycloak) · RDS PostgreSQL ·
-S3 · SQS · SES · CloudWatch. Terraform-managed; `apply` is run by the repository owner
-([ADR-0011](adr/0011-aws-eu-west-1-terraform.md)).
+**AWS (`eu-west-1`, Phase 7e):** Public ALB (TLS 1.3; `/realms/energyops/*` + `/resources/*` path allowlist on
+`auth.*`, `404` for `/admin` & `/realms/master`) → 4 ARM64 ECS Fargate services (`web`, `core-api`, `keycloak`,
+`analytics-worker` scaling `0 ↔ 1`, plus one-off `db-init` task; the `analytics` FastAPI HTTP service is omitted in
+AWS) with Cloud Map (`energyops.internal`), free S3 Gateway Endpoint, private RDS PostgreSQL 17, KMS-encrypted S3,
+SQS + DLQs, SES STARTTLS, and non-essential ADOT sidecars exporting to CloudWatch OTLP / PromQL alarms and X-Ray
+Transaction Search (`aws/spans`). Managed by two isolated Terraform stacks (`persistent` + disposable `demo`,
+[ADR-0011](adr/0011-aws-eu-west-1-terraform.md), [ADR-0026](adr/0026-aws-network-without-nat.md)); CI runs read-only
+OIDC `plan` on trusted branches while `apply` and immediate post-demo `destroy` are run manually by the repository
+owner ([deployment & teardown runbook](aws-deployment.md)).
 
 ## 7. Repository layout
 
@@ -181,8 +187,9 @@ building-energy-ops/
 ├── evaluation/          # Phase 6 notebooks and benchmark scripts
 ├── web/                 # React console (Phase 7)
 ├── infra/
-│   ├── compose/         # Postgres roles, Keycloak realm, ElasticMQ queues
-│   └── terraform/
+│   ├── aws/             # Hardened AWS Keycloak realm, RDS eu-west-1 CA bundle, ADOT Collector configs
+│   ├── compose/         # Postgres roles, Keycloak realm, ElasticMQ queues, Prometheus, Grafana, Tempo
+│   └── terraform/       # Two-stack eu-west-1 IaC (persistent + disposable demo), tests, and scripts
 ├── docs/
 └── docker-compose.yml
 ```

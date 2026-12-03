@@ -16,7 +16,7 @@ superseded by new ones.
 | [0008](0008-postgresql-flyway-jpa.md) | PostgreSQL, Flyway and JPA | Accepted |
 | [0009](0009-idempotent-daily-batch-ingestion.md) | Idempotent daily batch ingestion of HDF files | Accepted |
 | [0010](0010-irish-working-day-calendar.md) | Irish working-day calendar for detection and SLAs | Accepted |
-| [0011](0011-aws-eu-west-1-terraform.md) | AWS eu-west-1, ECS Fargate and Terraform | Accepted (networking amended by [0026](0026-aws-network-without-nat.md)) |
+| [0011](0011-aws-eu-west-1-terraform.md) | AWS eu-west-1, ECS Fargate and Terraform | Accepted (amended in Phase 7e & [0026](0026-aws-network-without-nat.md)) |
 | [0012](0012-statistical-baseline-before-ml.md) | Statistical baseline (TOWT) first; ML must beat it | Accepted |
 | [0013](0013-monorepo.md) | Single monorepo | Accepted |
 | [0014](0014-verification-recovery-and-savings.md) | Verification reports recovery and savings separately | Accepted |
@@ -30,7 +30,7 @@ superseded by new ones.
 | [0022](0022-staff-directory-from-tokens.md) | Staff directory provisioned from access tokens, with fixed demo user ids | Accepted |
 | [0023](0023-console-stack.md) | Staff console as a React single-page app, signed in with PKCE, on the API's origin | Accepted |
 | [0024](0024-verification-reports.md) | Verification reports as PDFs rendered in core-api with PDFBox, kept in S3 | Accepted |
-| [0025](0025-observability.md) | Open formats for metrics, logs and traces; Prometheus, Grafana and Tempo locally | Accepted |
+| [0025](0025-observability.md) | Open formats for metrics, logs and traces; Prometheus, Grafana and Tempo locally | Accepted (AWS telemetry added in Phase 7e) |
 | [0026](0026-aws-network-without-nat.md) | AWS network topology without NAT: public-subnet Fargate with zero public ingress, private RDS, S3 Gateway Endpoint and Cloud Map DNS | Accepted |
 
-ADRs 0001–0015 were reviewed and accepted on 2026-11-08. ADRs 0016–0019 come from Phase 1 findings and were reviewed and accepted on 2026-11-09. ADR-0020 was accepted on 2026-11-10 after the resend/republication rule was clarified. ADR-0021 was accepted on 2026-11-11 once its three acceptance conditions were met. ADRs 0022–0025 were accepted on 2026-11-29: 0023 and 0025 as written, 0022 once its revocation limits were spelled out, and 0024 once writers at the same time could no longer overwrite each other's report. ADR-0026 was accepted on 2026-12-01 to amend ADR-0011's networking and VPC-endpoint sketch based on `eu-west-1` pricing and weather-import egress requirements.
+ADRs 0001–0015 were reviewed and accepted on 2026-11-08. ADRs 0016–0019 come from Phase 1 findings and were reviewed and accepted on 2026-11-09. ADR-0020 was accepted on 2026-11-10 after the resend/republication rule was clarified. ADR-0021 was accepted on 2026-11-11 once its three acceptance conditions were met. ADRs 0022–0025 were accepted on 2026-11-29: 0023 and 0025 as written, 0022 once its revocation limits were spelled out, and 0024 once writers at the same time could no longer overwrite each other's report. ADR-0026 was accepted on 2026-12-01 to amend ADR-0011's networking and VPC-endpoint sketch based on `eu-west-1` pricing and weather-import egress requirements. On 2026-12-03 (Phase 7e), ADR-0011 was amended with the four-service ECS topology (no `analytics` HTTP service), two-stack deploy-and-destroy lifecycle, and OIDC CI plan model, and ADR-0025 was extended with the AWS ADOT/CloudWatch/X-Ray telemetry architecture.
