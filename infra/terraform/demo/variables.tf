@@ -241,3 +241,37 @@ variable "enable_import_lag_alarm" {
   type        = bool
   default     = false
 }
+
+variable "enable_telemetry_sidecars" {
+  description = "Attach non-essential ADOT Collector sidecars to core-api and analytics-worker tasks (Step 6)."
+  type        = bool
+  default     = true
+}
+
+variable "adot_collector_image" {
+  description = "Pinned multi-arch ADOT Collector image URI (never :latest)."
+  type        = string
+  default     = "public.ecr.aws/aws-observability/aws-otel-collector:v0.47.0"
+
+  validation {
+    condition     = can(regex("^[^\\s]+:v[0-9]+\\.[0-9]+\\.[0-9]+$", var.adot_collector_image))
+    error_message = "adot_collector_image must be pinned to an explicit semantic version tag (e.g. :v0.47.0), never :latest."
+  }
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch Log Group retention in days for disposable demo workloads (7 or 14 days per Step 6)."
+  type        = number
+  default     = 14
+
+  validation {
+    condition     = contains([7, 14], var.log_retention_days)
+    error_message = "log_retention_days must be 7 or 14 days to bound demo CloudWatch Logs storage cost."
+  }
+}
+
+variable "enable_promql_app_alarms" {
+  description = "Enable NFR-05 CloudWatch PromQL alarms over CloudWatch OTLP metrics (disable only if switching to awsemf fallback)."
+  type        = bool
+  default     = true
+}

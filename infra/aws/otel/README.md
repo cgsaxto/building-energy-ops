@@ -38,7 +38,7 @@ done
 ## Live AWS Spike & `awsemf` Fallback (🧪)
 
 Before deploying full Step 6 Terraform to a live AWS account, run
-[`infra/terraform/scripts/spike-step6-telemetry.sh`](../terraform/scripts/spike-step6-telemetry.sh)
+[`infra/terraform/scripts/spike-step6-telemetry.sh`](../../terraform/scripts/spike-step6-telemetry.sh)
 to verify:
 1. ADOT scrapes Prometheus metrics and signs requests via SigV4.
 2. `https://monitoring.eu-west-1.amazonaws.com/v1/metrics` accepts OTLP metrics and CloudWatch

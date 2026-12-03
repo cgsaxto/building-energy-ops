@@ -17,3 +17,5 @@ notification_from_email  = "noreply@example.test"
 # alarm_notification_emails = ["ops@example.com"]
 # Keep false for the Brightwater demo dataset (data stops in October 2026).
 enable_import_lag_alarm = false
+# Demo CloudWatch Logs retention (7 or 14 days).
+log_retention_days = 14

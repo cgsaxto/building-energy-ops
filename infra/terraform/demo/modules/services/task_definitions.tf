@@ -14,6 +14,13 @@
 
 locals {
   rds_ca_bundle_path = "/etc/ssl/certs/aws-rds-eu-west-1-bundle.pem"
+  # Use 127.0.0.1 rather than hostname localhost so Java/Python never attempt IPv6 ::1 against
+  # ADOT's explicit IPv4 loopback listener (127.0.0.1:4318).
+  otlp_traces_endpoint = "http://127.0.0.1:4318/v1/traces"
+
+  # Single source of truth: reuse the exact YAML configs validated against ARM64 ADOT v0.47.0.
+  core_api_otel_config         = file("${path.module}/../../../../aws/otel/core-api.yaml")
+  analytics_worker_otel_config = file("${path.module}/../../../../aws/otel/analytics-worker.yaml")
 
   # Non-routable RFC 6761 .test placeholders keep task definitions structurally valid when
   # domain_name = null (US$0 mock verification) without ever falling back to http://localhost.
@@ -35,6 +42,75 @@ locals {
       name      = "PGPASSWORD"
       valueFrom = "${var.rds_master_user_secret_arn}:password::"
     },
+  ] : []
+
+  # Non-essential ADOT sidecar definitions:
+  # - essential = false: collector crash/stop never stops the task or disrupts core-api / worker.
+  # - App container dependsOn condition = "START": collector starts first and stops LAST (giving
+  #   stopTimeout = 30s to flush final spans/metrics after the app finishes draining).
+  # - portMappings = []: loopback-only 127.0.0.1:4318 & 127.0.0.1:13133 (zero SG ingress).
+  core_api_otel_sidecar = var.enable_telemetry_sidecars ? [
+    {
+      name              = "otel-collector"
+      image             = var.adot_collector_image
+      essential         = false
+      memory            = 192
+      memoryReservation = 128
+      stopTimeout       = 30
+      command           = ["--config=env:AOT_CONFIG_CONTENT"]
+      portMappings      = []
+      environment = [
+        { name = "AWS_REGION", value = var.aws_region },
+        { name = "AOT_CONFIG_CONTENT", value = local.core_api_otel_config },
+      ]
+      healthCheck = {
+        command     = ["CMD", "/healthcheck"]
+        interval    = 30
+        timeout     = 5
+        retries     = 3
+        startPeriod = 10
+      }
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.service["otel-collector"].name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "core-api-otel"
+        }
+      }
+    }
+  ] : []
+
+  analytics_worker_otel_sidecar = var.enable_telemetry_sidecars ? [
+    {
+      name              = "otel-collector"
+      image             = var.adot_collector_image
+      essential         = false
+      memory            = 192
+      memoryReservation = 128
+      stopTimeout       = 30
+      command           = ["--config=env:AOT_CONFIG_CONTENT"]
+      portMappings      = []
+      environment = [
+        { name = "AWS_REGION", value = var.aws_region },
+        { name = "AOT_CONFIG_CONTENT", value = local.analytics_worker_otel_config },
+      ]
+      healthCheck = {
+        command     = ["CMD", "/healthcheck"]
+        interval    = 30
+        timeout     = 5
+        retries     = 3
+        startPeriod = 10
+      }
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.service["otel-collector"].name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "analytics-worker-otel"
+        }
+      }
+    }
   ] : []
 }
 
@@ -106,67 +182,79 @@ resource "aws_ecs_task_definition" "core_api" {
     cpu_architecture        = var.fargate_cpu_architecture
   }
 
-  container_definitions = jsonencode([
-    {
-      name      = "core-api"
-      image     = "${var.ecr_repository_urls["core-api"]}:${var.image_tag}"
-      essential = true
-      portMappings = [
-        {
-          containerPort = 8080
-          hostPort      = 8080
-          protocol      = "tcp"
-        }
-      ]
-      environment = [
-        { name = "ENVIRONMENT", value = var.environment },
-        { name = "AWS_REGION", value = var.aws_region },
-        { name = "S3_BUCKET", value = var.app_bucket_name },
-        { name = "DB_URL", value = local.core_api_jdbc_url },
-        { name = "DB_APP_USER", value = "energyops_app" },
-        { name = "DB_OWNER_USER", value = "energyops_owner" },
-        { name = "SPRING_FLYWAY_LOCATIONS", value = "classpath:db/migration,classpath:db/demo,classpath:db/demo-aws" },
-        { name = "OIDC_ISSUER", value = "${local.auth_origin}/realms/energyops" },
-        { name = "OIDC_JWK_SET_URI", value = "${var.keycloak_internal_url}/realms/energyops/protocol/openid-connect/certs" },
-        { name = "PUBLIC_URL", value = local.console_origin },
-        { name = "SMTP_HOST", value = var.ses_smtp_host },
-        { name = "SMTP_PORT", value = tostring(var.ses_smtp_port) },
-        { name = "SMTP_AUTH", value = "true" },
-        { name = "SMTP_STARTTLS_ENABLE", value = "true" },
-        { name = "SMTP_STARTTLS_REQUIRED", value = "true" },
-        { name = "NOTIFICATION_FROM", value = var.notification_from_email },
-        { name = "LOGGING_STRUCTURED_FORMAT_CONSOLE", value = "ecs" },
-        { name = "MANAGEMENT_PORT", value = "8081" },
-        { name = "MANAGEMENT_SERVER_ADDRESS", value = "127.0.0.1" },
-      ]
-      secrets = [
-        { name = "DB_OWNER_PASSWORD", valueFrom = var.app_secret_arns["db_owner"] },
-        { name = "DB_APP_PASSWORD", valueFrom = var.app_secret_arns["db_app"] },
-        { name = "SMTP_USERNAME", valueFrom = "${var.app_secret_arns["ses_smtp"]}:username::" },
-        { name = "SMTP_PASSWORD", valueFrom = "${var.app_secret_arns["ses_smtp"]}:password::" },
-      ]
-      healthCheck = {
-        command = [
-          "CMD",
-          "bash",
-          "-c",
-          "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3",
+  container_definitions = jsonencode(concat(
+    [
+      {
+        name      = "core-api"
+        image     = "${var.ecr_repository_urls["core-api"]}:${var.image_tag}"
+        essential = true
+        # Cap container memory at 832 MiB (leaving 192 MiB for otel-collector inside the 1024 MiB task)
+        # so JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75" never starves the sidecar.
+        memory    = var.enable_telemetry_sidecars ? 832 : 1024
+        dependsOn = var.enable_telemetry_sidecars ? [{ containerName = "otel-collector", condition = "START" }] : []
+        portMappings = [
+          {
+            containerPort = 8080
+            hostPort      = 8080
+            protocol      = "tcp"
+          }
         ]
-        interval    = 15
-        timeout     = 5
-        retries     = 5
-        startPeriod = 60
-      }
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.service["core-api"].name
-          "awslogs-region"        = var.aws_region
-          "awslogs-stream-prefix" = "core-api"
+        environment = concat(
+          [
+            { name = "ENVIRONMENT", value = var.environment },
+            { name = "AWS_REGION", value = var.aws_region },
+            { name = "S3_BUCKET", value = var.app_bucket_name },
+            { name = "DB_URL", value = local.core_api_jdbc_url },
+            { name = "DB_APP_USER", value = "energyops_app" },
+            { name = "DB_OWNER_USER", value = "energyops_owner" },
+            { name = "SPRING_FLYWAY_LOCATIONS", value = "classpath:db/migration,classpath:db/demo,classpath:db/demo-aws" },
+            { name = "OIDC_ISSUER", value = "${local.auth_origin}/realms/energyops" },
+            { name = "OIDC_JWK_SET_URI", value = "${var.keycloak_internal_url}/realms/energyops/protocol/openid-connect/certs" },
+            { name = "PUBLIC_URL", value = local.console_origin },
+            { name = "SMTP_HOST", value = var.ses_smtp_host },
+            { name = "SMTP_PORT", value = tostring(var.ses_smtp_port) },
+            { name = "SMTP_AUTH", value = "true" },
+            { name = "SMTP_STARTTLS_ENABLE", value = "true" },
+            { name = "SMTP_STARTTLS_REQUIRED", value = "true" },
+            { name = "NOTIFICATION_FROM", value = var.notification_from_email },
+            { name = "LOGGING_STRUCTURED_FORMAT_CONSOLE", value = "ecs" },
+            { name = "MANAGEMENT_PORT", value = "8081" },
+            { name = "MANAGEMENT_SERVER_ADDRESS", value = "127.0.0.1" },
+          ],
+          var.enable_telemetry_sidecars ? [
+            { name = "MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT", value = local.otlp_traces_endpoint },
+          ] : []
+        )
+        secrets = [
+          { name = "DB_OWNER_PASSWORD", valueFrom = var.app_secret_arns["db_owner"] },
+          { name = "DB_APP_PASSWORD", valueFrom = var.app_secret_arns["db_app"] },
+          { name = "SMTP_USERNAME", valueFrom = "${var.app_secret_arns["ses_smtp"]}:username::" },
+          { name = "SMTP_PASSWORD", valueFrom = "${var.app_secret_arns["ses_smtp"]}:password::" },
+        ]
+        healthCheck = {
+          command = [
+            "CMD",
+            "bash",
+            "-c",
+            "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3",
+          ]
+          interval    = 15
+          timeout     = 5
+          retries     = 5
+          startPeriod = 60
+        }
+        logConfiguration = {
+          logDriver = "awslogs"
+          options = {
+            "awslogs-group"         = aws_cloudwatch_log_group.service["core-api"].name
+            "awslogs-region"        = var.aws_region
+            "awslogs-stream-prefix" = "core-api"
+          }
         }
       }
-    }
-  ])
+    ],
+    local.core_api_otel_sidecar
+  ))
 }
 
 # --- 3. keycloak (Keycloak 26 production `start --optimized --import-realm` backed by RDS) ---
@@ -262,43 +350,54 @@ resource "aws_ecs_task_definition" "analytics_worker" {
     cpu_architecture        = var.fargate_cpu_architecture
   }
 
-  container_definitions = jsonencode([
-    {
-      name      = "analytics-worker"
-      image     = "${var.ecr_repository_urls["analytics"]}:${var.image_tag}"
-      essential = true
-      command   = ["analytics-worker"]
-      # Fargate maximum graceful shutdown window: worker catches SIGTERM, finishes its in-flight
-      # job before exiting; if killed after 120 s, SQS redelivers after visibility_timeout (900 s).
-      stopTimeout  = 120
-      portMappings = []
-      environment = [
-        { name = "AWS_REGION", value = var.aws_region },
-        { name = "ANALYTICS_BUCKET", value = var.app_bucket_name },
-        { name = "ANALYTICS_LOG_FORMAT", value = "json" },
-      ]
-      healthCheck = {
-        command = [
-          "CMD",
-          "python",
-          "-c",
-          "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/analytics-worker.alive') < 60 else 1)",
-        ]
-        interval    = 15
-        timeout     = 5
-        retries     = 3
-        startPeriod = 30
-      }
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.service["analytics-worker"].name
-          "awslogs-region"        = var.aws_region
-          "awslogs-stream-prefix" = "analytics-worker"
+  container_definitions = jsonencode(concat(
+    [
+      {
+        name      = "analytics-worker"
+        image     = "${var.ecr_repository_urls["analytics"]}:${var.image_tag}"
+        essential = true
+        memory    = var.enable_telemetry_sidecars ? 832 : 1024
+        dependsOn = var.enable_telemetry_sidecars ? [{ containerName = "otel-collector", condition = "START" }] : []
+        command   = ["analytics-worker"]
+        # Fargate maximum graceful shutdown window: worker catches SIGTERM, finishes its in-flight
+        # job before exiting; if killed after 120 s, SQS redelivers after visibility_timeout (900 s).
+        stopTimeout  = 120
+        portMappings = []
+        environment = concat(
+          [
+            { name = "ENVIRONMENT", value = var.environment },
+            { name = "AWS_REGION", value = var.aws_region },
+            { name = "ANALYTICS_BUCKET", value = var.app_bucket_name },
+            { name = "ANALYTICS_LOG_FORMAT", value = "json" },
+          ],
+          var.enable_telemetry_sidecars ? [
+            { name = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", value = local.otlp_traces_endpoint },
+          ] : []
+        )
+        healthCheck = {
+          command = [
+            "CMD",
+            "python",
+            "-c",
+            "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/analytics-worker.alive') < 60 else 1)",
+          ]
+          interval    = 15
+          timeout     = 5
+          retries     = 3
+          startPeriod = 30
+        }
+        logConfiguration = {
+          logDriver = "awslogs"
+          options = {
+            "awslogs-group"         = aws_cloudwatch_log_group.service["analytics-worker"].name
+            "awslogs-region"        = var.aws_region
+            "awslogs-stream-prefix" = "analytics-worker"
+          }
         }
       }
-    }
-  ])
+    ],
+    local.analytics_worker_otel_sidecar
+  ))
 }
 
 # --- 5. db-init (One-off RDS role & database bootstrap task; no ECS service) ---

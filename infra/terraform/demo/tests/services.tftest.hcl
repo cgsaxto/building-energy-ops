@@ -84,13 +84,14 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
     source = "./modules/services"
   }
 
-  # 1. All 5 KMS-encrypted CloudWatch Log Groups live under /energyops/demo/*
+  # 1. All 6 KMS-encrypted CloudWatch Log Groups live under /energyops/demo/* with 7-14 day retention
   assert {
     condition = (
-      length(aws_cloudwatch_log_group.service) == 5 &&
-      alltrue([for lg in aws_cloudwatch_log_group.service : startswith(lg.name, "/energyops/demo/") && lg.kms_key_id == var.kms_key_arn && lg.retention_in_days == 14])
+      length(aws_cloudwatch_log_group.service) == 6 &&
+      contains(keys(aws_cloudwatch_log_group.service), "otel-collector") &&
+      alltrue([for lg in aws_cloudwatch_log_group.service : startswith(lg.name, "/energyops/demo/") && lg.kms_key_id == var.kms_key_arn && lg.retention_in_days >= 7 && lg.retention_in_days <= 14])
     )
-    error_message = "All 5 CloudWatch Log Groups must live under /energyops/demo/* with shared KMS encryption."
+    error_message = "All 6 CloudWatch Log Groups (incl. otel-collector) must live under /energyops/demo/* with shared KMS encryption and 7-14 day retention."
   }
 
   # 2. All 5 task definitions run Fargate LINUX/ARM64 with immutable commit-SHA tags
@@ -111,10 +112,13 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
     error_message = "All 5 task definitions must target Fargate LINUX/ARM64 with immutable commit-SHA image tag."
   }
 
-  # 3. core-api: OIDC public/internal split, demo-aws Flyway, SES STARTTLS, ECS JSON logs,
-  #    MANAGEMENT_SERVER_ADDRESS=127.0.0.1, no 8081 portMapping, no local AWS endpoints, Secrets Manager only
+  # 3. core-api + ADOT sidecar: OIDC public/internal split, demo-aws Flyway, SES STARTTLS, ECS JSON logs,
+  #    MANAGEMENT_SERVER_ADDRESS=127.0.0.1, no 8081/4318 portMappings, 832+192 MiB split, essential=false sidecar, dependsOn START
   assert {
     condition = (
+      length(jsondecode(aws_ecs_task_definition.core_api.container_definitions)) == 2 &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].memory == 832 &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].dependsOn == [{ containerName = "otel-collector", condition = "START" }] &&
       length(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].portMappings) == 1 &&
       jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].portMappings[0].containerPort == 8080 &&
       contains(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].environment, { name = "OIDC_ISSUER", value = "https://auth.example.test/realms/energyops" }) &&
@@ -128,6 +132,17 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
       contains(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].environment, { name = "NOTIFICATION_FROM", value = "ops@console.example.test" }) &&
       contains(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].environment, { name = "LOGGING_STRUCTURED_FORMAT_CONSOLE", value = "ecs" }) &&
       contains(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].environment, { name = "MANAGEMENT_SERVER_ADDRESS", value = "127.0.0.1" }) &&
+      contains(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[0].environment, { name = "MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT", value = "http://127.0.0.1:4318/v1/traces" }) &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].name == "otel-collector" &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].essential == false &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].memory == 192 &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].stopTimeout == 30 &&
+      length(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].portMappings) == 0 &&
+      endswith(jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].image, ":v0.47.0") &&
+      jsondecode(aws_ecs_task_definition.core_api.container_definitions)[1].healthCheck.command == ["CMD", "/healthcheck"] &&
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "127.0.0.1:8081") &&
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "monitoring.eu-west-1.amazonaws.com/v1/metrics") &&
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "xray.eu-west-1.amazonaws.com/v1/traces") &&
       strcontains(aws_ecs_task_definition.core_api.container_definitions, "sslmode=verify-full") &&
       strcontains(aws_ecs_task_definition.core_api.container_definitions, "aws-rds-eu-west-1-bundle.pem") &&
       !strcontains(aws_ecs_task_definition.core_api.container_definitions, "SPRING_CLOUD_AWS_S3_ENDPOINT") &&
@@ -139,7 +154,7 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
       length(aws_ecs_service.core_api.load_balancer) == 0 &&
       length(aws_ecs_service.core_api.service_registries) == 1
     )
-    error_message = "core-api task/service must enforce internal-only Cloud Map registration, loopback 8081, verify-full TLS, SES STARTTLS, ECS JSON logs, demo-aws Flyway, and ECS healthCheck."
+    error_message = "core-api task/service must enforce internal-only Cloud Map registration, loopback 8081, non-essential ADOT sidecar (832+192 MiB, dependsOn START, zero portMappings), verify-full TLS, SES STARTTLS, ECS JSON logs, demo-aws Flyway, and ECS healthCheck."
   }
 
   # 4. web: Cloud Map CORE_API_URL, AWS KEYCLOAK_ORIGIN, NGINX_RESOLVER, ALB TG 80, ECS healthCheck
@@ -177,21 +192,32 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
     error_message = "Keycloak must run start --optimized --import-realm with PostgreSQL verify-full TLS, xforwarded headers, Secrets Manager injection, ALB + Cloud Map registration, and ECS healthCheck."
   }
 
-  # 6. analytics-worker: worker command only (no HTTP service), stopTimeout=120, zero portMappings, JSON logs, ANALYTICS_BUCKET, no local AWS endpoints, starts at desired_count = 0
+  # 6. analytics-worker + ADOT sidecar: worker command only, stopTimeout=120, 832+192 MiB split, zero portMappings, JSON logs, ENVIRONMENT=demo, OTLP endpoint, essential=false sidecar, starts at desired_count = 0
   assert {
     condition = (
+      length(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)) == 2 &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].memory == 832 &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].dependsOn == [{ containerName = "otel-collector", condition = "START" }] &&
       jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].command == ["analytics-worker"] &&
       jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].stopTimeout == 120 &&
       length(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].portMappings) == 0 &&
+      contains(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].environment, { name = "ENVIRONMENT", value = "demo" }) &&
       contains(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].environment, { name = "ANALYTICS_BUCKET", value = var.app_bucket_name }) &&
       contains(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].environment, { name = "ANALYTICS_LOG_FORMAT", value = "json" }) &&
+      contains(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].environment, { name = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", value = "http://127.0.0.1:4318/v1/traces" }) &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[1].name == "otel-collector" &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[1].essential == false &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[1].memory == 192 &&
+      jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[1].stopTimeout == 30 &&
+      length(jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[1].portMappings) == 0 &&
+      strcontains(aws_ecs_task_definition.analytics_worker.container_definitions, "127.0.0.1:9100") &&
       !strcontains(aws_ecs_task_definition.analytics_worker.container_definitions, "AWS_ENDPOINT_URL_") &&
       jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].healthCheck.command[0] == "CMD" &&
       strcontains(join(" ", jsondecode(aws_ecs_task_definition.analytics_worker.container_definitions)[0].healthCheck.command), "/tmp/analytics-worker.alive") &&
       aws_ecs_service.analytics_worker.desired_count == 0 &&
       length(aws_ecs_service.analytics_worker.load_balancer) == 0
     )
-    error_message = "analytics-worker must run worker-only with stopTimeout=120, zero portMappings, ANALYTICS_BUCKET, JSON logs, heartbeat healthCheck, no local endpoints, and desired_count = 0."
+    error_message = "analytics-worker must run worker-only with stopTimeout=120, non-essential ADOT sidecar (832+192 MiB, dependsOn START, zero portMappings), ENVIRONMENT=demo, ANALYTICS_BUCKET, JSON logs, OTLP traces endpoint, heartbeat healthCheck, no local endpoints, and desired_count = 0."
   }
 
   # 6b. Step 5 Worker Step Scaling (0 <-> 1 ExactCapacity, 0->1 visible>=1 for 1m notBreaching,
@@ -332,4 +358,18 @@ run "services_module_rejects_nonzero_worker_min_capacity" {
   }
 
   expect_failures = [var.worker_min_capacity]
+}
+
+run "services_module_rejects_mutable_latest_adot_image" {
+  command = plan
+
+  module {
+    source = "./modules/services"
+  }
+
+  variables {
+    adot_collector_image = "public.ecr.aws/aws-observability/aws-otel-collector:latest"
+  }
+
+  expect_failures = [var.adot_collector_image]
 }

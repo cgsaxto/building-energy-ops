@@ -64,21 +64,16 @@ variable "oldest_message_age_threshold_seconds" {
   }
 }
 
-variable "enable_import_lag_alarm" {
-  description = "Enable ImportLagHigh CloudWatch alarm. Disabled by default (false) because the Brightwater demo dataset ends in October 2026; set true only on live daily HDF feeds."
+variable "enable_promql_app_alarms" {
+  description = "Enable NFR-05 CloudWatch PromQL alarms over CloudWatch OTLP metrics (AnalysisJobsStuck, AnalysisJobsFailing, CaseSlaBreached). Set false only if adopting the awsemf fallback."
   type        = bool
-  default     = false
+  default     = true
 }
 
-variable "import_lag_metric_namespace" {
-  description = "Custom CloudWatch metric namespace for energyops_import_lag_seconds when enable_import_lag_alarm = true."
-  type        = string
-  default     = "EnergyOps/Metrics"
-
-  validation {
-    condition     = length(trimspace(var.import_lag_metric_namespace)) > 0
-    error_message = "import_lag_metric_namespace must be non-empty."
-  }
+variable "enable_import_lag_alarm" {
+  description = "Enable ImportLagHigh PromQL CloudWatch alarm. Disabled by default (false) because the Brightwater demo dataset ends in October 2026; set true only on live daily HDF feeds."
+  type        = bool
+  default     = false
 }
 
 variable "import_lag_threshold_seconds" {
