@@ -448,3 +448,51 @@ resource "aws_ecs_task_definition" "db_init" {
     }
   ])
 }
+
+# --- 6. demo-runner (one-off VPC-internal Fargate task for weather import & demo replay) ---
+# Calls core-api directly via Cloud Map (`http://core-api.energyops.internal:8080`) to bypass
+# ALB and nginx 60 s defaults on long Met Éireann weather imports, while authenticating against
+# the public auth origin so JWT `iss` matches core-api's OIDC_ISSUER even with dynamic backchannel.
+
+resource "aws_ecs_task_definition" "demo_runner" {
+  family                   = "${var.name_prefix}-demo-runner"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = "256"
+  memory                   = "512"
+  execution_role_arn       = var.execution_role_arns["demo-runner"]
+  task_role_arn            = var.task_role_arns["demo-runner"]
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = var.fargate_cpu_architecture
+  }
+
+  container_definitions = jsonencode([
+    {
+      name         = "demo-runner"
+      image        = "${var.ecr_repository_urls["demo-runner"]}:${var.image_tag}"
+      essential    = true
+      portMappings = []
+      environment = [
+        { name = "API_URL", value = var.core_api_internal_url },
+        { name = "KEYCLOAK_URL", value = local.auth_origin },
+        { name = "KEYCLOAK_REALM", value = "energyops" },
+        { name = "INGESTION_CLIENT_ID", value = "meter-ingestion" },
+        { name = "DEMO_CLIENT_ID", value = "demo-runner" },
+      ]
+      secrets = [
+        { name = "INGESTION_CLIENT_SECRET", valueFrom = "${var.app_secret_arns["keycloak_clients"]}:METER_INGESTION_CLIENT_SECRET::" },
+        { name = "DEMO_CLIENT_SECRET", valueFrom = "${var.app_secret_arns["keycloak_clients"]}:DEMO_RUNNER_CLIENT_SECRET::" },
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.service["demo-runner"].name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "demo-runner"
+        }
+      }
+    }
+  ])
+}

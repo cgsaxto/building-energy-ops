@@ -194,7 +194,7 @@ output "ecs_service_names" {
 }
 
 output "ecs_task_definition_arns" {
-  description = "Map of all five ECS task definition ARNs (including one-off db-init)."
+  description = "Map of all six ECS task definition ARNs (including one-off db-init and demo-runner)."
   value       = module.services.task_definition_arns
 }
 

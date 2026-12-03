@@ -120,11 +120,12 @@ run "applies_and_destroys_cleanly_without_public_dns" {
         aws_region  = "eu-west-1"
         kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
         ecr_repository_urls = {
-          core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
-          analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
-          web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
-          keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
-          db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+          core-api    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
+          analytics   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
+          web         = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+          keycloak    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+          db-init     = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+          demo-runner = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/demo-runner"
         }
         domain_name             = null
         auth_domain_name        = null
@@ -151,8 +152,8 @@ run "applies_and_destroys_cleanly_without_public_dns" {
   }
 
   assert {
-    condition     = output.shared_kms_key_arn == "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099" && length(output.shared_ecr_repository_urls) == 5
-    error_message = "Demo stack must read shared KMS key ARN and all 5 ECR URLs from persistent remote state."
+    condition     = output.shared_kms_key_arn == "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099" && length(output.shared_ecr_repository_urls) == 6
+    error_message = "Demo stack must read shared KMS key ARN and all 6 ECR URLs from persistent remote state."
   }
 
   assert {
@@ -171,8 +172,8 @@ run "applies_and_destroys_cleanly_without_public_dns" {
   }
 
   assert {
-    condition     = output.ecs_cluster_name == "energyops-demo-cluster" && length(output.ecs_service_names) == 4 && length(output.ecs_task_definition_arns) == 5 && length(output.log_group_names) == 6 && length(output.sqs_queue_names) == 4 && length(output.worker_scaling_alarm_names) == 2
-    error_message = "Demo root must wire modules/services cleanly with 4 ECS services, 5 task definitions (incl. db-init), 6 KMS log groups (incl. otel-collector), 4 SQS queue names, and 2 worker scaling alarms."
+    condition     = output.ecs_cluster_name == "energyops-demo-cluster" && length(output.ecs_service_names) == 4 && length(output.ecs_task_definition_arns) == 6 && length(output.log_group_names) == 7 && length(output.sqs_queue_names) == 4 && length(output.worker_scaling_alarm_names) == 2
+    error_message = "Demo root must wire modules/services cleanly with 4 ECS services, 6 task definitions (incl. db-init & demo-runner), 7 KMS log groups (incl. otel-collector & demo-runner), 4 SQS queue names, and 2 worker scaling alarms."
   }
 
   assert {
@@ -191,11 +192,12 @@ run "consumes_persistent_console_example_test_outputs" {
         aws_region  = "eu-west-1"
         kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
         ecr_repository_urls = {
-          core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
-          analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
-          web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
-          keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
-          db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+          core-api    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
+          analytics   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
+          web         = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+          keycloak    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+          db-init     = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+          demo-runner = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/demo-runner"
         }
         domain_name             = "console.example.test"
         auth_domain_name        = "auth.example.test"
@@ -227,11 +229,12 @@ run "disables_public_dns_when_acm_certificate_missing" {
         aws_region  = "eu-west-1"
         kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
         ecr_repository_urls = {
-          core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
-          analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
-          web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
-          keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
-          db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+          core-api    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
+          analytics   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
+          web         = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+          keycloak    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+          db-init     = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+          demo-runner = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/demo-runner"
         }
         domain_name             = "console.example.test"
         auth_domain_name        = null

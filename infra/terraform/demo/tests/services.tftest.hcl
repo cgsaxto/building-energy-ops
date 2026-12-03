@@ -22,11 +22,12 @@ variables {
   name_prefix = "energyops-demo"
   kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
   ecr_repository_urls = {
-    core-api  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
-    analytics = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
-    web       = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
-    keycloak  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
-    db-init   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+    core-api    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/core-api"
+    analytics   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/analytics"
+    web         = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/web"
+    keycloak    = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/keycloak"
+    db-init     = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/db-init"
+    demo-runner = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/energyops/demo-runner"
   }
   image_tag         = "93aea5c"
   public_subnet_ids = ["subnet-pub-1", "subnet-pub-2"]
@@ -36,6 +37,7 @@ variables {
     keycloak         = "sg-keycloak"
     analytics-worker = "sg-analytics-worker"
     db-init          = "sg-db-init"
+    demo-runner      = "sg-demo-runner"
   }
   target_group_arns = {
     web      = "arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/energyops-demo-web/1111111111111111"
@@ -66,6 +68,7 @@ variables {
     keycloak         = "arn:aws:iam::123456789012:role/energyops-demo-keycloak-task"
     analytics-worker = "arn:aws:iam::123456789012:role/energyops-demo-analytics-worker-task"
     db-init          = "arn:aws:iam::123456789012:role/energyops-demo-db-init-task"
+    demo-runner      = "arn:aws:iam::123456789012:role/energyops-demo-demo-runner-task"
   }
   execution_role_arns = {
     web              = "arn:aws:iam::123456789012:role/energyops-demo-web-exec"
@@ -73,6 +76,7 @@ variables {
     keycloak         = "arn:aws:iam::123456789012:role/energyops-demo-keycloak-exec"
     analytics-worker = "arn:aws:iam::123456789012:role/energyops-demo-analytics-worker-exec"
     db-init          = "arn:aws:iam::123456789012:role/energyops-demo-db-init-exec"
+    demo-runner      = "arn:aws:iam::123456789012:role/energyops-demo-demo-runner-exec"
   }
   notification_from_email = "ops@console.example.test"
 }
@@ -84,17 +88,18 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
     source = "./modules/services"
   }
 
-  # 1. All 6 KMS-encrypted CloudWatch Log Groups live under /energyops/demo/* with 7-14 day retention
+  # 1. All 7 KMS-encrypted CloudWatch Log Groups live under /energyops/demo/* with 7-14 day retention
   assert {
     condition = (
-      length(aws_cloudwatch_log_group.service) == 6 &&
+      length(aws_cloudwatch_log_group.service) == 7 &&
       contains(keys(aws_cloudwatch_log_group.service), "otel-collector") &&
+      contains(keys(aws_cloudwatch_log_group.service), "demo-runner") &&
       alltrue([for lg in aws_cloudwatch_log_group.service : startswith(lg.name, "/energyops/demo/") && lg.kms_key_id == var.kms_key_arn && lg.retention_in_days >= 7 && lg.retention_in_days <= 14])
     )
-    error_message = "All 6 CloudWatch Log Groups (incl. otel-collector) must live under /energyops/demo/* with shared KMS encryption and 7-14 day retention."
+    error_message = "All 7 CloudWatch Log Groups (incl. otel-collector and demo-runner) must live under /energyops/demo/* with shared KMS encryption and 7-14 day retention."
   }
 
-  # 2. All 5 task definitions run Fargate LINUX/ARM64 with immutable commit-SHA tags
+  # 2. All 6 task definitions run Fargate LINUX/ARM64 with immutable commit-SHA tags
   assert {
     condition = alltrue([
       for td in [
@@ -103,13 +108,14 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
         aws_ecs_task_definition.keycloak,
         aws_ecs_task_definition.analytics_worker,
         aws_ecs_task_definition.db_init,
+        aws_ecs_task_definition.demo_runner,
         ] : (
         td.runtime_platform[0].operating_system_family == "LINUX" &&
         td.runtime_platform[0].cpu_architecture == "ARM64" &&
         endswith(jsondecode(td.container_definitions)[0].image, ":93aea5c")
       )
     ])
-    error_message = "All 5 task definitions must target Fargate LINUX/ARM64 with immutable commit-SHA image tag."
+    error_message = "All 6 task definitions must target Fargate LINUX/ARM64 with immutable commit-SHA image tag."
   }
 
   # 3. core-api + ADOT sidecar: OIDC public/internal split, demo-aws Flyway, SES STARTTLS, ECS JSON logs,
@@ -268,18 +274,24 @@ run "services_module_enforces_step4_invariants_and_destroys_cleanly" {
     error_message = "Worker scaling alarms must enforce 0->1 (visible>=1 for 1m, notBreaching) and 1->0 (m_visible + m_inflight <= 0 for 15m without FILL, notBreaching)."
   }
 
-  # 7. db-init one-off task: PGSSLMODE=verify-full, RDS master secret + 3 app DB secrets, zero portMappings, zero ECS service, zero ECS Exec SSM policy by default
+  # 7. db-init & demo-runner one-off tasks: zero portMappings, zero ECS services, proper secret/URL wiring, zero ECS Exec SSM policy by default
   assert {
     condition = (
       length(jsondecode(aws_ecs_task_definition.db_init.container_definitions)[0].portMappings) == 0 &&
       contains(jsondecode(aws_ecs_task_definition.db_init.container_definitions)[0].environment, { name = "PGSSLMODE", value = "verify-full" }) &&
       contains(jsondecode(aws_ecs_task_definition.db_init.container_definitions)[0].environment, { name = "PGSSLROOTCERT", value = "/etc/ssl/certs/aws-rds-eu-west-1-bundle.pem" }) &&
       length(jsondecode(aws_ecs_task_definition.db_init.container_definitions)[0].secrets) == 5 &&
+      length(jsondecode(aws_ecs_task_definition.demo_runner.container_definitions)[0].portMappings) == 0 &&
+      contains(jsondecode(aws_ecs_task_definition.demo_runner.container_definitions)[0].environment, { name = "API_URL", value = "http://core-api.energyops.internal:8080" }) &&
+      contains(jsondecode(aws_ecs_task_definition.demo_runner.container_definitions)[0].environment, { name = "KEYCLOAK_URL", value = "https://auth.example.test" }) &&
+      contains(jsondecode(aws_ecs_task_definition.demo_runner.container_definitions)[0].environment, { name = "DEMO_CLIENT_ID", value = "demo-runner" }) &&
+      length(jsondecode(aws_ecs_task_definition.demo_runner.container_definitions)[0].secrets) == 2 &&
+      !strcontains(aws_ecs_task_definition.demo_runner.container_definitions, "DEMO_PASSWORD") &&
       length(aws_iam_role_policy.ecs_exec_ssm) == 0 &&
       length(output.service_names) == 4 &&
-      length(output.task_definition_arns) == 5
+      length(output.task_definition_arns) == 6
     )
-    error_message = "db-init must be a one-off task definition only (not an ECS service) enforcing PGSSLMODE=verify-full, injecting RDS master + 3 DB role secrets, and leaving ECS Exec disabled by default."
+    error_message = "db-init and demo-runner must be one-off task definitions only (4 ECS services, 6 task definitions) with VPC-internal core-api URL, public auth URL, Secrets Manager client secrets, and no hardcoded DEMO_PASSWORD."
   }
 }
 

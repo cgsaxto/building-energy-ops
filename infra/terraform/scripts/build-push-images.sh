@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds all 5 immutable commit-SHA ARM64 images and pushes them to the persistent ECR repositories:
-#   - core-api  (context: repo root, services/core-api/Dockerfile)
-#   - analytics (context: repo root, services/analytics/Dockerfile; deployed as analytics-worker only)
-#   - web       (context: web/, web/Dockerfile, rebuilt with AWS VITE_OIDC_AUTHORITY)
-#   - keycloak  (context: repo root, infra/aws/keycloak/Dockerfile)
-#   - db-init   (context: repo root, infra/aws/db-init/Dockerfile)
+# Builds all 6 immutable commit-SHA ARM64 images and pushes them to the persistent ECR repositories:
+#   - core-api    (context: repo root, services/core-api/Dockerfile)
+#   - analytics   (context: repo root, services/analytics/Dockerfile; deployed as analytics-worker only)
+#   - web         (context: web/, web/Dockerfile, rebuilt with AWS VITE_OIDC_AUTHORITY)
+#   - keycloak    (context: repo root, infra/aws/keycloak/Dockerfile)
+#   - db-init     (context: repo root, infra/aws/db-init/Dockerfile)
+#   - demo-runner (context: repo root, infra/aws/demo-runner/Dockerfile; VPC one-off weather & replay task)
 #
 # Never tags or pushes mutable tags such as :latest.
 #
@@ -79,6 +80,7 @@ ANALYTICS_URL="$(ecr_url analytics)"
 WEB_URL="$(ecr_url web)"
 KEYCLOAK_URL="$(ecr_url keycloak)"
 DB_INIT_URL="$(ecr_url db-init)"
+DEMO_RUNNER_URL="$(ecr_url demo-runner)"
 REGISTRY_HOST="${CORE_URL%%/*}"
 
 echo "=== Logging in to ECR registry $REGISTRY_HOST ($REGION) ==="
@@ -102,13 +104,14 @@ build_and_push() {
     "$context"
 }
 
-build_and_push "core-api"  "$CORE_URL"      "$REPO_ROOT"     "$REPO_ROOT/services/core-api/Dockerfile"  --build-arg "GIT_SHA=${IMAGE_TAG}"
-build_and_push "analytics" "$ANALYTICS_URL" "$REPO_ROOT"     "$REPO_ROOT/services/analytics/Dockerfile" --build-arg "GIT_SHA=${IMAGE_TAG}"
-build_and_push "web"       "$WEB_URL"       "$REPO_ROOT/web" "$REPO_ROOT/web/Dockerfile"                --build-arg "VITE_OIDC_AUTHORITY=${VITE_OIDC_AUTHORITY}"
-build_and_push "keycloak"  "$KEYCLOAK_URL"  "$REPO_ROOT"     "$REPO_ROOT/infra/aws/keycloak/Dockerfile"
-build_and_push "db-init"   "$DB_INIT_URL"   "$REPO_ROOT"     "$REPO_ROOT/infra/aws/db-init/Dockerfile"
+build_and_push "core-api"    "$CORE_URL"        "$REPO_ROOT"     "$REPO_ROOT/services/core-api/Dockerfile"  --build-arg "GIT_SHA=${IMAGE_TAG}"
+build_and_push "analytics"   "$ANALYTICS_URL"   "$REPO_ROOT"     "$REPO_ROOT/services/analytics/Dockerfile" --build-arg "GIT_SHA=${IMAGE_TAG}"
+build_and_push "web"         "$WEB_URL"         "$REPO_ROOT/web" "$REPO_ROOT/web/Dockerfile"                --build-arg "VITE_OIDC_AUTHORITY=${VITE_OIDC_AUTHORITY}"
+build_and_push "keycloak"    "$KEYCLOAK_URL"    "$REPO_ROOT"     "$REPO_ROOT/infra/aws/keycloak/Dockerfile"
+build_and_push "db-init"     "$DB_INIT_URL"     "$REPO_ROOT"     "$REPO_ROOT/infra/aws/db-init/Dockerfile"
+build_and_push "demo-runner" "$DEMO_RUNNER_URL" "$REPO_ROOT"     "$REPO_ROOT/infra/aws/demo-runner/Dockerfile"
 
 echo ""
-echo "ALL 5 IMMUTABLE IMAGES PUSHED SUCCESSFULLY"
+echo "ALL 6 IMMUTABLE IMAGES PUSHED SUCCESSFULLY"
 echo "Set the following in infra/terraform/demo/terraform.tfvars:"
 echo "  image_tag = \"${IMAGE_TAG}\""

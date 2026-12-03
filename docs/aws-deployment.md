@@ -46,7 +46,7 @@ aws sts get-caller-identity
 
 ## 3. One-time `persistent` bootstrap & state migration (🧪)
 
-The `persistent` stack holds shared, low-cost resources protected by `prevent_destroy = true`: KMS CMK, S3 state bucket, 5 immutable ECR repositories (`core-api`, `analytics`, `web`, `keycloak`, `db-init`), optional Route 53/ACM/SES (`domain_name = null` by default), AWS Budgets, GitHub OIDC read-only plan role, and account-level X-Ray Transaction Search (`aws/spans`, 100 % indexing).
+The `persistent` stack holds shared, low-cost resources protected by `prevent_destroy = true`: KMS CMK, S3 state bucket, 6 immutable ECR repositories (`core-api`, `analytics`, `web`, `keycloak`, `db-init`, `demo-runner`), optional Route 53/ACM/SES (`domain_name = null` by default), AWS Budgets, GitHub OIDC read-only plan role, and account-level X-Ray Transaction Search (`aws/spans`, 100 % indexing).
 
 ### 3.1 Bootstrap on local state (enable Budgets first)
 
@@ -108,7 +108,7 @@ If CloudWatch OTLP metrics or PromQL alarms are unavailable on the target accoun
 
 ## 4. Build and push immutable ARM64 images (🧪)
 
-All five Fargate images (`web`, `core-api`, `keycloak`, `analytics`, `db-init`) are built for `linux/arm64` and tagged strictly with the 12-character commit SHA (`:latest` is rejected both by ECR immutability and Terraform validation). `web` is rebuilt with the AWS `VITE_OIDC_AUTHORITY`; `core-api`, `keycloak`, and `db-init` bundle the official AWS RDS `eu-west-1` CA certificate ([`rds-eu-west-1-bundle.pem`](../infra/aws/certs/rds-eu-west-1-bundle.pem)).
+All six Fargate images (`web`, `core-api`, `keycloak`, `analytics`, `db-init`, `demo-runner`) are built for `linux/arm64` and tagged strictly with the 12-character commit SHA (`:latest` is rejected both by ECR immutability and Terraform validation). `web` is rebuilt with the AWS `VITE_OIDC_AUTHORITY`; `core-api`, `keycloak`, and `db-init` bundle the official AWS RDS `eu-west-1` CA certificate ([`rds-eu-west-1-bundle.pem`](../infra/aws/certs/rds-eu-west-1-bundle.pem)); `demo-runner` packages `tools/simulator` (stdlib-only Python 3.12) for VPC-internal weather imports and demo replay.
 
 ```bash
 # From repo root (export VITE_OIDC_AUTHORITY=https://auth.<your-domain>/realms/energyops if using a domain):
@@ -117,11 +117,13 @@ All five Fargate images (`web`, `core-api`, `keycloak`, `analytics`, `db-init`) 
 
 ---
 
-## 5. Deploy disposable `demo` stack (🧪)
+## 5. Staged deployment of disposable `demo` stack & VPC weather import (🧪)
 
-### 5.1 Provision network, data, empty secret containers, and task definitions (tasks at 0)
+You can run the entire Phase 7f Step 1 staged deployment via [`infra/terraform/scripts/deploy-demo-staged.sh`](../infra/terraform/scripts/deploy-demo-staged.sh) (supports `--dry-run` at US$0), or execute the exact steps manually below.
 
-Starting with `desired_count = 0` avoids ECS deployment circuit-breaker rollbacks before Secrets Manager values and PostgreSQL roles exist.
+### 5.1 Review plan and apply with all 4 services at `0`
+
+Starting with `desired_count = 0` lets you review and apply the full infrastructure first without ECS deployment circuit-breaker rollbacks before ECR images, Secrets Manager values, and PostgreSQL roles exist.
 
 ```bash
 cd infra/terraform/demo
@@ -129,8 +131,14 @@ cp backend.hcl.example backend.hcl             # gitignored; same STATE_BUCKET
 cp terraform.tfvars.example terraform.tfvars   # gitignored; set persistent_state_bucket, image_tag, notification_from_email
 
 terraform init -backend-config=backend.hcl
-terraform plan
+terraform plan -var='service_desired_counts={web=0,core_api=0,keycloak=0,analytics_worker=0}'
 terraform apply -var='service_desired_counts={web=0,core_api=0,keycloak=0,analytics_worker=0}'
+```
+
+Then push all 6 immutable ARM64 images (if not pushed in §4):
+
+```bash
+../scripts/build-push-images.sh
 ```
 
 ### 5.2 Populate Secrets Manager out-of-band & verify SES sender
@@ -178,20 +186,55 @@ aws ecs describe-tasks --region eu-west-1 --cluster "$CLUSTER" --tasks "$TASK_AR
   --query 'tasks[0].containers[0].exitCode' --output text   # expect: 0
 ```
 
-### 5.5 Start ECS services, set Keycloak user passwords, and run Step 4–6 checks
+### 5.5 Start services strictly in order: Keycloak → core-api → web (worker via autoscaling)
 
 ```bash
-# Start web=1, core_api=1, keycloak=1 (analytics_worker stays at 0 for scale-from-zero),
-# enabling ECS Exec temporarily for Keycloak password bootstrap and the Step 4 port-8081 probe:
-terraform apply -var='enable_execute_command=true'
+# 1. Start Keycloak first (ECS Exec temporarily enabled for kcadm.sh password setup):
+terraform apply \
+  -var='service_desired_counts={web=0,core_api=0,keycloak=1,analytics_worker=0}' \
+  -var='enable_execute_command=true'
+aws ecs wait services-stable --region eu-west-1 --cluster "$CLUSTER" \
+  --services "$(terraform output -json ecs_service_names | python3 -c 'import json,sys; print(json.load(sys.stdin)["keycloak"])')"
 
-# Set passwords for the 5 Brightwater Keycloak users via kcadm.sh inside the Keycloak task
-# (see infra/aws/keycloak/README.md), then verify Step 4:
+# Set passwords for the 5 Brightwater Keycloak users via kcadm.sh (and temporarily enable
+# the `demo-runner` client for weather import / demo replay; see infra/aws/keycloak/README.md).
+
+# 2. Start core-api second (Flyway runs db/migration,db/demo,db/demo-aws and fetches Keycloak JWKS):
+terraform apply \
+  -var='service_desired_counts={web=0,core_api=1,keycloak=1,analytics_worker=0}' \
+  -var='enable_execute_command=true'
+aws ecs wait services-stable --region eu-west-1 --cluster "$CLUSTER" \
+  --services "$(terraform output -json ecs_service_names | python3 -c 'import json,sys; print(json.load(sys.stdin)["core-api"])')"
+
+# 3. Start web third (analytics-worker stays at 0 and scales automatically via Step 5 autoscaling):
+terraform apply \
+  -var='service_desired_counts={web=1,core_api=1,keycloak=1,analytics_worker=0}' \
+  -var='enable_execute_command=true'
+aws ecs wait services-stable --region eu-west-1 --cluster "$CLUSTER" \
+  --services "$(terraform output -json ecs_service_names | python3 -c 'import json,sys; print(json.load(sys.stdin)["web"])')"
+
+# Run live Step 4 verification (incl. cross-task port-8081 probe while ECS Exec is on):
 ../scripts/verify-step4-services.sh
 
-# Disable ECS Exec immediately once bootstrap and verification finish:
+# Disable ECS Exec immediately once bootstrap and Step 4 probe finish:
 terraform apply -var='enable_execute_command=false'
+```
 
+### 5.6 Import Met Éireann weather data via VPC-internal `demo-runner` task
+
+Met Éireann imports can take several minutes and exceed ALB and nginx's 60-second default timeouts. Run the one-off `demo-runner` Fargate task inside the VPC so it calls `http://core-api.energyops.internal:8080/api/v1/weather/imports/met-eireann` directly with a 600-second timeout (fetching its `ENERGY_MANAGER` token from the public `auth` origin via Secrets Manager's `DEMO_RUNNER_CLIENT_SECRET`):
+
+```bash
+# Prompts silently for energy.manager's Keycloak password (or reads DEMO_PASSWORD env),
+# waits for completion, prints CloudWatch Logs from /energyops/demo/demo-runner, and asserts exitCode == 0:
+../scripts/run-demo-task.sh import-weather --timeout 600
+```
+
+After finishing weather import and any demo replay, disable the `demo-runner` client in Keycloak (`enabled=false`).
+
+### 5.7 Verify Step 5 scaling & Step 6 telemetry
+
+```bash
 # Verify Step 5 worker 0 -> 1 -> 0 scaling & zero empty-queue alarms:
 ../scripts/verify-step5-scaling.sh --observe-cycle
 # Re-test after leaving the queue idle for >6 hours (confirms PR #6 keep-alive prevents SQS metric sleep):
