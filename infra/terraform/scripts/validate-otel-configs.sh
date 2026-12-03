@@ -16,10 +16,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 OTEL_DIR="$REPO_ROOT/infra/aws/otel"
 ADOT_IMAGE="${ADOT_IMAGE:-public.ecr.aws/aws-observability/aws-otel-collector:v0.47.0}"
-PLATFORM="${DOCKER_PLATFORM:-linux/arm64}"
+if [[ -n "${DOCKER_PLATFORM:-}" ]]; then
+  PLATFORM="$DOCKER_PLATFORM"
+else
+  case "$(uname -m)" in
+    arm64|aarch64) PLATFORM="linux/arm64" ;;
+    *)             PLATFORM="linux/amd64" ;;
+  esac
+fi
 
 command -v docker >/dev/null 2>&1 || { echo "ERROR: docker is required" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 is required" >&2; exit 1; }
+
+# Pre-pull synchronously so `docker run` never races with readiness checks on cold CI runners.
+docker pull --quiet --platform "$PLATFORM" "$ADOT_IMAGE" >/dev/null
 
 python3 - "$OTEL_DIR" "$ADOT_IMAGE" "$PLATFORM" <<'PY'
 import pathlib, subprocess, sys, time
@@ -47,8 +57,15 @@ for name in ("core-api", "analytics-worker"):
         text=True,
     )
     try:
-        time.sleep(3)
-        hc = subprocess.run(["docker", "exec", cname, "/healthcheck"], capture_output=True, text=True)
+        hc = None
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                break
+            hc = subprocess.run(["docker", "exec", cname, "/healthcheck"], capture_output=True, text=True)
+            if hc.returncode == 0:
+                break
+            time.sleep(0.5)
         subprocess.run(["docker", "stop", "-t", "5", cname], capture_output=True)
         out, _ = proc.communicate(timeout=15)
     finally:
@@ -62,8 +79,9 @@ for name in ("core-api", "analytics-worker"):
         "Shutdown complete",
     ]
     missing = [m for m in required_markers if m not in out]
-    if hc.returncode != 0 or missing:
-        print(f"FAIL: {name}.yaml validation failed (healthcheck_rc={hc.returncode}, missing={missing})", file=sys.stderr)
+    if hc is None or hc.returncode != 0 or missing:
+        rc = None if hc is None else hc.returncode
+        print(f"FAIL: {name}.yaml validation failed (healthcheck_rc={rc}, missing={missing})", file=sys.stderr)
         print(out, file=sys.stderr)
         sys.exit(1)
     print(f"PASS: {name}.yaml validated in {image} ({platform}); /healthcheck=0, SIGTERM shutdown clean")

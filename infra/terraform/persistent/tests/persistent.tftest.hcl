@@ -122,13 +122,25 @@ run "defaults_skip_public_dns_acm_ses_domain_and_budget" {
   }
 
   assert {
-    condition     = strcontains(aws_iam_role.github_plan.assume_role_policy, "repo:cgsaxto/building-energy-ops:pull_request") && strcontains(aws_iam_role.github_plan.assume_role_policy, "repo:cgsaxto/building-energy-ops:ref:refs/heads/main") && !strcontains(aws_iam_role.github_plan.assume_role_policy, "repo:cgsaxto/building-energy-ops:*")
-    error_message = "GitHub OIDC trust policy must scope subjects strictly without wildcard '*'."
+    condition = (
+      strcontains(aws_iam_role.github_plan.assume_role_policy, "repo:cgsaxto/building-energy-ops:environment:terraform-plan") &&
+      !strcontains(aws_iam_role.github_plan.assume_role_policy, "repo:cgsaxto/building-energy-ops:pull_request") &&
+      !strcontains(aws_iam_role.github_plan.assume_role_policy, "repo:cgsaxto/building-energy-ops:*")
+    )
+    error_message = "GitHub OIDC trust policy must scope subjects strictly to environment:terraform-plan without unscoped pull_request or wildcard '*'."
   }
 
   assert {
-    condition     = strcontains(aws_iam_role_policy.github_plan_state.policy, "/*.tflock") && !strcontains(aws_iam_role_policy.github_plan_state.policy, "*.tfstate") && aws_iam_role_policy_attachment.github_plan_readonly.policy_arn == "arn:aws:iam::aws:policy/ReadOnlyAccess"
-    error_message = "GitHub plan role must have ReadOnlyAccess and write/delete only native S3 lockfiles (*.tflock)."
+    condition = (
+      strcontains(aws_iam_role_policy.github_plan_state.policy, "/*.tflock") &&
+      !strcontains(aws_iam_role_policy.github_plan_state.policy, "*.tfstate") &&
+      strcontains(aws_iam_role_policy.github_plan_state.policy, "DenyNonStateS3ObjectReads") &&
+      strcontains(aws_iam_role_policy.github_plan_state.policy, "DenySecretAndDbLogReads") &&
+      strcontains(aws_iam_role_policy.github_plan_state.policy, "kms:ViaService") &&
+      strcontains(aws_iam_role_policy.github_plan_state.policy, "kms:EncryptionContext:aws:s3:arn") &&
+      aws_iam_role_policy_attachment.github_plan_readonly.policy_arn == "arn:aws:iam::aws:policy/ReadOnlyAccess"
+    )
+    error_message = "GitHub plan role must restrict KMS decrypt to the state bucket, explicitly deny reading non-state S3 objects and Secrets Manager values, and write/delete only *.tflock."
   }
 
   assert {
@@ -243,7 +255,17 @@ run "rejects_wildcard_github_oidc_ref" {
   command = plan
 
   variables {
-    github_oidc_allowed_refs = ["*"]
+    github_oidc_allowed_refs = ["ref:refs/heads/*"]
+  }
+
+  expect_failures = [var.github_oidc_allowed_refs]
+}
+
+run "rejects_unscoped_pull_request_oidc_ref" {
+  command = plan
+
+  variables {
+    github_oidc_allowed_refs = ["pull_request"]
   }
 
   expect_failures = [var.github_oidc_allowed_refs]

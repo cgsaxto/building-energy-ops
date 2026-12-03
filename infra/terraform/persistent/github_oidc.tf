@@ -30,7 +30,7 @@ locals {
   })
 
   # Allow reading state and acquiring/releasing native S3 lockfiles (*.tflock) during `terraform plan`,
-  # without granting write access to the state files (*.tfstate) themselves.
+  # without granting write access to state files (*.tfstate) or read access to app S3 objects/secrets.
   github_plan_state_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -61,9 +61,43 @@ locals {
         Action = [
           "kms:Decrypt",
           "kms:GenerateDataKey",
-          "kms:DescribeKey",
         ]
         Resource = aws_kms_key.main.arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${var.aws_region}.amazonaws.com"
+          }
+          StringLike = {
+            "kms:EncryptionContext:aws:s3:arn" = [
+              aws_s3_bucket.tfstate.arn,
+              "${aws_s3_bucket.tfstate.arn}/*",
+            ]
+          }
+        }
+      },
+      {
+        Sid      = "DescribeSharedKmsKey"
+        Effect   = "Allow"
+        Action   = ["kms:DescribeKey"]
+        Resource = aws_kms_key.main.arn
+      },
+      {
+        Sid    = "DenyNonStateS3ObjectReads"
+        Effect = "Deny"
+        Action = [
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+        ]
+        NotResource = "${aws_s3_bucket.tfstate.arn}/*"
+      },
+      {
+        Sid    = "DenySecretAndDbLogReads"
+        Effect = "Deny"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "rds:DownloadDBLogFilePortion",
+        ]
+        Resource = "*"
       }
     ]
   })

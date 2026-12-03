@@ -1,0 +1,112 @@
+name: Terraform Plan (OIDC Read-Only)
+
+# Runs read-only `terraform plan` ONLY on trusted branches (main pushes, manual dispatch, or
+# same-repository PRs — never fork PRs and never `pull_request_target`).
+#
+# Security invariants (ADR-0011):
+# - Isolates `id-token: write` strictly to this job (main ci.yml never requests AWS OIDC tokens).
+# - Targets GitHub Environment `terraform-plan`, matching persistent/github_oidc.tf's OIDC subject
+#   `repo:cgsaxto/building-energy-ops:environment:terraform-plan`.
+# - Never writes binary `-out=` plan files, never uploads plan artifacts, and never posts raw plan
+#   output to PR comments (plans can reference sensitive attributes).
+# - Never runs `terraform apply` or `terraform destroy` (owner-only manual operations).
+# - Cleanly skips at US$0 until repository variables AWS_TERRAFORM_PLAN_ROLE_ARN and TF_STATE_BUCKET
+#   are configured after bootstrapping AWS.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/terraform/**'
+      - 'infra/aws/otel/**'
+      - '.github/workflows/terraform-plan.yml'
+  pull_request:
+    paths:
+      - 'infra/terraform/**'
+      - 'infra/aws/otel/**'
+      - '.github/workflows/terraform-plan.yml'
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: 'Which Terraform stack(s) to plan'
+        type: choice
+        default: 'both'
+        options:
+          - both
+          - persistent
+          - demo
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-plan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: terraform plan (OIDC read-only)
+    runs-on: ubuntu-latest
+    if: >-
+      (github.event_name == 'push' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository)) &&
+      vars.AWS_TERRAFORM_PLAN_ROLE_ARN != '' &&
+      vars.TF_STATE_BUCKET != ''
+    environment: terraform-plan
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.17.2'
+          terraform_wrapper: false
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_PLAN_ROLE_ARN }}
+          role-session-name: gha-tf-plan-${{ github.run_id }}
+          aws-region: eu-west-1
+      - name: Plan persistent stack (read-only; no artifact upload)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.stack == 'both' || inputs.stack == 'persistent' }}
+        working-directory: infra/terraform/persistent
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_PERSISTENT_DOMAIN_NAME: ${{ vars.TF_PERSISTENT_DOMAIN_NAME }}
+          TF_PERSISTENT_AUTH_DOMAIN_NAME: ${{ vars.TF_PERSISTENT_AUTH_DOMAIN_NAME }}
+          TF_PERSISTENT_HOSTED_ZONE_ID: ${{ vars.TF_PERSISTENT_HOSTED_ZONE_ID }}
+        run: |
+          test -f backend.tf || cp backend.s3.tf.example backend.tf
+          if [[ -n "$TF_PERSISTENT_DOMAIN_NAME" ]]; then
+            export TF_VAR_domain_name="$TF_PERSISTENT_DOMAIN_NAME"
+          fi
+          if [[ -n "$TF_PERSISTENT_AUTH_DOMAIN_NAME" ]]; then
+            export TF_VAR_auth_domain_name="$TF_PERSISTENT_AUTH_DOMAIN_NAME"
+          fi
+          if [[ -n "$TF_PERSISTENT_HOSTED_ZONE_ID" ]]; then
+            export TF_VAR_hosted_zone_id="$TF_PERSISTENT_HOSTED_ZONE_ID"
+          fi
+          terraform init -input=false \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="region=eu-west-1"
+          terraform plan -no-color -input=false -lock-timeout=5m
+      - name: Plan demo stack (read-only; no artifact upload)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.stack == 'both' || inputs.stack == 'demo' }}
+        working-directory: infra/terraform/demo
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_DEMO_IMAGE_TAG: ${{ vars.TF_DEMO_IMAGE_TAG }}
+          TF_DEMO_NOTIFICATION_FROM_EMAIL: ${{ vars.TF_DEMO_NOTIFICATION_FROM_EMAIL }}
+        run: |
+          export TF_VAR_persistent_state_bucket="$TF_STATE_BUCKET"
+          export TF_VAR_image_tag="${TF_DEMO_IMAGE_TAG:-${GITHUB_SHA:0:12}}"
+          if [[ -n "$TF_DEMO_NOTIFICATION_FROM_EMAIL" ]]; then
+            export TF_VAR_notification_from_email="$TF_DEMO_NOTIFICATION_FROM_EMAIL"
+          fi
+          terraform init -input=false \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="region=eu-west-1"
+          terraform plan -no-color -input=false -lock-timeout=5m

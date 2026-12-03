@@ -109,13 +109,16 @@ variable "github_repository" {
 }
 
 variable "github_oidc_allowed_refs" {
-  description = "GitHub OIDC subject suffixes permitted to assume the read-only Terraform plan role."
+  description = "GitHub OIDC subject suffixes permitted to assume the read-only Terraform plan role (defaults to the trusted GitHub Environment 'terraform-plan')."
   type        = list(string)
-  default     = ["pull_request", "ref:refs/heads/main"]
+  default     = ["environment:terraform-plan"]
 
   validation {
-    condition     = length(var.github_oidc_allowed_refs) > 0 && !contains(var.github_oidc_allowed_refs, "*")
-    error_message = "github_oidc_allowed_refs must be non-empty and must not use wildcard '*'."
+    condition = (
+      length(var.github_oidc_allowed_refs) > 0 &&
+      alltrue([for ref in var.github_oidc_allowed_refs : !strcontains(ref, "*") && ref != "pull_request"])
+    )
+    error_message = "github_oidc_allowed_refs must be non-empty, must not contain wildcards ('*'), and must not use unscoped 'pull_request' (use 'environment:<name>' or 'ref:refs/heads/<branch>')."
   }
 }
 
