@@ -16,9 +16,11 @@ flowchart LR
 ```
 
 > **Status:** Phases 0–6 done: import, detection, cases, verification, and an evaluation on 50 simulated
-> buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7 is under
-> way: the staff console (overview, building chart, case before/after), the PDF verification report and
-> observability (metrics, dashboards, alerts, logs, traces) are done; deployment is next. See [`docs/roadmap.md`](docs/roadmap.md).
+> buildings scored once on held-out weeks ([evaluation report](docs/evaluation-report.md)). Phase 7a–7d are done
+> (staff console, PDF verification reports, local observability), and Phase 7e AWS `eu-west-1` Terraform IaC,
+> zero-spend CI (Trivy, TFLint, mock tests, 115 IAM checks, OIDC read-only `plan`) and the
+> [deployment & teardown runbook](docs/aws-deployment.md) are ready (US$0 spent so far; awaiting a live AWS
+> account for the 🧪 acceptance gate and teardown). See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## The scenario
 
@@ -112,7 +114,8 @@ Requirements: Docker, JDK 25, Python 3.12 with [uv](https://docs.astral.sh/uv/),
 make up       # build and start the stack, wait until everything is healthy
 make smoke    # end-to-end checks: health, tokens, queues, bucket, console
 make test     # core-api (Testcontainers), analytics, simulator, evaluation and console tests
-make test-terraform  # US$0 Terraform fmt, state-isolation, validate, mock tests, and TFLint
+make lint     # static checks across Python, Java, console, and Terraform (fmt, validate, TFLint, Trivy)
+make test-terraform  # US$0 Terraform lint, mock tests, 115 IAM checks, and ADOT container config validation
 make demo     # generate the demo scenario and replay its 493 meter files into the stack
 make demo-check   # on a fresh stack: play the demo story end to end and check every outcome
 make help     # all targets
@@ -143,7 +146,8 @@ All credentials are for local development only.
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
 - [Observability](docs/observability.md) — metrics, Grafana dashboards, alerts, JSON logs and traces across both services
-- [AWS & Terraform infrastructure](infra/terraform/README.md) — `eu-west-1` persistent vs disposable demo state isolation, US$0 verification matrix, cost estimates, and zero-static-key runbook
+- [AWS deployment & teardown runbook](docs/aws-deployment.md) — step-by-step `eu-west-1` bootstrap, OIDC CI setup, 🧪 verification log, and zero-leak teardown checklist
+- [AWS & Terraform infrastructure](infra/terraform/README.md) — `eu-west-1` persistent vs disposable demo state isolation, US$0 verification matrix, cost estimates, and IAM architecture
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)
 

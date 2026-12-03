@@ -1,7 +1,7 @@
 # ADR-0025: Open formats for metrics, logs and traces; Prometheus, Grafana and Tempo locally
 
-**Status:** Accepted (2026-11-29) · **Date:** 2026-11-29 · **Builds on:** ADR-0005 (outbox, SQS, watchdog), ADR-0011 (AWS),
-ADR-0017 (SQS relay)
+**Status:** Accepted (2026-11-29; AWS telemetry section added in Phase 7e on 2026-12-03) · **Date:** 2026-11-29 · **Builds on:** ADR-0005 (outbox, SQS, watchdog), ADR-0011 (AWS),
+ADR-0017 (SQS relay), [ADR-0026](0026-aws-network-without-nat.md) (AWS networking)
 
 ## Context
 NFR-05 asks for JSON logs, five operational metrics, and traces across both services. The work worth following
@@ -55,11 +55,58 @@ something measures it. The local stack needs something to look at, while the AWS
 - With several core-api instances each reports its own gauges, so queries take the maximum.
 - There is no Alertmanager locally: alerts show in Prometheus and notify nobody.
 - `ImportLagHigh` fires after an hour on a stack loaded with the demo story, whose data ends in October 2026.
-- **For the Terraform work (7e):**
-  - Where metrics and traces go in AWS is still to be decided. Logs go to CloudWatch Logs.
-  - ADR-0011 lets the worker scale to zero. `AnalysisWorkerStalled` and `ScrapeTargetDown` would then fire in
-    normal operation, so in AWS they have to depend on messages waiting in the queue.
-  - Port 8081 must accept only the health check and whatever collects the metrics.
+- **For the Terraform work (7e):** resolved in [AWS deployment (Phase 7e — 2026-12)](#aws-deployment-phase-7e--2026-12) below.
+
+## AWS deployment (Phase 7e — 2026-12)
+Because the services already speak open formats (Prometheus text, ECS JSON, OTLP/W3C Trace Context), AWS telemetry
+is wired purely through ECS task definitions, IAM task roles, and CloudWatch — zero application telemetry libraries
+were swapped for AWS SDKs:
+
+- **Non-essential ADOT Collector sidecars (`v0.47.0`, ARM64):** `core-api` and `analytics-worker` each run a pinned
+  `public.ecr.aws/aws-observability/aws-otel-collector:v0.47.0` sidecar (`essential = false`, `memory = 192 MiB`,
+  `memoryReservation = 128 MiB`, `stopTimeout = 30`, built-in `["CMD", "/healthcheck"]`, zero `portMappings`).
+  Application containers (`memory = 832 MiB`, summing cleanly to `1024 MiB` with the sidecar) declare `dependsOn: START`
+  only, so a collector crash never takes down the service and shutdown drains the app before the collector flushes its
+  final batch. Collector YAML configs live in `infra/aws/otel/` and are injected via `AOT_CONFIG_CONTENT`.
+- **Loopback-only collection and strict port isolation:** Both sidecars listen strictly on `127.0.0.1:4318` (OTLP/HTTP
+  traces) and `127.0.0.1:13133` (health check), and scrape `127.0.0.1:8081/actuator/prometheus` (`core-api`) and
+  `127.0.0.1:9100/metrics` (`analytics-worker`). Ports `8081`, `9100`, and `4318` have zero Security Group ingress
+  rules, zero ALB target groups or health checks, and zero container `portMappings`, reinforced by
+  `MANAGEMENT_SERVER_ADDRESS=127.0.0.1` on `core-api`.
+- **Cost-controlled metrics via SigV4 OTLP (with `awsemf` fallback):** Sidecars scrape every `60 s` (matching
+  CloudWatch's 1-minute resolution) and apply Go RE2 `metric_relabel_configs` allowlists so only NFR-05 and essential
+  runtime series (`http_server_requests_seconds` on `/api/*`, JVM heap, HikariCP) are sent to
+  `https://monitoring.eu-west-1.amazonaws.com/v1/metrics` using `sigv4auth/metrics` (`cloudwatch:PutMetricData` on the
+  task roles). Before applying `demo` to a real AWS account, [`spike-step6-telemetry.sh`](../../infra/terraform/scripts/spike-step6-telemetry.sh)
+  verifies OTLP metric ingestion and PromQL alarms in `eu-west-1`; if unavailable on a target account,
+  [`infra/aws/otel/README.md`](../../infra/aws/otel/README.md) documents switching `exporters.otlphttp/metrics` to
+  `awsemf` without touching application code.
+- **Scale-to-zero-safe CloudWatch alarms:** Because `analytics-worker` scales `0 ↔ 1` (ADR-0011), Prometheus's
+  `ScrapeTargetDown` and `AnalysisWorkerStalled` alerts would false-fire whenever the worker is idle at `0` and are
+  omitted in AWS. They are replaced by queue-centric alarms (`demo/modules/observability`):
+  - `ApproximateAgeOfOldestMessage > 1800 s` (`notBreaching`) on both `analysis-requests` and `analysis-results`.
+  - `ApproximateNumberOfMessagesVisible >= 1` (`notBreaching`) on both `analysis-requests-dlq` and
+    `analysis-results-dlq` — both alarm families are required because SQS messages received more than three times
+    without deletion can fall out of oldest-message age tracking (`maxReceiveCount = 5`).
+  - Native CloudWatch PromQL alarms (`evaluation_criteria.promql_criteria`) for `AnalysisJobsStuck`,
+    `AnalysisJobsFailing`, and `CaseSlaBreached`; `ImportLagHigh` stays opt-in (`enable_import_lag_alarm = false`)
+    because the Brightwater demo dataset ends in October 2026.
+  - All alarms notify a KMS-encrypted SNS topic (`energyops-demo-alerts`) with TLS-only transport and
+    account/alarm-scoped KMS key access.
+- **Traces via CloudWatch / X-Ray Transaction Search (`aws/spans`):** Account-level Transaction Search is provisioned
+  once in `infra/terraform/persistent/transaction_search.tf` (`aws_xray_trace_segment_destination = CloudWatchLogs`,
+  scoped `aws/spans` CloudWatch Logs resource policy, `100.0 %` default indexing for low-volume demos). Services export
+  traces to `http://127.0.0.1:4318/v1/traces` (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`), forwarded via `sigv4auth/traces` (`xray:PutTraceSegments`,
+  `xray:PutTelemetryRecords`) to `https://xray.eu-west-1.amazonaws.com/v1/traces`, preserving all 8 cross-service spans.
+- **Logs and cross-service correlation:** Both services log ECS JSON (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`,
+  `ANALYTICS_LOG_FORMAT=json`) to KMS-encrypted CloudWatch Log Groups (`/energyops/demo/*`) with 7–14 day retention
+  (default 14 days). One CloudWatch Logs Insights query filtering on `traceId` returns correlated lines from both
+  `core-api` and `analytics-worker`.
+- **Verification posture:** Pinned ADOT `v0.47.0` container config checks (`validate-otel-configs.sh`), Terraform
+  assertions (`services.tftest.hcl`, `observability.tftest.hcl`, `persistent.tftest.hcl`), and IAM OTLP boundary tests
+  run on every PR at US$0. Live AWS spike, fault-isolation (`--fault-test-collector`), 8-span trace, and `traceId` log
+  correlation checks (`verify-step6-telemetry.sh`) remain marked 🧪 in [docs/aws-deployment.md](../aws-deployment.md).
 
 ## Checked
 On the Compose stack (2026-11-28 and 29): one uploaded file gave one trace of 8 spans across both services, from
