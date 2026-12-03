@@ -1,0 +1,34 @@
+# Path-scoped Trivy IaC misconfiguration waivers for infra/terraform.
+#
+# Policy:
+# - Never globally ignore a rule across the repository; every waiver is scoped to exact file paths
+#   so accidental violations in other modules still fail `trivy config --severity HIGH,CRITICAL --exit-code 1`.
+# - Every waiver must cite the ADR and architectural trade-off that justifies it.
+
+misconfigurations:
+  - id: AVD-AWS-0053
+    paths:
+      - demo/modules/network/alb.tf
+    statement: >-
+      ADR-0011 / ADR-0026: The demo ALB is intentionally internet-facing to serve the React staff
+      console and OIDC auth domain over TLS 1.3 (ELBSecurityPolicy-TLS13-1-2-Res-2021-06) with
+      drop_invalid_header_fields = true, strict host/path allowlisting (/realms/energyops/* and
+      /resources/* only; /admin and /realms/master return 404), and optional operator /32 CIDR
+      restriction via var.alb_ingress_cidrs.
+  - id: AVD-AWS-0054
+    paths:
+      - demo/modules/network/alb.tf
+    statement: >-
+      ADR-0026: The port 80 HTTP listener never forwards plaintext application or login traffic.
+      When domain_name is configured it issues a permanent HTTP 301 redirect to HTTPS :443; when
+      domain_name is null (US$0 posture) it returns a 503 fixed-response. Trivy flags it because
+      the ternary default_action cannot be statically narrowed to redirect-only.
+  - id: AVD-AWS-0104
+    paths:
+      - demo/modules/network/security_groups.tf
+    statement: >-
+      ADR-0026: Fargate tasks run without a NAT Gateway or 12-ENI Interface Endpoints for cost
+      control and outbound HTTPS weather feeds. Egress to 0.0.0.0/0 is strictly port-scoped to
+      TCP 443 (AWS APIs, S3 Gateway Endpoint, Met Eireann, Open-Meteo) and TCP 587 on core-api
+      only (Amazon SES STARTTLS SMTP). All-protocol (-1) egress is forbidden and negatively tested
+      in network.tftest.hcl, and RDS has zero egress rules.

@@ -73,6 +73,7 @@ run "network_without_public_dns_enforces_adr0026_and_destroys_cleanly" {
   }
 
   # 4. Completion condition: ports 8081, 9100, and 4318 have ZERO external or cross-task ingress rules
+  #    and NEVER appear on any ALB target group or target-group health check.
   assert {
     condition = alltrue([
       for r in concat(
@@ -84,6 +85,16 @@ run "network_without_public_dns_enforces_adr0026_and_destroys_cleanly" {
       ])
     ])
     error_message = "Observability ports 8081, 9100, and 4318 must never appear in any Security Group ingress rule."
+  }
+
+  assert {
+    condition = alltrue([
+      for tg in [aws_lb_target_group.web, aws_lb_target_group.keycloak] : (
+        !contains([8081, 9100, 4318], tg.port) &&
+        !contains(["8081", "9100", "4318"], tg.health_check[0].port)
+      )
+    ])
+    error_message = "No ALB target group or target-group health check may route to observability ports 8081, 9100, or 4318."
   }
 
   # 5. External CIDR ingress allowed ONLY on ALB ports 443 and 80; all internal ingress strictly SG-to-SG

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Offline AWS IAM + S3/SQS policy semantics evaluator for infra/terraform/demo/modules/data.
+"""Offline AWS IAM + S3/SQS/OIDC policy semantics evaluator for infra/terraform.
 
-Extracts the ACTUAL rendered IAM, S3 bucket, and SQS queue policies directly from
-`terraform test -filter=tests/data.tftest.hcl -verbose -json` (mock_provider, US$0 spend),
-then evaluates AWS IAM decision logic (Explicit Deny > Explicit Allow > Implicit Deny),
-resource-policy intersection (aws:SecureTransport), and S3's 404 NoSuchKey vs 403 AccessDenied
-rule (bucket-level s3:ListBucket without s3:prefix condition).
+Extracts the ACTUAL rendered IAM, S3 bucket, and SQS queue policies directly from:
+  - `terraform -chdir=infra/terraform/demo test -filter=tests/data.tftest.hcl -verbose -json`
+  - `terraform -chdir=infra/terraform/persistent test -filter=tests/persistent.tftest.hcl -verbose -json`
 
-Also runs mutation self-tests proving that removing ListBucket or adding an s3:prefix condition
-causes missing-object GetObject to return 403 AccessDenied instead of 404 NoSuchKey.
+Evaluates AWS IAM decision logic (Explicit Deny > Explicit Allow > Implicit Deny), including
+`NotResource`, condition operators, resource-policy intersection (`aws:SecureTransport`), S3's
+404 NoSuchKey vs 403 AccessDenied rule (bucket-level `s3:ListBucket` without `s3:prefix`), and
+GitHub Actions OIDC plan-role data-plane boundaries (even when combined with `ReadOnlyAccess`).
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 BUCKET_ARN = "arn:aws:s3:::energyops-demo-data-123456789012-eu-west-1"
+TFSTATE_BUCKET_ARN = "arn:aws:s3:::energyops-tfstate-123456789012-eu-west-1"
 KMS_KEY_ARN = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
 OTHER_KMS_ARN = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-ffffffffffff"
 REQ_QUEUE_ARN = "arn:aws:sqs:eu-west-1:123456789012:analysis-requests"
@@ -30,6 +31,7 @@ REQ_DLQ_ARN = "arn:aws:sqs:eu-west-1:123456789012:analysis-requests-dlq"
 RES_QUEUE_ARN = "arn:aws:sqs:eu-west-1:123456789012:analysis-results"
 RES_DLQ_ARN = "arn:aws:sqs:eu-west-1:123456789012:analysis-results-dlq"
 RDS_MASTER_SECRET_ARN = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:rds!db-0192a000-0000-7000-8000-000000000001-AbCdEf"
+RDS_INSTANCE_ARN = "arn:aws:rds:eu-west-1:123456789012:db:energyops-demo-postgres"
 SECRET_ARNS = {
     "db_owner": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/db/energyops-owner-AAAAAA",
     "db_app": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/db/energyops-app-BBBBBB",
@@ -37,6 +39,35 @@ SECRET_ARNS = {
     "keycloak_admin": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/keycloak/bootstrap-admin-DDDDDD",
     "keycloak_clients": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/keycloak/client-secrets-EEEEEE",
     "ses_smtp": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:energyops-demo/ses/smtp-credentials-FFFFFF",
+}
+
+# Faithful subset of AWS managed policy arn:aws:iam::aws:policy/ReadOnlyAccess relevant to plan
+# refresh and data-plane boundary testing (notably includes s3:Get* / s3:List* on * and excludes
+# secretsmanager:GetSecretValue and kms:Decrypt).
+AWS_READONLY_MANAGED_MODEL: dict[str, Any] = {
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "SimulatedAwsReadOnlyAccess",
+            "Effect": "Allow",
+            "Action": [
+                "s3:Get*",
+                "s3:List*",
+                "ec2:Describe*",
+                "ecs:Describe*",
+                "ecs:List*",
+                "rds:Describe*",
+                "rds:DownloadDBLogFilePortion",
+                "kms:Describe*",
+                "kms:Get*",
+                "kms:List*",
+                "secretsmanager:DescribeSecret",
+                "secretsmanager:GetResourcePolicy",
+                "secretsmanager:ListSecrets",
+            ],
+            "Resource": "*",
+        }
+    ],
 }
 
 
@@ -90,10 +121,17 @@ def evaluate_policy_set(
     for policy in policies:
         for stmt in as_list(policy.get("Statement", [])):
             actions = as_list(stmt.get("Action", []))
-            resources = as_list(stmt.get("Resource", []))
             if not any(match_action(p, action) for p in actions):
                 continue
-            if not any(match_resource(r, resource) for r in resources):
+            if "Resource" in stmt:
+                resources = as_list(stmt["Resource"])
+                if not any(match_resource(r, resource) for r in resources):
+                    continue
+            elif "NotResource" in stmt:
+                not_resources = as_list(stmt["NotResource"])
+                if any(match_resource(r, resource) for r in not_resources):
+                    continue
+            else:
                 continue
             if not match_condition(stmt.get("Condition"), ctx):
                 continue
@@ -219,6 +257,67 @@ def load_rendered_policies(demo_dir: Path, json_file: Path | None) -> dict[str, 
     assert policies["s3_bucket_policy"] is not None, "Missing S3 bucket policy in test_state"
     assert len(policies["sqs_queue_policies"]) == 4, f"Expected 4 SQS queue policies, got {len(policies['sqs_queue_policies'])}"
     return policies
+
+
+def load_persistent_oidc_policies(persistent_dir: Path) -> dict[str, Any]:
+    proc = subprocess.run(
+        [
+            "terraform",
+            f"-chdir={persistent_dir}",
+            "test",
+            "-filter=tests/persistent.tftest.hcl",
+            "-verbose",
+            "-json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        raise RuntimeError(f"persistent terraform test failed with exit code {proc.returncode}")
+
+    test_plan = None
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
+        event = json.loads(line)
+        if (
+            event.get("type") == "test_plan"
+            and event.get("@testrun") == "defaults_skip_public_dns_acm_ses_domain_and_budget"
+        ):
+            test_plan = event["test_plan"]
+            break
+
+    if test_plan is None:
+        raise RuntimeError("Could not find test_plan event for persistent.tftest.hcl")
+
+    result: dict[str, Any] = {
+        "github_plan_assume": None,
+        "github_plan_state": None,
+        "github_plan_readonly_arn": None,
+        "tfstate_bucket_policy": None,
+    }
+    for rc in test_plan["resource_changes"]:
+        addr = rc["address"]
+        after = rc["change"]["after"] or {}
+        if addr == "aws_iam_role.github_plan":
+            result["github_plan_assume"] = json.loads(after["assume_role_policy"])
+        elif addr == "aws_iam_role_policy.github_plan_state":
+            result["github_plan_state"] = json.loads(after["policy"])
+        elif addr == "aws_iam_role_policy_attachment.github_plan_readonly":
+            result["github_plan_readonly_arn"] = after["policy_arn"]
+        elif addr == "aws_s3_bucket_policy.tfstate":
+            result["tfstate_bucket_policy"] = json.loads(after["policy"])
+
+    assert result["github_plan_assume"] is not None, "Missing github_plan assume_role_policy"
+    assert result["github_plan_state"] is not None, "Missing github_plan_state policy"
+    assert result["github_plan_readonly_arn"] == "arn:aws:iam::aws:policy/ReadOnlyAccess", (
+        f"Unexpected managed policy on github_plan: {result['github_plan_readonly_arn']}"
+    )
+    assert result["tfstate_bucket_policy"] is not None, "Missing tfstate bucket policy"
+    return result
 
 
 def expect(actual: str, expected: str, label: str) -> None:
@@ -391,8 +490,77 @@ def run_assertions(policies: dict[str, Any]) -> int:
     return checks
 
 
+def run_oidc_assertions(oidc: dict[str, Any], app_bucket_pol: dict[str, Any]) -> int:
+    checks = 0
+
+    def check(actual: str, expected: str, label: str) -> None:
+        nonlocal checks
+        expect(actual, expected, label)
+        checks += 1
+
+    # --- 8. GitHub Actions OIDC trust policy + least-privilege plan-role boundaries ---
+    trust_stmts = as_list(oidc["github_plan_assume"]["Statement"])
+    assert len(trust_stmts) == 1
+    trust_cond = trust_stmts[0]["Condition"]["StringEquals"]
+    assert trust_cond["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
+    assert trust_cond["token.actions.githubusercontent.com:sub"] == [
+        "repo:cgsaxto/building-energy-ops:environment:terraform-plan"
+    ]
+    checks += 2
+
+    plan_policies = [oidc["github_plan_state"], AWS_READONLY_MANAGED_MODEL]
+    tfstate_pol = oidc["tfstate_bucket_policy"]
+    state_obj = f"{TFSTATE_BUCKET_ARN}/demo/terraform.tfstate"
+    lock_obj = f"{TFSTATE_BUCKET_ARN}/demo/terraform.tfstate.tflock"
+    report_obj = f"{BUCKET_ARN}/reports/EN-2026-0001/ver-1/sha256.pdf"
+
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:ListBucket", TFSTATE_BUCKET_ARN), "ALLOW", "github-plan ListBucket tfstate")
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:GetObject", state_obj), "ALLOW", "github-plan GetObject tfstate")
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:GetObject", state_obj, {"aws:SecureTransport": "false"}), "EXPLICIT_DENY", "github-plan non-TLS tfstate denied")
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:PutObject", lock_obj), "ALLOW", "github-plan PutObject *.tflock")
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:DeleteObject", lock_obj), "ALLOW", "github-plan DeleteObject *.tflock")
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:PutObject", state_obj), "IMPLICIT_DENY", "github-plan PutObject *.tfstate denied")
+    check(evaluate_with_resource_policy(plan_policies, tfstate_pol, "s3:DeleteObject", state_obj), "IMPLICIT_DENY", "github-plan DeleteObject *.tfstate denied")
+
+    # Data-plane protection: explicit Deny overrides AWS ReadOnlyAccess s3:Get* on app bucket and RDS logs/secrets
+    check(evaluate_with_resource_policy(plan_policies, app_bucket_pol, "s3:GetObject", report_obj), "EXPLICIT_DENY", "github-plan GetObject app reports/* denied despite ReadOnlyAccess")
+    check(evaluate_with_resource_policy(plan_policies, app_bucket_pol, "s3:GetObjectVersion", report_obj), "EXPLICIT_DENY", "github-plan GetObjectVersion app reports/* denied despite ReadOnlyAccess")
+    check(evaluate_with_resource_policy(plan_policies, app_bucket_pol, "s3:GetBucketVersioning", BUCKET_ARN), "ALLOW", "github-plan GetBucketVersioning app bucket allowed for plan refresh")
+    check(evaluate_policy_set(plan_policies, "secretsmanager:GetSecretValue", SECRET_ARNS["db_owner"]), "EXPLICIT_DENY", "github-plan GetSecretValue denied")
+    check(evaluate_policy_set(plan_policies, "rds:DownloadDBLogFilePortion", RDS_INSTANCE_ARN), "EXPLICIT_DENY", "github-plan DownloadDBLogFilePortion denied despite ReadOnlyAccess")
+
+    # Scoped KMS decryption strictly via S3 for tfstate bucket (both Bucket Key and object ARN contexts)
+    tfstate_kms_bucket_ctx = {
+        "kms:ViaService": "s3.eu-west-1.amazonaws.com",
+        "kms:EncryptionContext:aws:s3:arn": TFSTATE_BUCKET_ARN,
+    }
+    tfstate_kms_obj_ctx = {
+        "kms:ViaService": "s3.eu-west-1.amazonaws.com",
+        "kms:EncryptionContext:aws:s3:arn": state_obj,
+    }
+    app_kms_ctx = {
+        "kms:ViaService": "s3.eu-west-1.amazonaws.com",
+        "kms:EncryptionContext:aws:s3:arn": BUCKET_ARN,
+    }
+    secrets_kms_ctx = {
+        "kms:ViaService": "secretsmanager.eu-west-1.amazonaws.com",
+        "kms:EncryptionContext:aws:s3:arn": TFSTATE_BUCKET_ARN,
+    }
+    check(evaluate_policy_set(plan_policies, "kms:Decrypt", KMS_KEY_ARN, tfstate_kms_bucket_ctx), "ALLOW", "github-plan kms:Decrypt tfstate (Bucket Key)")
+    check(evaluate_policy_set(plan_policies, "kms:GenerateDataKey", KMS_KEY_ARN, tfstate_kms_obj_ctx), "ALLOW", "github-plan kms:GenerateDataKey tfstate (object ARN)")
+    check(evaluate_policy_set(plan_policies, "kms:Decrypt", KMS_KEY_ARN, app_kms_ctx), "IMPLICIT_DENY", "github-plan kms:Decrypt app bucket denied")
+    check(evaluate_policy_set(plan_policies, "kms:Decrypt", KMS_KEY_ARN, secrets_kms_ctx), "IMPLICIT_DENY", "github-plan kms:Decrypt via Secrets Manager denied")
+    check(evaluate_policy_set(plan_policies, "kms:DescribeKey", KMS_KEY_ARN), "ALLOW", "github-plan kms:DescribeKey")
+
+    # Mutation / apply actions strictly denied
+    check(evaluate_policy_set(plan_policies, "ec2:CreateVpc", "*"), "IMPLICIT_DENY", "github-plan ec2:CreateVpc denied")
+    check(evaluate_policy_set(plan_policies, "ecs:UpdateService", "*"), "IMPLICIT_DENY", "github-plan ecs:UpdateService denied")
+    check(evaluate_policy_set(plan_policies, "s3:DeleteBucket", BUCKET_ARN), "IMPLICIT_DENY", "github-plan s3:DeleteBucket denied")
+    return checks
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Offline AWS IAM policy semantics test for modules/data.")
+    parser = argparse.ArgumentParser(description="Offline AWS IAM policy semantics test for demo and persistent stacks.")
     parser.add_argument(
         "--demo-dir",
         type=Path,
@@ -400,16 +568,25 @@ def main() -> int:
         help="Path to infra/terraform/demo",
     )
     parser.add_argument(
+        "--persistent-dir",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent / "persistent",
+        help="Path to infra/terraform/persistent",
+    )
+    parser.add_argument(
         "--from-json",
         type=Path,
         default=None,
-        help="Optional pre-captured `terraform test -verbose -json` output file",
+        help="Optional pre-captured demo `terraform test -verbose -json` output file",
     )
     args = parser.parse_args()
 
     policies = load_rendered_policies(args.demo_dir, args.from_json)
     total = run_assertions(policies)
-    print(f"PASS: IAM policy semantics evaluator verified {total} decision checks (incl. S3 404/403 mutation self-tests)")
+    if args.from_json is None:
+        oidc = load_persistent_oidc_policies(args.persistent_dir)
+        total += run_oidc_assertions(oidc, policies["s3_bucket_policy"])
+    print(f"PASS: IAM policy semantics evaluator verified {total} decision checks (incl. S3 404/403 mutations & OIDC plan-role boundaries)")
     return 0
 
 

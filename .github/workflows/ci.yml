@@ -56,6 +56,7 @@ jobs:
               - '.github/workflows/ci.yml'
             terraform:
               - 'infra/terraform/**'
+              - 'infra/aws/otel/**'         # embedded into ECS task definitions via file()
               - '.github/workflows/ci.yml'
             stack:
               - 'services/**'
@@ -178,7 +179,7 @@ jobs:
         run: npm run build
 
   terraform:
-    name: terraform (validate, tflint, mock tests)
+    name: terraform (fmt, validate, tflint, trivy, tests)
     needs: changes
     if: needs.changes.outputs.terraform == 'true'
     runs-on: ubuntu-latest
@@ -217,6 +218,12 @@ jobs:
           tflint --init --config "$PWD/.tflint.hcl"
           tflint --config "$PWD/.tflint.hcl" --chdir persistent
           tflint --config "$PWD/.tflint.hcl" --chdir demo
+      - name: Security scan (Trivy)
+        env:
+          TRIVY_USE_DOCKER: '1'
+        run: ./scripts/run-trivy.sh
+      - name: Validate ADOT Collector configs
+        run: ./scripts/validate-otel-configs.sh
 
   compose-smoke:
     name: Compose stack smoke test

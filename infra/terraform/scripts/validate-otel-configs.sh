@@ -16,7 +16,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 OTEL_DIR="$REPO_ROOT/infra/aws/otel"
 ADOT_IMAGE="${ADOT_IMAGE:-public.ecr.aws/aws-observability/aws-otel-collector:v0.47.0}"
-PLATFORM="${DOCKER_PLATFORM:-linux/arm64}"
+if [[ -n "${DOCKER_PLATFORM:-}" ]]; then
+  PLATFORM="$DOCKER_PLATFORM"
+else
+  case "$(uname -m)" in
+    arm64|aarch64) PLATFORM="linux/arm64" ;;
+    *)             PLATFORM="linux/amd64" ;;
+  esac
+fi
 
 command -v docker >/dev/null 2>&1 || { echo "ERROR: docker is required" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 is required" >&2; exit 1; }
