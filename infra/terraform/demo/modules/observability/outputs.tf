@@ -4,7 +4,7 @@ output "alerts_topic_arn" {
 }
 
 output "operational_alarm_names" {
-  description = "Map of active operational CloudWatch alarm names (excludes scaling alarms and disabled ImportLagHigh)."
+  description = "Map of active operational CloudWatch alarm names (SQS age/DLQ + NFR-05 PromQL alarms; excludes scaling alarms and disabled ImportLagHigh)."
   value = merge(
     {
       sqs_requests_age_high = aws_cloudwatch_metric_alarm.sqs_requests_age_high.alarm_name
@@ -12,6 +12,11 @@ output "operational_alarm_names" {
       analysis_requests_dlq = aws_cloudwatch_metric_alarm.sqs_dlq_messages["analysis_requests_dlq"].alarm_name
       analysis_results_dlq  = aws_cloudwatch_metric_alarm.sqs_dlq_messages["analysis_results_dlq"].alarm_name
     },
+    var.enable_promql_app_alarms ? {
+      analysis_jobs_stuck   = aws_cloudwatch_metric_alarm.analysis_jobs_stuck[0].alarm_name
+      analysis_jobs_failing = aws_cloudwatch_metric_alarm.analysis_jobs_failing[0].alarm_name
+      case_sla_breached     = aws_cloudwatch_metric_alarm.case_sla_breached[0].alarm_name
+    } : {},
     var.enable_import_lag_alarm ? {
       import_lag_high = aws_cloudwatch_metric_alarm.import_lag_high[0].alarm_name
     } : {}

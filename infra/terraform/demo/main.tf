@@ -4,9 +4,9 @@
 #
 # ADR-0011 / ADR-0026 module layout wired into this root:
 #   - modules/network       (Step 2: VPC, 2+2 subnets, S3 Gateway Endpoint, Cloud Map, SGs, ALB)
-#   - modules/data          (Step 3: RDS PostgreSQL 17, S3 buckets, SQS queues, Secrets)
-#   - modules/services      (Step 4-5: ECS Fargate tasks, stopTimeout=120, worker 0<->1 Step Scaling)
-#   - modules/observability (Step 5: KMS SNS + SQS Age/DLQ operational alarms; Step 6: ADOT OTLP tracing)
+#   - modules/data          (Step 3/6: RDS PG17, S3, 4x SQS, 6 Secrets, Task/Exec IAM incl. OTLP)
+#   - modules/services      (Step 4-6: ECS Fargate ARM64, ADOT sidecars, worker 0<->1 Step Scaling)
+#   - modules/observability (Step 5-6: KMS SNS, SQS Age/DLQ + NFR-05 PromQL CloudWatch alarms)
 resource "aws_resourcegroups_group" "demo" {
   name        = "${var.project_name}-${var.environment}"
   description = "Disposable ${var.environment} stack resources for ${var.project_name} (safe to destroy without affecting persistent shared resources)."
@@ -97,6 +97,9 @@ module "services" {
   service_desired_counts     = var.service_desired_counts
   enable_execute_command     = var.enable_execute_command
   request_queue_name         = module.data.sqs_queue_names["analysis_requests"]
+  log_retention_days         = var.log_retention_days
+  enable_telemetry_sidecars  = var.enable_telemetry_sidecars
+  adot_collector_image       = var.adot_collector_image
 }
 
 module "observability" {
@@ -107,5 +110,6 @@ module "observability" {
   kms_key_arn               = local.shared_kms_key_arn
   sqs_queue_names           = module.data.sqs_queue_names
   alarm_notification_emails = var.alarm_notification_emails
+  enable_promql_app_alarms  = var.enable_promql_app_alarms
   enable_import_lag_alarm   = var.enable_import_lag_alarm
 }

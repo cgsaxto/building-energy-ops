@@ -84,21 +84,82 @@ resource "aws_cloudwatch_metric_alarm" "sqs_dlq_messages" {
   ok_actions    = [aws_sns_topic.alerts.arn]
 }
 
+# --- Step 6 NFR-05 PromQL CloudWatch Alarms (evaluated directly against CloudWatch OTLP metrics) ---
+# Mirrors infra/compose/prometheus/rules.yml while intentionally omitting ScrapeTargetDown and
+# AnalysisWorkerStalled (scale-to-zero worker is normal; queue age & DLQ alarms above cover stalls).
+
+resource "aws_cloudwatch_metric_alarm" "analysis_jobs_stuck" {
+  count = var.enable_promql_app_alarms ? 1 : 0
+
+  alarm_name          = "${var.name_prefix}-analysis-jobs-stuck"
+  alarm_description   = "One or more analysis jobs stayed QUEUED past the 60 min watchdog timeout for 10 minutes (NFR-05)."
+  evaluation_interval = 60
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = "max(energyops_analysis_jobs_stuck) > 0"
+      pending_period  = 600
+      recovery_period = 300
+    }
+  }
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "analysis_jobs_failing" {
+  count = var.enable_promql_app_alarms ? 1 : 0
+
+  alarm_name          = "${var.name_prefix}-analysis-jobs-failing"
+  alarm_description   = "One or more analysis jobs failed in the last hour (NFR-05)."
+  evaluation_interval = 60
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = "sum by (kind) (increase(energyops_analysis_job_duration_seconds_count{outcome=\"FAILED\"}[1h])) > 0"
+      pending_period  = 60
+      recovery_period = 300
+    }
+  }
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "case_sla_breached" {
+  count = var.enable_promql_app_alarms ? 1 : 0
+
+  alarm_name          = "${var.name_prefix}-case-sla-breached"
+  alarm_description   = "One or more open cases remained past their SLA for 15 minutes (NFR-05)."
+  evaluation_interval = 60
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = "max(energyops_cases_open{sla_status=\"BREACHED\"}) > 0"
+      pending_period  = 900
+      recovery_period = 300
+    }
+  }
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}
+
 # Disabled by default for the October 2026 Brightwater demo dataset (enable_import_lag_alarm = false).
 resource "aws_cloudwatch_metric_alarm" "import_lag_high" {
   count = var.enable_import_lag_alarm ? 1 : 0
 
   alarm_name          = "${var.name_prefix}-import-lag-high"
   alarm_description   = "Building meter data import lag exceeded ${var.import_lag_threshold_seconds}s (48 h) for 1 hour (disabled on static demo data)."
-  namespace           = var.import_lag_metric_namespace
-  metric_name         = "energyops_import_lag_seconds"
-  statistic           = "Maximum"
-  period              = 300
-  evaluation_periods  = 12
-  datapoints_to_alarm = 12
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = var.import_lag_threshold_seconds
-  treat_missing_data  = "notBreaching"
+  evaluation_interval = 300
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = "max by (building) (energyops_import_lag_seconds) > ${var.import_lag_threshold_seconds}"
+      pending_period  = 3600
+      recovery_period = 300
+    }
+  }
 
   alarm_actions = [aws_sns_topic.alerts.arn]
   ok_actions    = [aws_sns_topic.alerts.arn]

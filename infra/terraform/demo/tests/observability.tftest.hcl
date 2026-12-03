@@ -91,15 +91,25 @@ run "observability_module_enforces_step5_alarm_invariants_and_destroys_cleanly" 
     error_message = "Both DLQs must alarm when ApproximateNumberOfMessagesVisible >= 1 with treat_missing_data = notBreaching."
   }
 
-  # 4. ImportLagHigh disabled by default (demo data stops in Oct 2026); zero alarms on worker RunningTaskCount or missing worker metrics
+  # 4. Step 6 NFR-05 PromQL alarms active (AnalysisJobsStuck, AnalysisJobsFailing, CaseSlaBreached);
+  #    ImportLagHigh disabled by default (demo data stops in Oct 2026); zero alarms on worker RunningTaskCount or missing worker metrics
   assert {
     condition = (
+      length(aws_cloudwatch_metric_alarm.analysis_jobs_stuck) == 1 &&
+      aws_cloudwatch_metric_alarm.analysis_jobs_stuck[0].evaluation_interval == 60 &&
+      aws_cloudwatch_metric_alarm.analysis_jobs_stuck[0].evaluation_criteria[0].promql_criteria[0].query == "max(energyops_analysis_jobs_stuck) > 0" &&
+      aws_cloudwatch_metric_alarm.analysis_jobs_stuck[0].evaluation_criteria[0].promql_criteria[0].pending_period == 600 &&
+      length(aws_cloudwatch_metric_alarm.analysis_jobs_failing) == 1 &&
+      strcontains(aws_cloudwatch_metric_alarm.analysis_jobs_failing[0].evaluation_criteria[0].promql_criteria[0].query, "energyops_analysis_job_duration_seconds_count") &&
+      length(aws_cloudwatch_metric_alarm.case_sla_breached) == 1 &&
+      strcontains(aws_cloudwatch_metric_alarm.case_sla_breached[0].evaluation_criteria[0].promql_criteria[0].query, "energyops_cases_open") &&
+      aws_cloudwatch_metric_alarm.case_sla_breached[0].evaluation_criteria[0].promql_criteria[0].pending_period == 900 &&
       length(aws_cloudwatch_metric_alarm.import_lag_high) == 0 &&
       output.import_lag_alarm_enabled == false &&
-      length(output.operational_alarm_names) == 4 &&
+      length(output.operational_alarm_names) == 7 &&
       !contains(keys(output.operational_alarm_names), "import_lag_high")
     )
-    error_message = "ImportLagHigh must be disabled by default and only the 4 SQS queue-outcome alarms should be active (zero worker-count or missing-worker alarms)."
+    error_message = "NFR-05 PromQL alarms (stuck, failing, SLA breached) must be active alongside the 4 SQS alarms, while ImportLagHigh stays disabled by default and zero worker-count/heartbeat alarms exist."
   }
 }
 
@@ -120,13 +130,13 @@ run "observability_module_supports_email_subscriptions_and_optional_import_lag_a
       length(aws_sns_topic_subscription.email) == 1 &&
       aws_sns_topic_subscription.email["ops@example.test"].protocol == "email" &&
       length(aws_cloudwatch_metric_alarm.import_lag_high) == 1 &&
-      aws_cloudwatch_metric_alarm.import_lag_high[0].metric_name == "energyops_import_lag_seconds" &&
-      aws_cloudwatch_metric_alarm.import_lag_high[0].threshold == 172800 &&
-      aws_cloudwatch_metric_alarm.import_lag_high[0].treat_missing_data == "notBreaching" &&
+      aws_cloudwatch_metric_alarm.import_lag_high[0].evaluation_interval == 300 &&
+      aws_cloudwatch_metric_alarm.import_lag_high[0].evaluation_criteria[0].promql_criteria[0].query == "max by (building) (energyops_import_lag_seconds) > 172800" &&
+      aws_cloudwatch_metric_alarm.import_lag_high[0].evaluation_criteria[0].promql_criteria[0].pending_period == 3600 &&
       output.import_lag_alarm_enabled == true &&
-      length(output.operational_alarm_names) == 5
+      length(output.operational_alarm_names) == 8
     )
-    error_message = "Opt-in email subscriptions and enable_import_lag_alarm = true must plan the email subscription and 48h ImportLagHigh alarm."
+    error_message = "Opt-in email subscriptions and enable_import_lag_alarm = true must plan the email subscription and 48h PromQL ImportLagHigh alarm."
   }
 }
 

@@ -349,3 +349,20 @@ variable "worker_scaling_cooldown_seconds" {
     error_message = "worker_scaling_cooldown_seconds must be between 0 and 3600 seconds."
   }
 }
+
+variable "enable_telemetry_sidecars" {
+  description = "Attach non-essential ADOT Collector sidecars to core-api and analytics-worker tasks (Step 6)."
+  type        = bool
+  default     = true
+}
+
+variable "adot_collector_image" {
+  description = "Pinned multi-arch (linux/arm64 + linux/amd64) ADOT Collector image URI (never use :latest)."
+  type        = string
+  default     = "public.ecr.aws/aws-observability/aws-otel-collector:v0.47.0"
+
+  validation {
+    condition     = can(regex("^[^\\s]+:v[0-9]+\\.[0-9]+\\.[0-9]+$", var.adot_collector_image))
+    error_message = "adot_collector_image must be pinned to an explicit semantic version tag (e.g. :v0.47.0), never :latest."
+  }
+}
