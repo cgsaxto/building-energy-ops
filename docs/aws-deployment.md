@@ -189,15 +189,15 @@ aws ecs describe-tasks --region eu-west-1 --cluster "$CLUSTER" --tasks "$TASK_AR
 ### 5.5 Start services strictly in order: Keycloak → core-api → web (worker via autoscaling)
 
 ```bash
-# 1. Start Keycloak first (ECS Exec temporarily enabled for kcadm.sh password setup):
+# 1. Start Keycloak first (ECS Exec temporarily enabled for kcadm.sh bootstrap):
 terraform apply \
   -var='service_desired_counts={web=0,core_api=0,keycloak=1,analytics_worker=0}' \
   -var='enable_execute_command=true'
 aws ecs wait services-stable --region eu-west-1 --cluster "$CLUSTER" \
   --services "$(terraform output -json ecs_service_names | python3 -c 'import json,sys; print(json.load(sys.stdin)["keycloak"])')"
 
-# Set passwords for the 5 Brightwater Keycloak users via kcadm.sh (and temporarily enable
-# the `demo-runner` client for weather import / demo replay; see infra/aws/keycloak/README.md).
+# Set a strong non-dev password (>=12 chars, never "demo") on all 5 Brightwater Keycloak users:
+../scripts/keycloak-admin.sh set-demo-passwords
 
 # 2. Start core-api second (Flyway runs db/migration,db/demo,db/demo-aws and fetches Keycloak JWKS):
 terraform apply \
@@ -215,34 +215,56 @@ aws ecs wait services-stable --region eu-west-1 --cluster "$CLUSTER" \
 
 # Run live Step 4 verification (incl. cross-task port-8081 probe while ECS Exec is on):
 ../scripts/verify-step4-services.sh
+```
 
-# Disable ECS Exec immediately once bootstrap and Step 4 probe finish:
+> Keep `enable_execute_command = true` only through §5.6–§5.7 (`keycloak-admin.sh` & Step 4 acceptance), then disable it immediately with `terraform apply -var='enable_execute_command=false'`.
+
+### 5.6 Import Met Éireann weather & run Brightwater story in VPC (Phase 7f Steps 2–3)
+
+Met Éireann imports can take several minutes and exceed ALB and nginx's 60-second default timeouts. Run the one-off `demo-runner` Fargate task inside the same VPC so it calls `http://core-api.energyops.internal:8080` directly (600-second timeout) while fetching tokens from `https://auth.<domain>` using Secrets Manager's `DEMO_RUNNER_CLIENT_SECRET`.
+
+> **Fresh database rule:** Every `brightwater-oct-2026` story run requires a completely fresh database (the recommended path is a fresh `terraform destroy` + staged `apply` of `infra/terraform/demo`). `simulator run-story` fails fast before importing weather if `GET /api/v1/cases?limit=1` returns any existing case.
+
+```bash
+# 1. Temporarily enable the confidential `demo-runner` client in Keycloak:
+../scripts/keycloak-admin.sh enable-demo-runner
+
+# 2. Run weather import + Brightwater story replay + Cork annual savings check in one VPC task
+#    (prompts silently for DEMO_PASSWORD if unset; streams /energyops/demo/demo-runner logs):
+../scripts/run-demo-task.sh run-story --story brightwater-oct-2026
+
+#    (Or run weather import alone before an interactive replay:)
+#    ../scripts/run-demo-task.sh import-weather --timeout 600
+
+# 3. Immediately disable `demo-runner` once the story finishes:
+../scripts/keycloak-admin.sh disable-demo-runner
+```
+
+### 5.7 Full 8-item acceptance verification (Phase 7f Step 4)
+
+Run the master acceptance suite [`infra/terraform/scripts/verify-step7f-acceptance.sh`](../infra/terraform/scripts/verify-step7f-acceptance.sh) (supports `--dry-run` at US$0), which orchestrates VPC-internal API checks, disposable-account revocation, external security/CSP checks, and linked infrastructure checks, and installs an `EXIT` safety trap that always deletes `revoke.test` and disables `demo-runner`:
+
+```bash
+# Run all automated checks (#1–#4a, #7, #8a) plus linked infra checks (#4b, #5, #6):
+../scripts/verify-step7f-acceptance.sh --with-infra-checks
+
+# Re-test Step 5 scaling after leaving the queue idle for >6 hours (PR #6 keep-alive):
+../scripts/verify-step5-scaling.sh --check-6h-idle --observe-cycle
+
+# Immediately disable ECS Exec once bootstrap and acceptance finish:
 terraform apply -var='enable_execute_command=false'
 ```
 
-### 5.6 Import Met Éireann weather data via VPC-internal `demo-runner` task
-
-Met Éireann imports can take several minutes and exceed ALB and nginx's 60-second default timeouts. Run the one-off `demo-runner` Fargate task inside the VPC so it calls `http://core-api.energyops.internal:8080/api/v1/weather/imports/met-eireann` directly with a 600-second timeout (fetching its `ENERGY_MANAGER` token from the public `auth` origin via Secrets Manager's `DEMO_RUNNER_CLIENT_SECRET`):
-
-```bash
-# Prompts silently for energy.manager's Keycloak password (or reads DEMO_PASSWORD env),
-# waits for completion, prints CloudWatch Logs from /energyops/demo/demo-runner, and asserts exitCode == 0:
-../scripts/run-demo-task.sh import-weather --timeout 600
-```
-
-After finishing weather import and any demo replay, disable the `demo-runner` client in Keycloak (`enabled=false`).
-
-### 5.7 Verify Step 5 scaling & Step 6 telemetry
-
-```bash
-# Verify Step 5 worker 0 -> 1 -> 0 scaling & zero empty-queue alarms:
-../scripts/verify-step5-scaling.sh --observe-cycle
-# Re-test after leaving the queue idle for >6 hours (confirms PR #6 keep-alive prevents SQS metric sleep):
-../scripts/verify-step5-scaling.sh --check-6h-idle --observe-cycle
-
-# Verify Step 6 telemetry (7-14d KMS logs, collector fault isolation, 8-span trace, cross-service traceId logs):
-../scripts/verify-step6-telemetry.sh --fault-test-collector
-```
+| # | Acceptance area | Pass criterion | Automated / manual check |
+|---|---|---|---|
+| 1 | **Demo story** | All outcomes match; Cork `EN-2026-0001` is `RECOVERED` + `INDICATIVE`, `annualKwh` ≈ `19,303 kWh` (`CLOSED`) | `simulator verify-acceptance --checks story` |
+| 2 | **RBAC** | `fm.cork` sees only Cork (`CRK-01`; out-of-scope returns 403/404); `viewer` sees daily data only (`granularity=hour` → `403`, `granularity=day` → `200`) | `simulator verify-acceptance --checks rbac` |
+| 3 | **Revocation** | Disposable `revoke.test` (`FACILITY_MANAGER` + `STAFF`) loses last platform role (keeps `STAFF` per ADR-0022) → fresh token returns `403` on API & staff directory clears role → `revoke.test` deleted | `keycloak-admin.sh` + `--checks revocation-before,revocation-after` |
+| 4 | **Reports** | Downloaded PDF SHA-256 matches metadata, `ETag`, and `Repr-Digest`; task role cannot delete `reports/*` | `--checks report` + [`verify-step3-iam.sh`](../infra/terraform/scripts/verify-step3-iam.sh) |
+| 5 | **Worker** | Completes `0 → 1 → 0` scaling; zero alarms on empty queue | [`verify-step5-scaling.sh`](../infra/terraform/scripts/verify-step5-scaling.sh) `--observe-cycle` |
+| 6 | **Telemetry** | Full 8-span trace in X-Ray (`aws/spans`); shared `traceId` correlates logs across `core-api` and `analytics-worker` | [`verify-step6-telemetry.sh`](../infra/terraform/scripts/verify-step6-telemetry.sh) `--fault-test-collector` |
+| 7 | **External security** | Public `/actuator/*` and Keycloak `/admin` + `/realms/master` blocked externally; `demo` password, `energyops-console` password grant, old `meter-ingestion-dev-secret`, and disabled `demo-runner` rejected (`400`/`401`) | `--checks external,demo-runner-disabled` |
+| 8 | **Browser & CSP** | Strict `Content-Security-Policy` headers (no `localhost`, exact `auth` origin, `frame-ancestors 'none'`) + zero DevTools Console errors or CSP violations during PKCE sign-in, charts, and PDF download | `--checks external` + manual DevTools walkthrough |
 
 ---
 
@@ -305,7 +327,10 @@ Complete all rows below on a real AWS account, destroy `demo`, commit the filled
 | 6 | Step 5 worker `0 → 1 → 0` scaling & 6-hour idle re-test | [`verify-step5-scaling.sh`](../infra/terraform/scripts/verify-step5-scaling.sh) | Zero alarms when empty & worker = 0; `0 → 1 → 0` completes without interrupting in-flight job; passes again after >6 h idle (`--check-6h-idle --observe-cycle`) | Pending | — |
 | 7 | Step 6 telemetry fault isolation & `traceId` log correlation | [`verify-step6-telemetry.sh`](../infra/terraform/scripts/verify-step6-telemetry.sh) `--fault-test-collector` | Stopping `otel-collector` keeps `core-api` healthy; 8-span trace visible in X-Ray; single `traceId` Logs Insights query returns logs from both services | Pending | — |
 | 8 | Live runtime nuances (S3 path-style & nginx Cloud Map DNS) | Observed during #5–#7 | `worker.py` `addressing_style="path"` works against `eu-west-1` S3; nginx resolves `core-api.energyops.internal` via `169.254.169.253` (or `vpc_dns_resolver_ip`) | Pending | — |
-| 9 | Post-test `demo` teardown & zero-leak audit | §6.1–§6.3 (`terraform destroy` + AWS CLI checks) | `energyops-demo` Resource Group empty; 0 ALB/RDS/ECS/NAT/EIP left; `persistent` `terraform plan` = `No changes` | Pending | — |
+| 9 | Phase 7f Steps 1–3 staged deploy, VPC weather import & Brightwater story | [`deploy-demo-staged.sh`](../infra/terraform/scripts/deploy-demo-staged.sh) + [`run-demo-task.sh`](../infra/terraform/scripts/run-demo-task.sh) `run-story` + [`keycloak-admin.sh`](../infra/terraform/scripts/keycloak-admin.sh) `disable-demo-runner` | Staged boot `0 → Keycloak → core-api → web` succeeds; fresh-DB weather import & `brightwater-oct-2026` match story (Cork `RECOVERED` + `INDICATIVE`, `annualKwh` ≈ `19,303 kWh`); `demo-runner` disabled afterwards | Pending | — |
+| 10 | Phase 7f Step 4 automated acceptance (story, RBAC, revocation, report SHA-256, external security & CSP headers) | [`verify-step7f-acceptance.sh`](../infra/terraform/scripts/verify-step7f-acceptance.sh) | `fm.cork` Cork-only, `viewer` daily-only (`403` hourly); disposable `revoke.test` loses role (`403` + cleared from staff directory) and is deleted; PDF SHA-256 matches metadata/`ETag`/`Repr-Digest`; external `/actuator/*`, `/admin`, `/realms/master`, `demo` password, old dev secret, and disabled `demo-runner` all rejected; strict CSP headers pass | Pending | — |
+| 11 | Phase 7f Step 4 browser DevTools sign-off | Manual Chrome/Firefox DevTools on `https://<console>` | Interactive PKCE login, portfolio/building charts, case `EN-2026-0001`, and PDF download complete with **0 Console errors** and **0 CSP violations** | Pending | — |
+| 12 | Post-test `demo` teardown & zero-leak audit | §6.1–§6.3 (`terraform destroy` + AWS CLI checks) | `energyops-demo` Resource Group empty; 0 ALB/RDS/ECS/NAT/EIP left; `persistent` `terraform plan` = `No changes` | Pending | — |
 
 ---
 
