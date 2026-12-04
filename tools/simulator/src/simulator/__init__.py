@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -93,6 +94,43 @@ def main(argv: list[str] | None = None) -> int:
     imp_weather.add_argument("--demo-password", default=os.environ.get("DEMO_PASSWORD") or "demo")
     imp_weather.add_argument("--timeout", type=float, default=600.0, help="HTTP read timeout in seconds (default 600)")
 
+    run_story = sub.add_parser(
+        "run-story",
+        help="fresh-DB check, weather import, generate, play-story, and annual savings check (one VPC task)",
+    )
+    run_story.add_argument("--story", choices=sorted(scenario_names()), default="brightwater-oct-2026")
+    run_story.add_argument("--weather", type=Path, default=DEFAULT_WEATHER)
+    run_story.add_argument("--skip-weather-import", action="store_true", help="skip Met Éireann weather import")
+    run_story.add_argument("--weather-timeout", type=float, default=600.0, help="weather import timeout (seconds)")
+    run_story.add_argument("--timeout", type=float, default=600.0, help="seconds to wait at each story checkpoint")
+    run_story.add_argument("--expected-annual-kwh", type=float, default=None)
+    add_target_args(run_story)
+    run_story.add_argument("--demo-client-id", default=os.environ.get("DEMO_CLIENT_ID") or "energyops-console")
+    run_story.add_argument("--demo-client-secret", default=os.environ.get("DEMO_CLIENT_SECRET") or None)
+    run_story.add_argument("--demo-password", default=os.environ.get("DEMO_PASSWORD") or "demo")
+
+    verify = sub.add_parser(
+        "verify-acceptance",
+        help="run automated Phase 7f Step 4 acceptance checks (story, rbac, report, external, revocation)",
+    )
+    verify.add_argument(
+        "--checks",
+        default="story,rbac,report",
+        help="checks: story,rbac,report,external,demo-runner-disabled,revocation-before,revocation-after",
+    )
+    verify.add_argument("--case-ref", default="EN-2026-0001")
+    verify.add_argument("--expected-annual-kwh", type=float, default=19303.0)
+    verify.add_argument("--console-url", default=os.environ.get("CONSOLE_URL") or None)
+    verify.add_argument("--auth-url", default=os.environ.get("AUTH_URL") or None)
+    verify.add_argument("--expected-csp-origin", default=os.environ.get("EXPECTED_CSP_ORIGIN") or None)
+    verify.add_argument("--revoke-user", default=os.environ.get("REVOKE_TEST_USER") or "revoke.test")
+    verify.add_argument("--revoke-password", default=os.environ.get("REVOKE_TEST_PASSWORD") or None)
+    verify.add_argument("--revoke-role", default="FACILITY_MANAGER")
+    add_target_args(verify)
+    verify.add_argument("--demo-client-id", default=os.environ.get("DEMO_CLIENT_ID") or "energyops-console")
+    verify.add_argument("--demo-client-secret", default=os.environ.get("DEMO_CLIENT_SECRET") or None)
+    verify.add_argument("--demo-password", default=os.environ.get("DEMO_PASSWORD") or "demo")
+
     args = parser.parse_args(argv)
     if args.command == "generate":
         scenario = presets.PRESETS[args.preset]()
@@ -165,6 +203,136 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAILED  POST /api/v1/weather/imports/met-eireann returned HTTP {status}", file=sys.stderr)
             return 1
         print(json.dumps(payload, indent=2))
+    elif args.command == "run-story":
+        from simulator import acceptance, scenario
+
+        token_url = args.token_url or replay.token_url_for(args.keycloak_url, args.keycloak_realm)
+        target = replay.Target(
+            api=args.api,
+            token_url=token_url,
+            client_id=args.ingestion_client_id,
+            client_secret=args.ingestion_client_secret,
+        )
+        api = scenario.Api(
+            target.api,
+            target.token_url,
+            client_id=args.demo_client_id,
+            client_secret=args.demo_client_secret,
+            password=args.demo_password,
+        )
+        # Fail fast before spending minutes importing weather if the database already contains cases.
+        status, existing, _ = api.call("GET", "/api/v1/cases?limit=1", "energy.manager")
+        if status != 200 or not isinstance(existing, dict) or existing.get("items"):
+            print(
+                f"FAILED  fresh database required before run-story (GET /api/v1/cases returned HTTP {status}, "
+                f"items={len((existing or {}).get('items', [])) if isinstance(existing, dict) else 'invalid'})",
+                file=sys.stderr,
+            )
+            return 1
+        print("  ok  fresh database confirmed (0 existing cases)")
+
+        if not args.skip_weather_import:
+            print("Importing Met Éireann weather stations directly against core-api...")
+            w_status, w_payload, _ = api.call(
+                "POST",
+                "/api/v1/weather/imports/met-eireann",
+                "energy.manager",
+                timeout=args.weather_timeout,
+            )
+            if not (200 <= w_status < 300):
+                print(f"FAILED  weather import returned HTTP {w_status}", file=sys.stderr)
+                return 1
+            stations = len(w_payload) if isinstance(w_payload, list) else "ok"
+            print(f"  ok  weather import completed ({stations} stations)")
+
+        chosen = scenario.STORIES[args.story]
+        with tempfile.TemporaryDirectory(prefix="energyops-story-") as tmp:
+            folder = Path(tmp)
+            manifest = output.generate(presets.PRESETS[chosen.preset](), weather.Weather.load(args.weather), folder)
+            print(f"  ok  generated {chosen.preset}: {len(manifest['files'])} files")
+            try:
+                scenario.play(chosen, folder, api, replay.Uploader(target), timeout=args.timeout)
+                expected_annual = args.expected_annual_kwh
+                if expected_annual is None and args.story == "brightwater-oct-2026":
+                    expected_annual = acceptance.EXPECTED_BRIGHTWATER_ANNUAL_KWH
+                if expected_annual is not None:
+                    acceptance.check_story_outcome(api, expected_annual_kwh=expected_annual)
+            except (scenario.StoryMismatchError, acceptance.AcceptanceError) as e:
+                print(f"FAILED  {e}", file=sys.stderr)
+                return 1
+        print(f"{args.story}: weather imported and every outcome matched the story")
+    elif args.command == "verify-acceptance":
+        from simulator import acceptance, scenario
+
+        token_url = args.token_url or replay.token_url_for(args.keycloak_url, args.keycloak_realm)
+        api = scenario.Api(
+            args.api,
+            token_url,
+            client_id=args.demo_client_id,
+            client_secret=args.demo_client_secret,
+            password=args.demo_password,
+        )
+        requested = [c.strip() for c in args.checks.split(",") if c.strip()]
+        valid = {
+            "story",
+            "rbac",
+            "report",
+            "external",
+            "demo-runner-disabled",
+            "revocation-before",
+            "revocation-after",
+        }
+        unknown = [c for c in requested if c not in valid]
+        if unknown:
+            print(f"FAILED  unknown acceptance check(s): {unknown} (valid: {sorted(valid)})", file=sys.stderr)
+            return 1
+        try:
+            for chk in requested:
+                if chk == "story":
+                    acceptance.check_story_outcome(
+                        api, case_ref=args.case_ref, expected_annual_kwh=args.expected_annual_kwh
+                    )
+                elif chk == "rbac":
+                    acceptance.check_rbac(api)
+                elif chk == "report":
+                    acceptance.check_report_integrity(api, case_ref=args.case_ref)
+                elif chk == "external":
+                    if not args.console_url or not args.auth_url:
+                        raise acceptance.AcceptanceError(
+                            "external check requires --console-url and --auth-url (or CONSOLE_URL / AUTH_URL)"
+                        )
+                    acceptance.check_external_security(
+                        console_url=args.console_url,
+                        auth_url=args.auth_url,
+                        realm=args.keycloak_realm,
+                        demo_client_id=args.demo_client_id,
+                        demo_client_secret=args.demo_client_secret,
+                        real_password=args.demo_password,
+                        expected_csp_origin=args.expected_csp_origin,
+                    )
+                elif chk == "demo-runner-disabled":
+                    auth_target = args.auth_url or args.keycloak_url
+                    acceptance.check_demo_runner_disabled(
+                        auth_url=auth_target,
+                        realm=args.keycloak_realm,
+                        demo_client_id=args.demo_client_id,
+                        demo_client_secret=args.demo_client_secret,
+                        real_password=args.demo_password,
+                    )
+                elif chk in ("revocation-before", "revocation-after"):
+                    if not args.revoke_password:
+                        raise acceptance.AcceptanceError(f"{chk} requires --revoke-password (or REVOKE_TEST_PASSWORD)")
+                    acceptance.check_revocation_state(
+                        api,
+                        username=args.revoke_user,
+                        user_password=args.revoke_password,
+                        expect_active=(chk == "revocation-before"),
+                        role=args.revoke_role,
+                    )
+        except acceptance.AcceptanceError as e:
+            print(f"FAILED  {e}", file=sys.stderr)
+            return 1
+        print(f"PASS  acceptance checks completed: {', '.join(requested)}")
     else:
         rows = weather.fetch(args.start, args.end, args.out, tail_bytes=args.tail_bytes)
         print(f"{rows} rows written to {args.out}")

@@ -148,9 +148,9 @@ wait_service_stable "keycloak"
 if [[ "$DRY_RUN" != "true" ]] && [[ "$NON_INTERACTIVE" != "true" ]]; then
   echo ""
   echo "ACTION REQUIRED before starting core-api:"
-  echo "  Set passwords for the 5 Brightwater Keycloak users via kcadm.sh (and temporarily enable the"
-  echo "  demo-runner client if you plan to run weather import / demo replay next)."
-  echo "  See infra/aws/keycloak/README.md and docs/aws-deployment.md."
+  echo "  Set strong passwords on the 5 Brightwater Keycloak users:"
+  echo "    ./infra/terraform/scripts/keycloak-admin.sh set-demo-passwords"
+  echo "  (Pass --keep-ecs-exec to deploy-demo-staged.sh if running Phase 7f Steps 3–4 next.)"
   read -r -p "Press Enter once Keycloak users are configured to start core-api... " _
 fi
 
@@ -168,5 +168,8 @@ wait_service_stable "web"
 
 echo ""
 echo "STAGED DEPLOYMENT COMPLETE: Keycloak -> core-api -> web are stable (analytics-worker managed by 0<->1 autoscaling)."
-echo "Next step (Phase 7f Step 2 — VPC-internal weather import bypassing ALB/nginx 60 s timeout):"
-echo "  ./infra/terraform/scripts/run-demo-task.sh import-weather"
+echo "Next steps (Phase 7f Steps 2–4 — VPC weather import, Brightwater story, and acceptance):"
+echo "  ./infra/terraform/scripts/keycloak-admin.sh enable-demo-runner"
+echo "  ./infra/terraform/scripts/run-demo-task.sh run-story --story brightwater-oct-2026"
+echo "  ./infra/terraform/scripts/keycloak-admin.sh disable-demo-runner"
+echo "  ./infra/terraform/scripts/verify-step7f-acceptance.sh --with-infra-checks"

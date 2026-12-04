@@ -16,7 +16,10 @@
 #
 # Usage:
 #   ./infra/terraform/scripts/run-demo-task.sh --dry-run import-weather
+#   ./infra/terraform/scripts/run-demo-task.sh --dry-run run-story --story brightwater-oct-2026
 #   AWS_PROFILE=energyops-admin ./infra/terraform/scripts/run-demo-task.sh import-weather [--timeout 600]
+#   AWS_PROFILE=energyops-admin ./infra/terraform/scripts/run-demo-task.sh run-story [--story brightwater-oct-2026]
+#   AWS_PROFILE=energyops-admin ./infra/terraform/scripts/run-demo-task.sh verify-acceptance --checks story,rbac,report
 #   AWS_PROFILE=energyops-admin ./infra/terraform/scripts/run-demo-task.sh -- <simulator args...>
 set -euo pipefail
 
@@ -28,7 +31,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,23p' "$0"
+      sed -n '2,26p' "$0"
       exit 0
       ;;
     --)
@@ -42,7 +45,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -lt 1 ]]; then
-  echo "ERROR: specify a simulator subcommand (e.g. 'import-weather' or '-- <args...>')" >&2
+  echo "ERROR: specify a simulator subcommand (e.g. 'import-weather', 'run-story', 'verify-acceptance', or '-- <args...>')" >&2
   exit 1
 fi
 
@@ -59,19 +62,30 @@ require_cmd() {
 }
 
 NEEDS_USER_PASSWORD=false
-if [[ "$SUBCMD" == "import-weather" ]] || [[ "$SUBCMD" == "play-story" ]]; then
+if [[ "$SUBCMD" == "import-weather" ]] || [[ "$SUBCMD" == "play-story" ]] || [[ "$SUBCMD" == "run-story" ]] || [[ "$SUBCMD" == "verify-acceptance" ]]; then
   NEEDS_USER_PASSWORD=true
 fi
 
 if [[ "$DRY_RUN" == "true" ]]; then
   require_cmd python3
   OVERRIDES_PREVIEW="$(python3 - "$NEEDS_USER_PASSWORD" "${SIM_ARGS[@]}" <<'PY'
-import json, sys
+import json, os, sys
 needs_pw = sys.argv[1] == "true"
 cmd = sys.argv[2:]
 container = {"name": "demo-runner", "command": cmd}
+env = []
 if needs_pw:
-    container["environment"] = [{"name": "DEMO_PASSWORD", "value": "<redacted-at-runtime>"}]
+    env.append({"name": "DEMO_PASSWORD", "value": "<redacted-at-runtime>"})
+if os.environ.get("REVOKE_TEST_USER"):
+    env.append({"name": "REVOKE_TEST_USER", "value": os.environ["REVOKE_TEST_USER"]})
+if os.environ.get("REVOKE_TEST_PASSWORD"):
+    env.append({"name": "REVOKE_TEST_PASSWORD", "value": "<redacted-at-runtime>"})
+if os.environ.get("CONSOLE_URL"):
+    env.append({"name": "CONSOLE_URL", "value": os.environ["CONSOLE_URL"]})
+if os.environ.get("AUTH_URL"):
+    env.append({"name": "AUTH_URL", "value": os.environ["AUTH_URL"]})
+if env:
+    container["environment"] = env
 print(json.dumps({"containerOverrides": [container]}, indent=2))
 PY
 )"
@@ -86,7 +100,7 @@ require_cmd terraform
 require_cmd python3
 
 if [[ "$NEEDS_USER_PASSWORD" == "true" ]] && [[ -z "${DEMO_PASSWORD:-}" ]]; then
-  read -r -s -p "Enter Keycloak password for demo staff user (not echoed): " DEMO_PASSWORD
+  read -r -s -p "Enter Keycloak password for demo staff users (not echoed): " DEMO_PASSWORD
   echo ""
   export DEMO_PASSWORD
 fi
@@ -106,11 +120,18 @@ import json, os, sys
 needs_pw = sys.argv[1] == "true"
 cmd = sys.argv[2:]
 container = {"name": "demo-runner", "command": cmd}
+env = []
 if needs_pw:
     pw = os.environ.get("DEMO_PASSWORD", "")
     if not pw:
         raise SystemExit("ERROR: DEMO_PASSWORD must be non-empty")
-    container["environment"] = [{"name": "DEMO_PASSWORD", "value": pw}]
+    env.append({"name": "DEMO_PASSWORD", "value": pw})
+for key in ("REVOKE_TEST_USER", "REVOKE_TEST_PASSWORD", "CONSOLE_URL", "AUTH_URL"):
+    val = os.environ.get(key)
+    if val:
+        env.append({"name": key, "value": val})
+if env:
+    container["environment"] = env
 print(json.dumps({"containerOverrides": [container]}))
 PY
 
@@ -145,4 +166,8 @@ aws logs get-log-events \
 echo "=== Task finished: exitCode=$EXIT_CODE (${STOP_REASON}) ==="
 if [[ "$EXIT_CODE" != "0" ]]; then
   exit 1
+fi
+if [[ "$SUBCMD" == "run-story" ]] || [[ "$SUBCMD" == "play-story" ]]; then
+  echo "REMINDER (Phase 7f Step 3): disable the demo-runner Keycloak client once demo/acceptance completes:"
+  echo "  ./infra/terraform/scripts/keycloak-admin.sh disable-demo-runner"
 fi
