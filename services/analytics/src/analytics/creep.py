@@ -34,8 +34,10 @@ def enabled(p: dict) -> bool:
     return "creep_weeks" in p and "creep_min_rise" in p
 
 
-def weekly_levels(frame: pd.DataFrame, last_day: dt.date, weeks: int) -> list[dict]:
-    """Oldest first: each week's last day and its night-time 10th-percentile kW (None: too few hours)."""
+def weekly_levels(
+    frame: pd.DataFrame, last_day: dt.date, weeks: int, *, quantile: float = 10.0
+) -> list[dict]:
+    """Oldest first: each week's last day and its night-time quantile kW (None: too few hours)."""
     hour = frame["local_hour_of_week"].to_numpy() % 24
     night = frame[
         np.isin(hour, NIGHT_HOURS) & frame["complete"].to_numpy() & ~frame["planned_activity"].to_numpy()
@@ -46,7 +48,7 @@ def weekly_levels(frame: pd.DataFrame, last_day: dt.date, weeks: int) -> list[di
         start = end - dt.timedelta(days=6)
         kwh = night.loc[night["local_date"].between(start, end), "kwh"].to_numpy(dtype=float)
         enough = len(kwh) >= MIN_NIGHT_SHARE * 7 * len(NIGHT_HOURS)
-        out.append({"week_ending": end, "level_kw": float(np.percentile(kwh, 10)) if enough else None})
+        out.append({"week_ending": end, "level_kw": float(np.percentile(kwh, quantile)) if enough else None})
     return out
 
 
@@ -64,11 +66,11 @@ def largest_step_share(levels: np.ndarray, rise_kw: float) -> float:
     return float(max(jumps.max(), 0.0) / rise_kw) if len(jumps) and rise_kw > 0 else 0.0
 
 
-def detect(frame: pd.DataFrame, last_day: dt.date, p: dict) -> dict | None:
+def detect(frame: pd.DataFrame, last_day: dt.date, p: dict, *, quantile: float = 10.0) -> dict | None:
     if not enabled(p) or last_day.weekday() != 6:  # once a week: the job ending on a Sunday
         return None
     weeks = int(p["creep_weeks"])
-    levels = weekly_levels(frame, last_day, weeks)
+    levels = weekly_levels(frame, last_day, weeks, quantile=quantile)
     known = [(n, w["level_kw"]) for n, w in enumerate(levels) if w["level_kw"] is not None]
     if len(known) < MIN_WEEKS or levels[-1]["level_kw"] is None:
         return None
