@@ -74,6 +74,10 @@ def fit(table: pd.DataFrame, kwh: pd.Series, parameters: dict | None = None) -> 
         **p,
     }
     x, y = _x(table), kwh.to_numpy(dtype=float)
+    if params.get("objective") == "huber" and "alpha" not in params:
+        # LightGBM's default Huber alpha=1.0 clips gradients too tightly on commercial-building kWh scales,
+        # preventing trees from reaching occupied peak loads within 150 rounds; scale alpha with std(y).
+        params["alpha"] = max(1.0, 0.5 * float(np.std(y)))
     booster = lightgbm.train(
         params, lightgbm.Dataset(x, y, categorical_feature=CATEGORICAL), num_boost_round=rounds
     )

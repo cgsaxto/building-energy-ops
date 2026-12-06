@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import datetime as dt
 
-from analytics import baseline, contracts, creep, extract
+from analytics import baseline, contracts, creep, extract, integrity, robust_towt
 
 CANDIDATE_TYPE = "NON_WORKING_DAY_HIGH_USAGE"
 # Below this many complete non-working training days, the 24 non-working hour indicators have (almost) nothing
 # to learn from, e.g. when every weekend of the window was an earlier candidate's (docs/analytics.md §3).
 MIN_NON_WORKING_TRAINING_DAYS = 2
+ROBUST_CREEP_QUANTILE = 25.0  # resists single-hour suppression within 00:00-05:00 (5 hours)
 
 
 def run(
@@ -24,11 +25,18 @@ def run(
     separate_non_working: bool = True,
     model: str = "TOWT",
     location: tuple[float, float] | None = None,
+    robust: bool = False,
+    robust_config: robust_towt.Config | None = None,
+    gbm_parameters: dict | None = None,
+    integrity_guard: bool = False,
+    integrity_config: integrity.IntegrityConfig | None = None,
+    integrity_out: dict | None = None,
 ) -> dict:
     """``separate_non_working``: TOWT with the non-working days' unoccupied hours on temperature terms of
     their own (towt.temperature_groups), chosen in Phase 6b-2 together with the thresholds core-api sends.
     False only to compare with the shared-terms model. ``model``/``location``: the baseline (baseline.choose);
-    LIGHTGBM is the ADR-0012 challenger, for evaluation."""
+    LIGHTGBM is the ADR-0012 challenger, for evaluation. ``robust``/``integrity_guard``: optional M1 FDIA
+    defenses (bounded-leverage IRLS, training-window drift quarantine, and night-hour consistency)."""
     contracts.validate(manifest, "manifest.schema.json")
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
@@ -55,7 +63,14 @@ def run(
         "candidates": [],
         "skipped_days": [],
     }
-    creep_candidate = creep.detect(frame, evaluation_range[1], p)  # measured, needs no baseline model
+    creep_quantile = ROBUST_CREEP_QUANTILE if integrity_guard else 10.0
+    creep_candidate = creep.detect(frame, evaluation_range[1], p, quantile=creep_quantile)
+    if integrity_guard and creep.enabled(p) and evaluation_range[1].weekday() == 6:
+        creep_assessment = integrity.audit_creep_nights(
+            frame, evaluation_range[1], int(p["creep_weeks"]), integrity_config
+        )
+        if integrity_out is not None:
+            integrity_out["creep"] = creep_assessment.as_dict()
     if len(training) < min_hours:
         result["model"] = {
             "type": model,
@@ -74,25 +89,45 @@ def run(
         contracts.validate(result, "result.schema.json")
         return result
 
-    chosen = baseline.choose(frame, model, separate_non_working=separate_non_working, location=location)
-    model = chosen.fit(training)
+    chosen = baseline.choose(
+        frame,
+        model,
+        separate_non_working=separate_non_working,
+        location=location,
+        robust=robust,
+        robust_config=robust_config,
+        gbm_parameters=gbm_parameters,
+    )
+    fitted = chosen.fit(training)
+    if integrity_guard:
+        train_assessment = integrity.audit_training(training, fitted, chosen.predict, integrity_config)
+        if train_assessment.quarantined_days:
+            cleaned = integrity.quarantine_training(training, train_assessment, min_hours)
+            if len(cleaned) < len(training):
+                training = cleaned
+                fitted = chosen.fit(training)
+        if integrity_out is not None:
+            integrity_out["training"] = train_assessment.as_dict()
+            integrity_out["flagged"] = train_assessment.flagged or (
+                integrity_out.get("creep", {}).get("status") == "SUSPECTED_TAMPERING"
+            )
     result["model"] = {
         "type": chosen.name,
         "status": "FITTED",
-        "training_hours": model.hours,
-        "parameters": model.parameters,
-        "cv_rmse": round(float(model.cv_rmse), 4),
-        "nmbe": round(float(model.nmbe), 4),
-        "passes_ashrae_g14": model.passes_ashrae_g14,
+        "training_hours": fitted.hours,
+        "parameters": fitted.parameters,
+        "cv_rmse": round(float(fitted.cv_rmse), 4),
+        "nmbe": round(float(fitted.nmbe), 4),
+        "passes_ashrae_g14": fitted.passes_ashrae_g14,
     }
-    result["low_confidence"] = not model.passes_ashrae_g14
+    result["low_confidence"] = not fitted.passes_ashrae_g14
 
     non_working_days = _complete_non_working_days(frame[in_training], training, p)
     learnt_non_working = non_working_days >= MIN_NON_WORKING_TRAINING_DAYS
     predictable = evaluation[evaluation["air_temp_c"].notna()]
     if not learnt_non_working:  # no basis for non-working hours: don't publish them as expected consumption
         predictable = predictable[predictable["day_type"].ne("NON_WORKING")]
-    prediction = chosen.predict(model, predictable)
+    prediction = chosen.predict(fitted, predictable)
     evaluation = evaluation.join(prediction)
     result["expected"] = [
         {

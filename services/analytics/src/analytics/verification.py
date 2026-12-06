@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from analytics import baseline, contracts, extract, towt
+from analytics import baseline, contracts, extract, integrity, robust_towt, towt
 
 DUBLIN = ZoneInfo("Europe/Dublin")
 
@@ -34,10 +34,16 @@ def run(
     separate_non_working: bool = True,
     model: str = "TOWT",
     location: tuple[float, float] | None = None,
+    robust: bool = False,
+    robust_config: robust_towt.Config | None = None,
+    gbm_parameters: dict | None = None,
+    integrity_guard: bool = False,
+    integrity_config: integrity.IntegrityConfig | None = None,
+    integrity_out: dict | None = None,
 ) -> dict:
     """``separate_non_working``: TOWT with the non-working days' unoccupied hours on temperature terms of
     their own, as detection (towt.temperature_groups); chosen for verification in Phase 6c. False only to
-    compare with the shared-terms model."""
+    compare with the shared-terms model. ``robust``/``integrity_guard``: optional M1 FDIA defenses."""
     contracts.validate(manifest, "verification-manifest.schema.json")
     digest = extract.sha256(data)
     if digest != manifest["extract"]["sha256"]:
@@ -66,7 +72,8 @@ def run(
         "seed": p["seed"],
     }
 
-    if len(training) < int(p["min_training_weeks"] * 168 * 0.8):
+    min_hours = int(p["min_training_weeks"] * 168 * 0.8)
+    if len(training) < min_hours:
         result["model"] = {
             "type": model,
             "status": "INSUFFICIENT_TRAINING_DATA",
@@ -90,26 +97,42 @@ def run(
         contracts.validate(result, "verification-result.schema.json")
         return result
 
-    chosen = baseline.choose(frame, model, separate_non_working=separate_non_working, location=location)
-    model = chosen.fit(training)
+    chosen = baseline.choose(
+        frame,
+        model,
+        separate_non_working=separate_non_working,
+        location=location,
+        robust=robust,
+        robust_config=robust_config,
+        gbm_parameters=gbm_parameters,
+    )
+    fitted = chosen.fit(training)
+    train_assessment = None
+    if integrity_guard:
+        train_assessment = integrity.audit_training(training, fitted, chosen.predict, integrity_config)
+        if train_assessment.quarantined_days:
+            cleaned = integrity.quarantine_training(training, train_assessment, min_hours)
+            if len(cleaned) < len(training):
+                training = cleaned
+                fitted = chosen.fit(training)
     result["model"] = {
         "type": chosen.name,
         "status": "FITTED",
-        "training_hours": model.hours,
-        "parameters": model.parameters,
-        "cv_rmse": round(float(model.cv_rmse), 4),
-        "nmbe": round(float(model.nmbe), 4),
-        "passes_ashrae_g14": model.passes_ashrae_g14,
+        "training_hours": fitted.hours,
+        "parameters": fitted.parameters,
+        "cv_rmse": round(float(fitted.cv_rmse), 4),
+        "nmbe": round(float(fitted.nmbe), 4),
+        "passes_ashrae_g14": fitted.passes_ashrae_g14,
     }
-    result["low_confidence"] = not model.passes_ashrae_g14
+    result["low_confidence"] = not fitted.passes_ashrae_g14
 
-    fault = _with_prediction(fault, model, chosen.predict)
-    reporting = _with_prediction(reporting, model, chosen.predict)
-    fault_days = _days(fault, model, p)
-    report_days = _days(reporting, model, p)
+    fault = _with_prediction(fault, fitted, chosen.predict)
+    reporting = _with_prediction(reporting, fitted, chosen.predict)
+    fault_days = _days(fault, fitted, p)
+    report_days = _days(reporting, fitted, p)
     rng = np.random.default_rng(p["seed"])
 
-    persisting = _persisting_excess(fault, reporting, fault_days, report_days, p)
+    persisting = _persisting_excess(fault, reporting, fault_days, report_days, p, robust=robust)
     recovery, e_r, ci, reference = _recovery(fault_days, report_days, reporting, persisting, p, rng)
     result["recovery_outcome"] = recovery
     result["fault"] = _fault_summary(fault_days)
@@ -117,7 +140,7 @@ def run(
     result["reporting"] = _reporting_summary(reporting, report_days, e_r, ci, reference, adjusted)
 
     savings, avoided_by_day = _savings(
-        model,
+        fitted,
         fault,
         reporting,
         fault_days,
@@ -126,11 +149,30 @@ def run(
         result["reporting"]["estimated_read_share"],
         p,
         rng,
+        robust=robust,
     )
     result["savings"] = savings
     result["naive"] = _naive(fault_days, report_days, resolved_on, p)
     result["days"] = _day_rows(fault_days, "FAULT") + _day_rows(report_days, "REPORTING", avoided_by_day)
     contracts.validate(result, "verification-result.schema.json")
+    if integrity_guard:
+        ver_assessment = integrity.audit_verification(
+            frame,
+            training,
+            fault_from,
+            resolved_on,
+            reporting_range,
+            fitted,
+            chosen.predict,
+            result,
+            integrity_config,
+        )
+        if integrity_out is not None:
+            integrity_out["training"] = train_assessment.as_dict() if train_assessment else None
+            integrity_out["verification"] = ver_assessment.as_dict()
+            integrity_out["flagged"] = bool(
+                (train_assessment and train_assessment.flagged) or ver_assessment.flagged
+            )
     return result
 
 
@@ -207,7 +249,7 @@ def _recovery(fault_days, report_days, reporting, persisting, p, rng):
     return "NOT_RECOVERED", e_r, ci, reference
 
 
-def _persisting_excess(fault, reporting, fault_days, report_days, p) -> float | None:
+def _persisting_excess(fault, reporting, fault_days, report_days, p, *, robust: bool = False) -> float | None:
     """Mean excess per complete reporting day that the fault would have added had it persisted, from its
     profile with a temperature term at the reporting hours' times and temperatures; None with too few fault
     days for a reliable temperature term."""
@@ -215,7 +257,7 @@ def _persisting_excess(fault, reporting, fault_days, report_days, p) -> float | 
     report_used = _complete(report_days)
     if len(fault_used) < p["temperature_term_min_fault_days"] or not report_used:
         return None
-    profile = _profile([_arrays(fault, d["date"]) for d in fault_used], with_temperature=True)
+    profile = _profile([_arrays(fault, d["date"]) for d in fault_used], with_temperature=True, robust=robust)
     per_day = []
     for d in report_used:
         hour, temp, _, _ = _arrays(reporting, d["date"])
@@ -226,7 +268,19 @@ def _persisting_excess(fault, reporting, fault_days, report_days, p) -> float | 
 # --- Savings (§4.3) -------------------------------------------------------------------------------
 
 
-def _savings(model, fault, reporting, fault_days, report_days, recovery, estimated_share, p, rng):
+def _savings(
+    model,
+    fault,
+    reporting,
+    fault_days,
+    report_days,
+    recovery,
+    estimated_share,
+    p,
+    rng,
+    *,
+    robust: bool = False,
+):
     fault_used = _complete(fault_days)
     report_used = _complete(report_days)
     reason = _why_not_estimable(model, fault_used, recovery)
@@ -243,7 +297,7 @@ def _savings(model, fault, reporting, fault_days, report_days, recovery, estimat
         hour, temp, kwh, expected = report_by_day[day]
         return float((expected + profile(hour, temp) - kwh).sum())
 
-    profile = _profile([fault_by_day[d] for d in fault_dates], with_temperature)
+    profile = _profile([fault_by_day[d] for d in fault_dates], with_temperature, robust=robust)
     by_day = {d: avoided(d, profile) for d in report_dates}
     total = float(sum(by_day.values()))
     weeks = len({d.isocalendar()[:2] for d in fault_dates})
@@ -258,7 +312,7 @@ def _savings(model, fault, reporting, fault_days, report_days, recovery, estimat
         totals = []
         for _ in range(p["bootstrap_iterations"]):
             drawn = rng.integers(0, len(fault_dates), len(fault_dates))
-            sample = _profile([fault_by_day[fault_dates[i]] for i in drawn], with_temperature)
+            sample = _profile([fault_by_day[fault_dates[i]] for i in drawn], with_temperature, robust=robust)
             totals.append(
                 sum(
                     avoided(report_dates[i], sample)
@@ -302,9 +356,13 @@ def _arrays(hours: pd.DataFrame, day: dt.date) -> tuple[np.ndarray, np.ndarray, 
     )
 
 
-def _profile(days: list, with_temperature: bool):
+def _profile(days: list, with_temperature: bool, *, robust: bool = False):
     """The fault excess profile x(h): mean excess by local hour of day over the given fault days, or, with
-    enough fault days, by hour of day plus a linear temperature term (HVAC excess depends on the weather)."""
+    enough fault days, by hour of day plus a linear temperature term (HVAC excess depends on the weather).
+
+    With ``robust=True``, replaces OLS / mean with Huber IRLS / per-hour median so single-day fault-period
+    inflation spikes cannot distort avoided savings.
+    """
     hour = np.concatenate([d[0] for d in days])
     temp = np.concatenate([d[1] for d in days])
     excess = np.concatenate([d[2] - d[3] for d in days])
@@ -313,14 +371,36 @@ def _profile(days: list, with_temperature: bool):
         x[np.arange(len(hour)), hour] = 1.0
         x[:, 24] = temp
         beta, *_ = np.linalg.lstsq(x, excess, rcond=None)
+        if robust and len(excess) > 25:
+            for _ in range(5):
+                r = excess - x @ beta
+                scale = 1.4826 * float(np.median(np.abs(r)))
+                if scale <= 1e-9:
+                    break
+                abs_u = np.abs(r) / scale
+                w = np.clip(np.where(abs_u <= 1.345, 1.0, 1.345 / np.maximum(abs_u, 1e-12)), 1e-4, 1.0)
+                sw = np.sqrt(w)
+                beta, *_ = np.linalg.lstsq(x * sw[:, None], excess * sw, rcond=None)
 
         def with_weather(h: np.ndarray, t: np.ndarray) -> np.ndarray:
             return beta[h] + beta[24] * t
 
         return with_weather
-    sums = np.bincount(hour, weights=excess, minlength=24)
-    counts = np.bincount(hour, minlength=24)
-    means = np.divide(sums, counts, out=np.zeros(24), where=counts > 0)
+    if robust:
+        hours_0_23 = np.arange(24)
+        if all(len(d[0]) == 24 and np.array_equal(d[0], hours_0_23) for d in days):
+            matrix = np.vstack([d[2] - d[3] for d in days])
+            means = np.median(matrix, axis=0)
+        else:
+            means = np.zeros(24)
+            for h_idx in range(24):
+                vals = excess[hour == h_idx]
+                if vals.size:
+                    means[h_idx] = float(np.median(vals))
+    else:
+        sums = np.bincount(hour, weights=excess, minlength=24)
+        counts = np.bincount(hour, minlength=24)
+        means = np.divide(sums, counts, out=np.zeros(24), where=counts > 0)
 
     def by_hour(h: np.ndarray, t: np.ndarray) -> np.ndarray:
         return means[h]
