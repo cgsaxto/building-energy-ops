@@ -147,3 +147,25 @@ def test_baseline_choose_supports_lightgbm_huber_parameters():
     pred = chosen.predict(model, test)
     assert model.passes_ashrae_g14
     assert np.isfinite(pred.to_numpy()).all()
+
+
+def test_svd_nonconvergence_falls_back_cleanly_to_eigh(monkeypatch):
+    frame = heteroscedastic_hours(9, seed=13)
+    train, test = frame.iloc[: 8 * 168], frame.iloc[8 * 168 :]
+    reference = robust_towt.fit(train, separate_non_working=True)
+
+    def broken_svd(*args, **kwargs):
+        raise np.linalg.LinAlgError("SVD did not converge")
+
+    monkeypatch.setattr(np.linalg, "svd", broken_svd)
+    fallback = robust_towt.fit(train, separate_non_working=True)
+    bands = robust_towt.predict(fallback, test)
+
+    assert np.isfinite(bands.to_numpy()).all()
+    assert (bands["lower"] < bands["expected"]).all() and (bands["expected"] < bands["upper"]).all()
+    np.testing.assert_allclose(
+        robust_towt.predict(fallback, test)["expected"],
+        robust_towt.predict(reference, test)["expected"],
+        rtol=1e-4,
+        atol=1e-3,
+    )
