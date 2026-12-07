@@ -95,10 +95,18 @@ def walk(
     model: str = "TOWT",
     location: tuple[float, float] | None = None,
     record: dict | None = None,
+    *,
+    robust: bool = False,
+    robust_config=None,
+    gbm_parameters: dict | None = None,
+    integrity_guard: bool = False,
+    integrity_config=None,
+    integrity_records: list[dict] | None = None,
 ) -> BuildingRun:
     """``separate_non_working``: the TOWT variant (towt.temperature_groups); ``model``/``location``: the
     baseline (analytics.baseline.choose), LIGHTGBM being the ADR-0012 challenger. ``record``: filled with each
-    evaluated non-working day's latest judgement (date -> actual, expected, flagged), for the report's charts."""
+    evaluated non-working day's latest judgement (date -> actual, expected, flagged), for the report's charts.
+    ``robust``/``integrity_guard``: optional M1 defense hooks passed straight through to ``detection.run``."""
     # A None value removes the default: e.g. creep_max_step_share None runs the creep detector without its step
     # condition, as a manifest without that parameter would.
     p = {k: v for k, v in {**DEFAULTS, **(parameters or {})}.items() if v is not None}
@@ -113,10 +121,24 @@ def walk(
             training = training_window(b, start, excluded)
             data = b.extract(training[0], day, excluded)
             job = manifest(b.code, training, (start, day), data, p)
+            diag: dict | None = {} if (integrity_guard and integrity_records is not None) else None
             result = detection.run(
-                job, data, "evaluation", separate_non_working=separate_non_working, model=model, location=location
+                job,
+                data,
+                "evaluation",
+                separate_non_working=separate_non_working,
+                model=model,
+                location=location,
+                robust=robust,
+                robust_config=robust_config,
+                gbm_parameters=gbm_parameters,
+                integrity_guard=integrity_guard,
+                integrity_config=integrity_config,
+                integrity_out=diag,
             )
             jobs += 1
+            if diag is not None and integrity_records is not None:
+                integrity_records.append({"building": b.code, "day": day.isoformat(), **diag})
             if record is not None:
                 for d in result["evaluated_days"]:
                     record[dt.date.fromisoformat(d["date"])] = d

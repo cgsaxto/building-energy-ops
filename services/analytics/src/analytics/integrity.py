@@ -443,8 +443,9 @@ def audit_verification(
                 )
             )
 
-        # 2. Conformal nonconformity shift & residual variance anomaly on claimed recoveries (C1/C2).
-        if recovery in ("RECOVERED", "PARTIALLY_RECOVERED") and tr_hr_res.size >= 48 and rp_hr_res.size >= 48:
+        # 2. Conformal nonconformity shift & residual variance anomaly when reporting claims full recovery
+        # (only then is reporting expected to be exchangeable with normal non-working training hours).
+        if recovery == "RECOVERED" and tr_hr_res.size >= 48 and rp_hr_res.size >= 48:
             u_train = tr_hr_res / sigma_nw_hr
             u_rep = rp_hr_res / sigma_nw_hr
             ks_stat = _ks_two_sample(u_train, u_rep)

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from analytics import towt
 
-from evaluation import baseline, calibrate, challenger, creep_tune, detect, final, score, tune, verify
+from evaluation import baseline, calibrate, challenger, creep_tune, detect, final, score, security, tune, verify
 from evaluation.data import SPLITS, Benchmark
 
 
@@ -147,7 +147,44 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--data", type=Path, required=True)
     rep.add_argument("--artifacts", type=Path, required=True)
     rep.add_argument("--out", type=Path, required=True)
+    sdev = sub.add_parser("security-dev", help="M1: adversarial FDIA benchmark on the development split only")
+    sdev.add_argument("--data", type=Path, required=True)
+    sdev.add_argument("--out", type=Path, required=True)
+    sdev.add_argument("--workers", type=int)
+    stest = sub.add_parser("security-test", help="M1: held-out test split, scored once with frozen defense parameters")
+    stest.add_argument("--data", type=Path, required=True)
+    stest.add_argument("--out", type=Path, required=True)
+    stest.add_argument("--workers", type=int)
+    srep = sub.add_parser("security-report", help="M1: render figures of docs/ai-security-evaluation.md")
+    srep.add_argument("--artifacts", type=Path, required=True)
+    srep.add_argument("--out", type=Path, required=True)
+    srep.add_argument("--split", choices=sorted(SPLITS), default="test")
     args = parser.parse_args(argv)
+
+    if args.command == "security-report":
+        from evaluation import security_report
+
+        files = security_report.build(args.artifacts, args.out, split=args.split)
+        print(json.dumps({"figures": files}, indent=2))
+        return 0
+
+    if args.command == "security-dev":
+        r = security.run_dev(args.data, workers=args.workers)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "security-dev.json").write_text(json.dumps(r, indent=2, default=str) + "\n", encoding="utf-8")
+        text = security.markdown(r)
+        (args.out / "security-dev.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
+
+    if args.command == "security-test":
+        r = security.run_test(args.data, args.out, workers=args.workers)
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "security-test.json").write_text(json.dumps(r, indent=2, default=str) + "\n", encoding="utf-8")
+        text = security.markdown(r)
+        (args.out / "security-test.md").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     if args.command == "report":
         from evaluation import report

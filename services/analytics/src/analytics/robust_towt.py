@@ -75,31 +75,72 @@ class Model:
         return bool(self.cv_rmse <= towt.MAX_CV_RMSE and abs(self.nmbe) <= towt.MAX_ABS_NMBE)
 
 
+def _solve_weighted_beta(x: np.ndarray, y: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """Fast minimum-norm weighted least squares for IRLS inner iterations via ``eigh(X^T W X)``."""
+    wx = x * weights[:, None]
+    gram = x.T @ wx
+    rhs = wx.T @ y
+    eigvals, eigvecs = np.linalg.eigh(gram)
+    if eigvals.size == 0 or eigvals[-1] <= 0.0:
+        return np.zeros(x.shape[1])
+    cut = eigvals[-1] * max(x.shape) * np.finfo(float).eps * 10.0
+    keep = eigvals > cut
+    if not np.any(keep):
+        return np.zeros(x.shape[1])
+    return eigvecs[:, keep] @ ((eigvecs[:, keep].T @ rhs) / eigvals[keep])
+
+
 def _solve_weighted_svd(
     x: np.ndarray, y: np.ndarray, weights: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, int]:
-    """Minimum-norm weighted least squares via one SVD of ``W^{1/2} X``."""
+    """Minimum-norm weighted least squares via SVD of ``W^{1/2} X``, with ``eigh`` fallback if LAPACK
+    divide-and-conquer SVD fails to converge on ill-conditioned weighted designs."""
     sw = np.sqrt(weights)
     xw = x * sw[:, None]
     yw = y * sw
-    u, s, vt = np.linalg.svd(xw, full_matrices=False)
-    if s.size == 0 or s[0] == 0.0:
-        return np.zeros(x.shape[1]), np.zeros((x.shape[1], 0)), 0
-    keep = s > s[0] * max(xw.shape) * np.finfo(float).eps
-    rank = int(keep.sum())
-    beta = vt[keep].T @ ((u[:, keep].T @ yw) / s[keep])
-    leverage_basis = vt[keep].T / s[keep]
-    return beta, leverage_basis, rank
+    try:
+        u, s, vt = np.linalg.svd(xw, full_matrices=False)
+        if s.size == 0 or s[0] == 0.0:
+            return np.zeros(x.shape[1]), np.zeros((x.shape[1], 0)), 0
+        keep = s > s[0] * max(xw.shape) * np.finfo(float).eps
+        rank = int(keep.sum())
+        beta = vt[keep].T @ ((u[:, keep].T @ yw) / s[keep])
+        leverage_basis = vt[keep].T / s[keep]
+        return beta, leverage_basis, rank
+    except np.linalg.LinAlgError:
+        wx = x * weights[:, None]
+        eigvals, eigvecs = np.linalg.eigh(x.T @ wx)
+        if eigvals.size == 0 or eigvals[-1] <= 0.0:
+            return np.zeros(x.shape[1]), np.zeros((x.shape[1], 0)), 0
+        cut = eigvals[-1] * max(x.shape) * np.finfo(float).eps * 10.0
+        keep = eigvals > cut
+        rank = int(keep.sum())
+        s_keep = np.sqrt(eigvals[keep])
+        v_keep = eigvecs[:, keep]
+        beta = v_keep @ ((v_keep.T @ (wx.T @ y)) / eigvals[keep])
+        leverage_basis = v_keep / s_keep
+        return beta, leverage_basis, rank
 
 
 def _design_leverage(x: np.ndarray) -> tuple[np.ndarray, int]:
-    """Hat-matrix diagonal ``h_i`` from one unweighted SVD of ``X`` (always in ``[0, 1]``)."""
-    u, s, _ = np.linalg.svd(x, full_matrices=False)
-    if s.size == 0 or s[0] == 0.0:
-        return np.zeros(len(x)), 0
-    keep = s > s[0] * max(x.shape) * np.finfo(float).eps
-    h = np.square(u[:, keep]).sum(axis=1)
-    return np.clip(h, 0.0, 1.0), int(keep.sum())
+    """Hat-matrix diagonal ``h_i`` from one unweighted SVD of ``X`` (always in ``[0, 1]``), with
+    ``eigh`` fallback if LAPACK SVD does not converge."""
+    try:
+        u, s, _ = np.linalg.svd(x, full_matrices=False)
+        if s.size == 0 or s[0] == 0.0:
+            return np.zeros(len(x)), 0
+        keep = s > s[0] * max(x.shape) * np.finfo(float).eps
+        h = np.square(u[:, keep]).sum(axis=1)
+        return np.clip(h, 0.0, 1.0), int(keep.sum())
+    except np.linalg.LinAlgError:
+        eigvals, eigvecs = np.linalg.eigh(x.T @ x)
+        if eigvals.size == 0 or eigvals[-1] <= 0.0:
+            return np.zeros(len(x)), 0
+        cut = eigvals[-1] * max(x.shape) * np.finfo(float).eps * 10.0
+        keep = eigvals > cut
+        basis = eigvecs[:, keep] / np.sqrt(eigvals[keep])
+        h = np.square(x @ basis).sum(axis=1)
+        return np.clip(h, 0.0, 1.0), int(keep.sum())
 
 
 def _robust_scale(residuals: np.ndarray, dof_correction: float) -> float:
@@ -205,7 +246,7 @@ def fit(
     dof_correction = float(np.sqrt(n / max(n - base_rank, 1)))
 
     weights = _initial_weights(training, y, groups, pi, cfg.min_weight)
-    beta, leverage_basis, rank = _solve_weighted_svd(x, y, weights)
+    beta = _solve_weighted_beta(x, y, weights)
 
     iterations = 0
     converged = False
@@ -220,7 +261,7 @@ def fit(
             break
         u = np.where(scale_vec > 1e-12, residuals / np.maximum(scale_vec * pi, 1e-12), 0.0)
         new_weights = _huber_weights(u, cfg.huber_k, cfg.min_weight)
-        new_beta, leverage_basis, rank = _solve_weighted_svd(x, y, new_weights)
+        new_beta = _solve_weighted_beta(x, y, new_weights)
         step = float(np.linalg.norm(new_beta - beta) / max(float(np.linalg.norm(beta)), 1.0))
         beta, weights = new_beta, new_weights
         if step <= cfg.tol:
@@ -240,12 +281,15 @@ def fit(
                 residuals = y - x @ beta
                 u = np.where(fixed_scale_vec > 1e-12, residuals / denom, 0.0)
                 new_weights = _tukey_weights(u, cfg.tukey_c, cfg.min_weight)
-                new_beta, leverage_basis, rank = _solve_weighted_svd(x, y, new_weights)
+                new_beta = _solve_weighted_beta(x, y, new_weights)
                 step = float(np.linalg.norm(new_beta - beta) / max(float(np.linalg.norm(beta)), 1.0))
                 beta, weights = new_beta, new_weights
                 if step <= cfg.tol:
                     converged = True
                     break
+
+    # One final SVD (with eigh fallback) for exact minimum-norm beta and non-negative leverage basis.
+    beta, leverage_basis, rank = _solve_weighted_svd(x, y, weights)
 
     residuals = y - x @ beta
     _, group_scales = _group_scale_vector(residuals, groups, dof_correction)

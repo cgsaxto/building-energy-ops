@@ -6,7 +6,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web test-terraform lint lint-terraform web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web test-terraform lint lint-terraform web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test security-dev security-test security-report
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -152,3 +152,13 @@ tune-creep: benchmark-data ## Phase 6e-1: AFTER_HOURS_BASELOAD_CREEP thresholds 
 # docs/analytics.md §5: once, at the end of Phase 6, with everything chosen on the development split.
 evaluate-test: benchmark-data ## Phase 6f: the test split, scored once (refuses to overwrite earlier results)
 	cd $(EVALUATION) && uv run evaluation final --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
+
+# M1 AI security benchmark: tune & freeze strictly on dev, then score test once.
+security-dev: benchmark-data ## M1: adversarial FDIA benchmark and defense calibration on dev split only
+	cd $(EVALUATION) && OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 uv run evaluation security-dev --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
+
+security-test: benchmark-data ## M1: adversarial FDIA benchmark on held-out test split, scored once
+	cd $(EVALUATION) && OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 uv run evaluation security-test --data $(BENCHMARK) --out $(CURDIR)/evaluation/artifacts
+
+security-report: ## M1: render static figures for docs/ai-security-evaluation.md from scored artifacts
+	cd $(EVALUATION) && uv run evaluation security-report --artifacts $(CURDIR)/evaluation/artifacts --out $(CURDIR)/docs/img/security --split $(or $(SPLIT),test)
