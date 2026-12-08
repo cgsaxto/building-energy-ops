@@ -31,10 +31,19 @@ consumption patterns revealing when buildings are empty.
 | T8 | **D**enial of service | Huge or malformed file exhausts memory | Streaming CSV parser; 20 MB size cap; row cap; per-batch timeout; failed batches don't block the next day's import | ING-06 |
 | T9 | DoS | Weather source unavailable, so analysis stalls | Retry with backoff; after 24 h, analysis runs with a `weather_missing` flag (temperature terms dropped) and lower confidence; alert to Energy Manager | ING-08 |
 | T10 | **E**levation of privilege | A facility manager reads another building's data or changes thresholds | Building scoping enforced in the application layer (repository filters + method security); role × endpoint × building test matrix | ADR-0007 |
+| T11 | **T**ampering | Compromised upstream meter data poisons the 8-week training window (slow ramp, unexcluded Saturday-only boosts, or high-leverage extreme-temperature hours) to drift baselines and hide future faults | Opt-in Layer-1 per-regime bounded-leverage MM-IRLS (`analytics.robust_towt`) resists high-leverage temperature poisoning (P90 NW CV(RMSE) 23.4 % → 6.6 %); Layer-2 early-anchored CUSUM training quarantine (`analytics.integrity.audit_training`) cuts Saturday-only poisoning evasion by >50 % and flags 96–100 % of attacked buildings | [AI Security §5](ai-security-evaluation.md#5-training-time-poisoning-a1-and-a2) |
+| T12 | **T**ampering | Stealthy detection-time evasion: suppressing a single night hour (`00:00`) to flatten `AFTER_HOURS_BASELOAD_CREEP`'s `p10` level, or running single-day weekend faults to evade `min_consecutive_days = 2` | Opt-in `p25` night level (`analytics.creep`) plus `audit_creep_nights` (`NIGHT_HOUR_SUPPRESSION`) halves `dev` creep evasion (94.1 % → 47.1 %) with 100 % attacked-building flagging; intermittent single-day weekend evasion remains a structural rule blind spot requiring edge authenticity (M2) | [AI Security §6](ai-security-evaluation.md#6-detection-time-stealthy-evasion-b1) |
+| T13 | **T**ampering | Verification-time **Fraudulent Verified Savings**: shaving reporting weekends, scaling the reporting meter, replaying synthetic averages, or spiking fault days to forge `RECOVERED` / inflated `ESTIMATED` savings and collapse split-conformal 90 % coverage | Robust fault excess profiles (`verification._profile(..., robust=True)`) cut fault-spike bias ~10× (42.6 % → 4.6 %); Conformal-Physics Verification Guard (`analytics.integrity.audit_verification`: `OVER_SHAVING`, `WORKING_OCCUPIED_SHIFT`, `UNOCCUPIED_CROSS_DAY_MISMATCH`, `CONFORMAL_SHIFT`, `VARIANCE_ANOMALY`, `FAULT_INFLATION_SPIKE`) cuts `test` effective FVR to 0 % on proportional/oracle shaving and global scaling, and blocks 83–96 % of bilateral shifts once $\delta \ge 0.15$ | [AI Security §7](ai-security-evaluation.md#7-verification-spoofing-and-conformal-coverage-collapse-c1-and-c2) |
 
 ## Residual risks (accepted)
 
-- If the upstream meter-data provider is compromised, files arrive validly signed by IAM but contain
-  false data. That's out of scope; a real deployment would reconcile against monthly supplier bills.
+- **Upstream FDIA below the observational noise floor and adaptive spoofing:** M1's statistical and
+  physics-consistent defenses (`analytics.robust_towt`, `analytics.integrity`, currently opt-in and benchmarked
+  in [ai-security-evaluation.md](ai-security-evaluation.md)) substantially raise the cost of upstream data
+  manipulation, but cannot prevent coherent sub-noise perturbations ($\le 5\%$ per side, C2b $\delta=0.10$),
+  weather-matched synthetic replay on HVAC-only weekend faults (`2/6` residual cases on `test`), or single-day
+  intermittent rule evasion (`B1a`). Full mitigation requires cryptographic meter/edge identity, payload
+  signing, and anti-replay (planned in M2) together with periodic reconciliation against monthly supplier
+  bills ([AI Security §8](ai-security-evaluation.md#8-failure-and-adaptive-attacker-analysis)).
 - Building scoping is application-level, not database-level ([ADR-0008](adr/0008-postgresql-flyway-jpa.md)
   explains why RLS was not chosen).
