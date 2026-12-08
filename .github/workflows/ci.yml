@@ -20,6 +20,7 @@ jobs:
     outputs:
       core: ${{ steps.filter.outputs.core }}
       analytics: ${{ steps.filter.outputs.analytics }}
+      iot: ${{ steps.filter.outputs.iot }}
       simulator: ${{ steps.filter.outputs.simulator }}
       evaluation: ${{ steps.filter.outputs.evaluation }}
       web: ${{ steps.filter.outputs.web }}
@@ -41,6 +42,11 @@ jobs:
               - 'services/analytics/**'
               - 'contracts/**'
               - 'tools/simulator/**'        # detection tests run on simulator data
+              - '.github/workflows/ci.yml'
+            iot:
+              - 'services/iot-bridge/**'
+              - 'infra/compose/mosquitto/**'
+              - 'contracts/iot/**'
               - '.github/workflows/ci.yml'
             simulator:
               - 'tools/simulator/**'
@@ -100,6 +106,27 @@ jobs:
     defaults:
       run:
         working-directory: services/analytics
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest
+
+  iot-bridge:
+    name: iot-bridge (Python 3.12)
+    needs: changes
+    if: needs.changes.outputs.iot == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/iot-bridge
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3

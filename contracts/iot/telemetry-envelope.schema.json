@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Signed edge smart-meter MQTT telemetry envelope (M2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "device_id",
+    "mprn",
+    "interval_start",
+    "kwh",
+    "quality",
+    "seq",
+    "sent_at",
+    "sig_alg",
+    "signature"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{2,63}$"
+    },
+    "mprn": {
+      "type": "string",
+      "pattern": "^[0-9]{11}$"
+    },
+    "interval_start": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "kwh": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,7})(\\.[0-9]{1,6})?$"
+    },
+    "quality": {
+      "type": "string",
+      "enum": ["ACTUAL", "ESTIMATED"]
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sig_alg": {
+      "const": "Ed25519"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{86}==$"
+    }
+  }
+}
