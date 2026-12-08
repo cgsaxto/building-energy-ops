@@ -1,0 +1,45 @@
+[project]
+name = "iot-bridge"
+version = "0.1.0"
+description = "Secure MQTT mTLS edge ingestion bridge, PKI helper, and edge meter simulator (M2)"
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "cgsaxto", email = "271705504+cgsaxto@users.noreply.github.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "cryptography>=44.0",
+    "jsonschema>=4.25",
+    "paho-mqtt>=2.1",
+    "prometheus-client>=0.26",
+]
+
+[project.scripts]
+iot-bridge = "iot_bridge.bridge:main"
+iot-pki-init = "iot_bridge.pki:main"
+iot-edge-sim = "iot_bridge.simulator:main"
+
+[build-system]
+requires = ["uv_build>=0.11.16,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: tests requiring a live Docker Mosquitto broker",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N"]

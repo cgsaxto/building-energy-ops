@@ -1,12 +1,13 @@
 .DEFAULT_GOAL := help
 CORE := services/core-api
 ANALYTICS := services/analytics
+IOT := services/iot-bridge
 SIMULATOR := tools/simulator
 EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-simulator test-evaluation test-web test-terraform lint lint-terraform web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test security-dev security-test security-report
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-iot test-simulator test-evaluation test-web test-terraform lint lint-terraform web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test security-dev security-test security-report
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -29,13 +30,16 @@ logs: ## Follow logs (SERVICE=core-api to filter)
 smoke: ## End-to-end checks against the running stack
 	./scripts/smoke.sh
 
-test: test-core test-analytics test-simulator test-evaluation test-web ## Run all tests
+test: test-core test-analytics test-iot test-simulator test-evaluation test-web ## Run all tests
 
 test-core: ## core-api unit + integration tests (needs Docker)
 	cd $(CORE) && ./mvnw -B verify
 
 test-analytics: ## analytics tests
 	cd $(ANALYTICS) && uv run pytest
+
+test-iot: ## iot-bridge unit + Mosquitto mTLS security tests
+	cd $(IOT) && uv run pytest
 
 test-simulator: ## simulator tests
 	cd $(SIMULATOR) && uv run pytest
@@ -65,8 +69,9 @@ test-terraform: lint-terraform ## Zero-spend Terraform lint, mock tests, IAM eva
 	./infra/terraform/scripts/validate-otel-configs.sh
 
 lint: lint-terraform ## Static checks
-	for d in $(ANALYTICS) $(SIMULATOR) $(EVALUATION); do (cd $$d && uv lock --check) || exit 1; done   # evaluation locks analytics' dependencies too
+	for d in $(ANALYTICS) $(IOT) $(SIMULATOR) $(EVALUATION); do (cd $$d && uv lock --check) || exit 1; done   # evaluation locks analytics' dependencies too
 	cd $(ANALYTICS) && uv run ruff check . && uv run ruff format --check .
+	cd $(IOT) && uv run ruff check . && uv run ruff format --check .
 	cd $(SIMULATOR) && uv run ruff check . && uv run ruff format --check .
 	cd $(EVALUATION) && uv run ruff check . && uv run ruff format --check .
 	cd $(CORE) && ./mvnw -B -q -DskipTests compile
