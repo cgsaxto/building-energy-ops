@@ -7,6 +7,7 @@ flowchart TB
     STAFF([Energy manager · Facility managers · Viewer]) -- console --> P
     P[Building Energy Ops]
     AMR[Meter data provider<br/><i>simulated: daily HDF files</i>] -- drops files --> P
+    IOT[Edge smart meters<br/><i>M2: MQTT TLS 1.3 mTLS + Ed25519</i>] -- signed telemetry --> P
     MET[Met Éireann open data<br/><i>monthly, authoritative</i>] -- hourly temperature --> P
     OM[Open-Meteo<br/><i>daily</i>] -- hourly temperature --> P
     P -- emails --> MAIL[Email<br/><i>Mailpit locally · SES in AWS</i>]
@@ -19,10 +20,12 @@ flowchart TB
 |---|---|---|
 | `core-api` | Java 25, Spring Boot 4, Spring Modulith | Configuration, ingestion, job orchestration, case workflow, SLAs, verification scheduling, REST API |
 | `analytics` | Python 3.12, FastAPI, pandas, NumPy | Baseline fitting, detectors, verification maths. Stateless: reads extracts from S3 and writes results back |
+| `mosquitto` | Eclipse Mosquitto 2.0 (`:8883` TLS 1.3 mTLS only) | Edge MQTT broker enforcing X.509 mTLS, CRL revocation, and certificate-CN (`%u`) write-only topic ACLs ([iot-edge-gateway.md](iot-edge-gateway.md)) |
+| `iot-bridge` | Python 3.12 (`uv`), `paho-mqtt`, `cryptography`, SQLite WAL | Verifies telemetry schema, dual CRL/registry revocation, topic/MPRN binding, Ed25519 signatures, freshness, and monotonic `seq`; spools deterministic `GENERIC` CSV micro-batches into `core-api` `/api/v1/imports` (`iot-pki-init` provisions isolated dev PKI volumes; `iot-edge-sim` runs on demand) |
 | `web` | React 19, TypeScript, Vite, SVG charts with d3-scale/d3-shape; nginx in Compose ([ADR-0023](adr/0023-console-stack.md)) | Staff console (Phase 7): signs in with Keycloak (PKCE), calls `/api` on its own origin |
 | `simulator` | Python CLI (`tools/simulator`) | Generates three Irish offices' HDF files with injected faults; *replay* mode drops one day per tick for demos |
 | PostgreSQL 17 | — | System of record (readings, cases, results, outbox) |
-| Keycloak | — | OIDC for staff; client-credentials client for ingestion |
+| Keycloak | — | OIDC for staff; separate client-credentials clients for batch ingestion (`meter-ingestion`) and the IoT gateway (`iot-bridge`) |
 | SQS (ElasticMQ locally, [ADR-0016](adr/0016-local-aws-emulation.md)) | — | `analysis-requests`, `analysis-results`, each with a DLQ |
 | S3 (S3Mock locally, [ADR-0016](adr/0016-local-aws-emulation.md)) | — | `meter-drop/` incoming files · `raw-archive/` imported files · `jobs/` extracts and results · `reports/` |
 
@@ -122,6 +125,16 @@ sequenceDiagram
 `verification` marks any completed verification that overlaps them as `STALE` and re-queues it. If the outcome changes, the case is notified, and a
 case that was `VERIFIED` but not yet `CLOSED` can be reopened.
 
+### 4.4 Real-time IoT edge ingestion (M2)
+
+In parallel with daily batch HDF uploads, authenticated smart meters publish signed 30-minute frames to
+`meters/<device_id>/telemetry` over MQTT TLS 1.3 mTLS ([iot-edge-gateway.md](iot-edge-gateway.md)).
+Mosquitto enforces X.509 client certificates, CRL revocation, and CN-bound topic ACLs (`%u`); `iot-bridge`
+re-verifies revocation (fail-closed CRL), topic/MPRN binding, domain-separated Ed25519 signatures,
+`sent_at` freshness (`±300 s`), and atomic SQLite WAL monotonic `seq` before micro-batching deterministic
+`GENERIC` CSV uploads into `POST /api/v1/imports` with explicit `sourceAsOf`. From that point forward,
+readings share the exact same revision, data-quality, analysis, case, and verification pipeline (§4.1–4.3).
+
 ## 5. API conventions
 
 - `/api/v1/...`, OpenAPI 3.1 via springdoc; the analytics job schemas live as JSON Schema in `contracts/`
@@ -159,11 +172,12 @@ case that was `VERIFIED` but not yet `CLOSED` can be reopened.
 
 ## 6. Deployment
 
-**Local:** `docker compose up` starts core-api, analytics, postgres, keycloak (realm with demo users),
-s3 (S3Mock), sqs (ElasticMQ), mailpit, the console (nginx), and Prometheus, Grafana and Tempo for NFR-05
-([observability.md](observability.md), [ADR-0025](adr/0025-observability.md)); core-api's metrics and health are on its
-management port 8081. `make demo` runs the simulator in replay mode, so
-the demo scenario unfolds in a few minutes.
+**Local:** `docker compose up` starts core-api, analytics, mosquitto + iot-bridge (with ephemeral dev PKI
+initialized by `iot-pki-init`), postgres, keycloak (realm with demo users and separate `meter-ingestion` /
+`iot-bridge` machine clients), s3 (S3Mock), sqs (ElasticMQ), mailpit, the console (nginx), and Prometheus,
+Grafana and Tempo for NFR-05 ([observability.md](observability.md), [ADR-0025](adr/0025-observability.md));
+core-api's metrics and health are on its management port 8081 and `iot-bridge`'s on 9101. `make demo` runs
+the batch simulator in replay mode, and `make iot-demo` publishes signed real-time readings over mTLS.
 
 **AWS (`eu-west-1`, Phase 7e):** Public ALB (TLS 1.3; `/realms/energyops/*` + `/resources/*` path allowlist on
 `auth.*`, `404` for `/admin` & `/realms/master`) → 4 ARM64 ECS Fargate services (`web`, `core-api`, `keycloak`,
@@ -181,14 +195,15 @@ owner ([deployment & teardown runbook](aws-deployment.md)).
 building-energy-ops/
 ├── services/
 │   ├── core-api/        # Maven io.github.cgsaxto.energyops:core-api, Spring Boot
-│   └── analytics/       # uv, FastAPI
+│   ├── analytics/       # uv, FastAPI
+│   └── iot-bridge/      # uv, MQTT TLS 1.3 mTLS + Ed25519 edge ingestion gateway (M2)
 ├── tools/simulator/     # synthetic HDF generator + replay
-├── contracts/           # JSON Schemas for SQS messages and extracts
-├── evaluation/          # Phase 6 notebooks and benchmark scripts
+├── contracts/           # JSON Schemas for SQS/extracts (analysis/) and IoT envelopes (iot/)
+├── evaluation/          # Phase 6 + M1 AI security evaluation harness and artifacts
 ├── web/                 # React console (Phase 7)
 ├── infra/
 │   ├── aws/             # Hardened AWS Keycloak realm, RDS eu-west-1 CA bundle, ADOT Collector configs
-│   ├── compose/         # Postgres roles, Keycloak realm, ElasticMQ queues, Prometheus, Grafana, Tempo
+│   ├── compose/         # Postgres roles, Keycloak realm, Mosquitto mTLS/ACL, ElasticMQ, Prometheus, Grafana, Tempo
 │   └── terraform/       # Two-stack eu-west-1 IaC (persistent + disposable demo), tests, and scripts
 ├── docs/
 └── docker-compose.yml
