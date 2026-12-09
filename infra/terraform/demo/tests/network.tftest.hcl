@@ -331,6 +331,29 @@ run "network_rejects_empty_alb_ingress_cidrs" {
   expect_failures = [var.alb_ingress_cidrs]
 }
 
+run "network_supports_spain_eu_south_2_default_azs_and_s3_endpoint" {
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    aws_region = "eu-south-2"
+  }
+
+  assert {
+    condition = (
+      aws_vpc_endpoint.s3.service_name == "com.amazonaws.eu-south-2.s3" &&
+      aws_subnet.public["0"].availability_zone == "eu-south-2a" &&
+      aws_subnet.public["1"].availability_zone == "eu-south-2b" &&
+      aws_subnet.private["0"].availability_zone == "eu-south-2a" &&
+      aws_subnet.private["1"].availability_zone == "eu-south-2b"
+    )
+    error_message = "Network module in eu-south-2 must default to eu-south-2a/b subnets and target com.amazonaws.eu-south-2.s3."
+  }
+}
+
 run "network_rejects_azs_outside_eu_west_1" {
   command = plan
 
@@ -340,6 +363,21 @@ run "network_rejects_azs_outside_eu_west_1" {
 
   variables {
     availability_zones = ["us-east-1a", "us-east-1b"]
+  }
+
+  expect_failures = [var.availability_zones]
+}
+
+run "network_rejects_cross_region_az_mismatch" {
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    aws_region         = "eu-south-2"
+    availability_zones = ["eu-west-1a", "eu-west-1b"]
   }
 
   expect_failures = [var.availability_zones]

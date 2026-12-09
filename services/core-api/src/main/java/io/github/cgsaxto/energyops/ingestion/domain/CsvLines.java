@@ -11,8 +11,13 @@ final class CsvLines {
 	private CsvLines() {
 	}
 
-	/** Splits one line; returns {@code null} if quotes are unbalanced. Fields are trimmed. */
+	/** Splits one comma-delimited line; returns {@code null} if quotes are unbalanced. Fields are trimmed. */
 	static List<String> split(String line) {
+		return split(line, ',');
+	}
+
+	/** Splits one line using {@code delimiter}; returns {@code null} if quotes are unbalanced. Fields are trimmed. */
+	static List<String> split(String line, char delimiter) {
 		String text = !line.isEmpty() && line.charAt(0) == BOM ? line.substring(1) : line;
 		List<String> fields = new ArrayList<>();
 		StringBuilder field = new StringBuilder();
@@ -34,7 +39,7 @@ final class CsvLines {
 			else if (c == '"') {
 				quoted = true;
 			}
-			else if (c == ',') {
+			else if (c == delimiter) {
 				fields.add(field.toString().trim());
 				field.setLength(0);
 			}

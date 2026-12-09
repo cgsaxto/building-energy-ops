@@ -31,13 +31,13 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "AWS region locked to eu-west-1 per ADR-0011."
+  description = "AWS EU region allowlisted per ADR-0011 and ADR-0027 (eu-west-1 or eu-south-2)."
   type        = string
   default     = "eu-west-1"
 
   validation {
-    condition     = var.aws_region == "eu-west-1"
-    error_message = "ADR-0011 restricts AWS deployments to eu-west-1 (Ireland) for EU data residency."
+    condition     = contains(["eu-west-1", "eu-south-2"], var.aws_region)
+    error_message = "ADR-0011 and ADR-0027 restrict AWS deployments to EU allowlisted regions: eu-west-1 (Ireland) or eu-south-2 (Spain / Aragon)."
   }
 }
 
@@ -46,8 +46,8 @@ variable "kms_key_arn" {
   type        = string
 
   validation {
-    condition     = can(regex("^arn:aws:kms:eu-west-1:[0-9]{12}:key/.+$", var.kms_key_arn))
-    error_message = "kms_key_arn must be a valid eu-west-1 KMS key ARN."
+    condition     = can(regex("^arn:aws:kms:${var.aws_region}:[0-9]{12}:key/.+$", var.kms_key_arn))
+    error_message = "kms_key_arn must be a valid KMS key ARN in var.aws_region."
   }
 }
 
@@ -219,9 +219,15 @@ variable "notification_from_email" {
 }
 
 variable "ses_smtp_host" {
-  description = "Amazon SES SMTP endpoint hostname in eu-west-1."
+  description = "Optional Amazon SES SMTP endpoint hostname (defaults to email-smtp.<aws_region>.amazonaws.com)."
   type        = string
-  default     = "email-smtp.eu-west-1.amazonaws.com"
+  default     = null
+}
+
+variable "rds_ca_bundle_path" {
+  description = "Optional container path to the AWS RDS CA bundle for sslmode=verify-full (defaults to /etc/ssl/certs/aws-rds-<aws_region>-bundle.pem)."
+  type        = string
+  default     = null
 }
 
 variable "ses_smtp_port" {
