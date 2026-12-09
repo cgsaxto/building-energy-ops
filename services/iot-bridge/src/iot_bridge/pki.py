@@ -265,6 +265,7 @@ def generate_dev_pki(
     validity_days: int = 30,
     broker_uid: int | None = None,
     bridge_uid: int | None = None,
+    edge_uid: int | None = None,
     force: bool = False,
 ) -> GeneratedPki:
     """Generates isolated dev/test PKI bundles into ``broker_dir``, ``bridge_dir``, and ``edge_dir``.
@@ -328,10 +329,10 @@ def generate_dev_pki(
         }
 
         dev_dir = edge_dir / "devices" / spec.device_id
-        _write_bytes(dev_dir / "client.crt", _cert_pem(client_cert), 0o644)
-        _write_bytes(dev_dir / "client.key", _key_pem(client_key), 0o600)
-        _write_bytes(dev_dir / "ed25519.key", _key_pem(signing_key), 0o600)
-        _write_bytes(dev_dir / "ed25519.pub", _pub_pem(signing_pub), 0o644)
+        _write_bytes(dev_dir / "client.crt", _cert_pem(client_cert), 0o644, edge_uid)
+        _write_bytes(dev_dir / "client.key", _key_pem(client_key), 0o600, edge_uid)
+        _write_bytes(dev_dir / "ed25519.key", _key_pem(signing_key), 0o600, edge_uid)
+        _write_bytes(dev_dir / "ed25519.pub", _pub_pem(signing_pub), 0o644, edge_uid)
         _write_bytes(
             dev_dir / "meta.json",
             json.dumps(
@@ -344,6 +345,7 @@ def generate_dev_pki(
                 indent=2,
             ).encode("utf-8"),
             0o644,
+            edge_uid,
         )
 
     # Rogue CA + unauthorized client credentials for negative mTLS integration checks (edge-only).
@@ -353,10 +355,10 @@ def generate_dev_pki(
     )
     rogue_signing_key = ed25519.Ed25519PrivateKey.generate()
     rogue_dir = edge_dir / "rogue"
-    _write_bytes(rogue_dir / "ca.crt", _cert_pem(rogue_ca_cert), 0o644)
-    _write_bytes(rogue_dir / "client.crt", _cert_pem(rogue_client_cert), 0o644)
-    _write_bytes(rogue_dir / "client.key", _key_pem(rogue_client_key), 0o600)
-    _write_bytes(rogue_dir / "ed25519.key", _key_pem(rogue_signing_key), 0o600)
+    _write_bytes(rogue_dir / "ca.crt", _cert_pem(rogue_ca_cert), 0o644, edge_uid)
+    _write_bytes(rogue_dir / "client.crt", _cert_pem(rogue_client_cert), 0o644, edge_uid)
+    _write_bytes(rogue_dir / "client.key", _key_pem(rogue_client_key), 0o600, edge_uid)
+    _write_bytes(rogue_dir / "ed25519.key", _key_pem(rogue_signing_key), 0o600, edge_uid)
 
     crl = _build_crl(ca_cert, ca_key, revoked_serials, now)
     ca_pem = _cert_pem(ca_cert)
@@ -381,7 +383,7 @@ def generate_dev_pki(
     _write_bytes(registry_path, json.dumps(registry_doc, indent=2).encode("utf-8"), 0o644, bridge_uid)
 
     # Edge volume gets the trusted CA cert for verifying the broker server cert.
-    _write_bytes(edge_dir / "ca.crt", ca_pem, 0o644)
+    _write_bytes(edge_dir / "ca.crt", ca_pem, 0o644, edge_uid)
 
     return GeneratedPki(
         broker_dir=broker_dir,
@@ -408,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--broker-uid", type=int, default=int(os.environ.get("IOT_PKI_BROKER_UID", "1883")))
     parser.add_argument("--bridge-uid", type=int, default=int(os.environ.get("IOT_PKI_BRIDGE_UID", "10001")))
+    parser.add_argument("--edge-uid", type=int, default=int(os.environ.get("IOT_PKI_EDGE_UID", "10001")))
     parser.add_argument(
         "--dns", action="append", default=None, help="Extra SAN DNS name for the broker certificate."
     )
@@ -422,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         broker_dns_names=dns_names,
         broker_uid=args.broker_uid,
         bridge_uid=args.bridge_uid,
+        edge_uid=args.edge_uid,
         force=args.force,
     )
     print(f"IoT dev PKI ready: broker={result.broker_dir} bridge={result.bridge_dir} edge={result.edge_dir}")

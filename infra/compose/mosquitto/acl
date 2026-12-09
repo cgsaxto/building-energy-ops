@@ -1,0 +1,11 @@
+# Defense-in-depth MQTT topic isolation (M2).
+# Because `use_identity_as_username true` is enabled, `%u` is the verified X.509
+# client certificate Common Name (NOT the self-asserted MQTT ClientID `%c`).
+
+# Every authenticated smart meter may ONLY publish to its own CN-scoped telemetry
+# topic and cannot subscribe to other meters' telemetry (threat model T5, T14, T18).
+pattern write meters/%u/telemetry
+
+# The ingestion bridge may read telemetry from all meters and publish nothing.
+user iot-bridge
+topic read meters/+/telemetry

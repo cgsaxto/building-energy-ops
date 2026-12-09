@@ -5,6 +5,7 @@ set -uo pipefail
 CORE=${CORE_URL:-http://localhost:8080}
 MANAGEMENT=${CORE_MANAGEMENT_URL:-http://localhost:8081}
 ANALYTICS=${ANALYTICS_URL:-http://localhost:8001}
+IOT_BRIDGE=${IOT_BRIDGE_URL:-http://localhost:9101}
 KC=${KEYCLOAK_URL:-http://localhost:8180}/realms/energyops/protocol/openid-connect/token
 SQS=${SQS_URL:-http://localhost:9324}
 S3=${S3_URL:-http://localhost:9090}
@@ -57,6 +58,76 @@ batch_completed() {
 }
 check "scheduled worker applies the batch (COMPLETED)" batch_completed
 
+# IoT Secure Edge Ingestion Gateway (M2): TLS 1.3 mTLS + Ed25519 + anti-replay -> core-api.
+metric_val() {
+  curl -sf "$IOT_BRIDGE/metrics" | awk -v m="$1" '$1 == m {print int($2); found=1} END {if (!found) print 0}'
+}
+check "iot-bridge health is UP (mTLS connected)" sh -c \
+  "curl -sf $IOT_BRIDGE/health | grep -q '\"mqtt_connected\": true'"
+check "iot-bridge exposes Prometheus metrics" sh -c \
+  "curl -sf $IOT_BRIDGE/metrics | grep -q '^iot_bridge_messages_total'"
+
+IOT_ACCEPTED_BEFORE=$(metric_val 'iot_bridge_messages_total{outcome="accepted",reason="none"}')
+IOT_REPLAY_BEFORE=$(metric_val 'iot_bridge_messages_total{outcome="rejected",reason="REPLAY_DETECTED"}')
+IOT_TAMPER_BEFORE=$(metric_val 'iot_bridge_messages_total{outcome="rejected",reason="INVALID_SIGNATURE"}')
+IOT_BATCHES_BEFORE=$(( $(metric_val 'iot_bridge_batches_flushed_total{outcome="accepted"}') + $(metric_val 'iot_bridge_batches_flushed_total{outcome="duplicate"}') ))
+
+check "iot-edge-sim publishes signed reading + immediate replay over mTLS" \
+  docker compose run --rm --no-deps iot-edge-sim \
+    --device-id meter-10000000201 --interval-start 2026-01-05T10:30:00Z --kwh 2.25 --seq auto --replay
+
+iot_ingested_and_replayed() {
+  for _ in $(seq 1 20); do
+    acc=$(metric_val 'iot_bridge_messages_total{outcome="accepted",reason="none"}')
+    rep=$(metric_val 'iot_bridge_messages_total{outcome="rejected",reason="REPLAY_DETECTED"}')
+    bat=$(( $(metric_val 'iot_bridge_batches_flushed_total{outcome="accepted"}') + $(metric_val 'iot_bridge_batches_flushed_total{outcome="duplicate"}') ))
+    if [ "$acc" -gt "$IOT_ACCEPTED_BEFORE" ] && [ "$rep" -gt "$IOT_REPLAY_BEFORE" ] && [ "$bat" -gt "$IOT_BATCHES_BEFORE" ]; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+check "iot-bridge accepts valid frame, blocks replay, and flushes to core-api" iot_ingested_and_replayed
+
+EM=$(token -d grant_type=password -d client_id=energyops-console -d username=energy.manager -d password=demo)
+iot_batch_completed() {
+  for _ in $(seq 1 30); do
+    if curl -sf -H "Authorization: Bearer $EM" "$CORE/api/v1/imports?limit=20" | python3 -c "
+import json, sys
+batches = json.load(sys.stdin)
+ok = any(b.get('originalFilename', '').startswith('iot-edge-batch-') and b.get('status') == 'COMPLETED' for b in batches)
+sys.exit(0 if ok else 1)
+"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+check "core-api completes the IoT micro-batch (COMPLETED)" iot_batch_completed
+
+iot_tamper_rejected() {
+  docker compose run --rm --no-deps iot-edge-sim \
+    --device-id meter-10000000201 --interval-start 2026-01-05T11:00:00Z --kwh 5.0 --tamper-kwh 0.01 --seq auto >/dev/null 2>&1 || return 1
+  for _ in $(seq 1 15); do
+    now=$(metric_val 'iot_bridge_messages_total{outcome="rejected",reason="INVALID_SIGNATURE"}')
+    [ "$now" -gt "$IOT_TAMPER_BEFORE" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+check "iot-bridge rejects tampered payload (INVALID_SIGNATURE)" iot_tamper_rejected
+iot_tls_rejected() {
+  local out
+  out=$(docker compose run --rm --no-deps iot-edge-sim "$@" 2>&1) && return 1
+  printf '%s' "$out" | grep -Eqi 'refused|ssl|tls|revoked|certificate|alert|timed out'
+}
+check "mosquitto rejects revoked meter certificate at TLS 1.3 CRL" \
+  iot_tls_rejected --device-id meter-10000000999 --timeout 5
+check "mosquitto rejects untrusted rogue CA certificate at TLS 1.3" \
+  iot_tls_rejected --use-rogue --timeout 5
+
 check "SQS has analysis queues and DLQs" sh -c \
   "[ \"\$(curl -sf '$SQS/?Action=ListQueues' | grep -o '<QueueUrl>' | wc -l | tr -d ' ')\" = 4 ]"
 check "S3 bucket 'energyops' exists"     sh -c "curl -sf $S3/ | grep -q '<Name>energyops</Name>'"
@@ -95,6 +166,7 @@ target_up() { # target_up <job>: Prometheus has scraped it and it answered (allo
 }
 check "Prometheus scrapes core-api"           target_up core-api
 check "Prometheus scrapes the analytics worker" target_up analytics-worker
+check "Prometheus scrapes the IoT bridge"     target_up iot-bridge
 check "Prometheus has the energyops alert rules" sh -c "curl -sf $PROMETHEUS/api/v1/rules | grep -q '\"name\":\"energyops\"'"
 check "Grafana is up"                          curl -sf "$GRAFANA/api/health"
 check "Grafana has both dashboards"            sh -c \

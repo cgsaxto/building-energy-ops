@@ -551,6 +551,33 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "iot-bridge",
+      "name": "IoT edge ingestion bridge (M2)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "iot-bridge-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "optionalClientScopes": [
+        "readings:write"
+      ],
+      "protocolMappers": [
+        {
+          "name": "audience-energyops-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "energyops-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -658,6 +685,12 @@
       "username": "service-account-meter-ingestion",
       "enabled": true,
       "serviceAccountClientId": "meter-ingestion",
+      "realmRoles": []
+    },
+    {
+      "username": "service-account-iot-bridge",
+      "enabled": true,
+      "serviceAccountClientId": "iot-bridge",
       "realmRoles": []
     }
   ],
