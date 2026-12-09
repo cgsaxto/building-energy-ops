@@ -54,6 +54,17 @@ def publish_frame(
         connect_rc.append(reason_code)
         connected.set()
 
+    def on_disconnect(
+        client: mqtt.Client,
+        userdata: object,
+        disconnect_flags: mqtt.DisconnectFlags,
+        reason_code: mqtt.ReasonCode,
+        properties: mqtt.Properties | None,
+    ) -> None:
+        if not connected.is_set():
+            connect_rc.append(reason_code)
+            connected.set()
+
     client = mqtt.Client(
         callback_api_version=CallbackAPIVersion.VERSION2,
         client_id=client_id,
@@ -69,6 +80,7 @@ def publish_frame(
         )
     )
     client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
     client.connect(host, port, keepalive=30)
     client.loop_start()
     try:

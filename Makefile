@@ -7,7 +7,7 @@ EVALUATION := evaluation/benchmark
 DEMO := $(CURDIR)/.demo/brightwater
 BENCHMARK := $(CURDIR)/.benchmark
 
-.PHONY: help up down clean ps logs smoke test test-core test-analytics test-iot test-simulator test-evaluation test-web test-terraform lint lint-terraform web-dev dashboards run-core token demo demo-data demo-weather demo-check benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test security-dev security-test security-report
+.PHONY: help up down clean ps logs smoke test test-core test-analytics test-iot test-simulator test-evaluation test-web test-terraform lint lint-terraform web-dev dashboards run-core token demo demo-data demo-weather demo-check iot-demo benchmark-data evaluate tune evaluate-verification calibrate challenger tune-creep evaluate-test security-dev security-test security-report
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -130,6 +130,9 @@ STORY ?= brightwater-oct-2026
 demo-check: demo-weather ## Play a demo story end to end and check every outcome (STORY=brightwater-oct-2026 | brightwater-oct-2026-not-fixed | gwy-sep-2026)
 	cd $(SIMULATOR) && uv run simulator generate --preset $(STORY) --out $(CURDIR)/.demo/$(STORY)
 	cd $(SIMULATOR) && uv run simulator play-story --from $(CURDIR)/.demo/$(STORY) --story $(STORY)
+
+iot-demo: ## Publish signed 30-min telemetry frames from Cork meter over MQTT TLS 1.3 mTLS into the running stack
+	docker compose run --rm --no-deps iot-edge-sim --device-id meter-10000000201 --interval-start 2026-01-05T10:30:00Z --kwh 2.25 --count 4 --seq auto
 
 benchmark-data: ## Generate the Phase 6 benchmark (50 buildings, 2025, labelled faults) into .benchmark/
 	cd $(SIMULATOR) && uv run simulator benchmark --out $(BENCHMARK)
