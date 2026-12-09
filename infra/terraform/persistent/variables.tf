@@ -1,11 +1,11 @@
 variable "aws_region" {
-  description = "AWS region for all persistent resources (ADR-0011 locks deployment to eu-west-1 for EU data residency)."
+  description = "AWS EU region for all persistent resources (ADR-0011 + ADR-0027 allow eu-west-1 Ireland and eu-south-2 Spain/Aragon for EU data residency)."
   type        = string
   default     = "eu-west-1"
 
   validation {
-    condition     = var.aws_region == "eu-west-1"
-    error_message = "ADR-0011 restricts AWS deployments to eu-west-1 (Ireland) for EU data residency."
+    condition     = contains(["eu-west-1", "eu-south-2"], var.aws_region)
+    error_message = "ADR-0011 and ADR-0027 restrict AWS deployments to EU allowlisted regions: eu-west-1 (Ireland) or eu-south-2 (Spain / Aragon)."
   }
 }
 

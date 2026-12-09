@@ -221,6 +221,29 @@ run "with_existing_hosted_zone_reuses_zone_without_creating_new_one" {
   }
 }
 
+run "plans_cleanly_in_spain_eu_south_2" {
+  command = plan
+
+  variables {
+    aws_region = "eu-south-2"
+  }
+
+  assert {
+    condition     = output.aws_region == "eu-south-2" && aws_s3_bucket.tfstate.bucket == "energyops-tfstate-123456789012-eu-south-2"
+    error_message = "Persistent stack must plan cleanly in Spain (eu-south-2) with region-scoped state bucket naming (ADR-0027)."
+  }
+
+  assert {
+    condition = (
+      strcontains(aws_kms_key.main.policy, "logs.eu-south-2.amazonaws.com") &&
+      strcontains(aws_kms_key.main.policy, "arn:aws:cloudwatch:eu-south-2:123456789012:alarm:*") &&
+      strcontains(aws_iam_role_policy.github_plan_state.policy, "s3.eu-south-2.amazonaws.com") &&
+      strcontains(aws_cloudwatch_log_resource_policy.xray_transaction_search[0].policy_document, "arn:aws:xray:eu-south-2:123456789012:*")
+    )
+    error_message = "Persistent KMS, OIDC KMS ViaService, and X-Ray policies must scope cleanly to eu-south-2."
+  }
+}
+
 run "rejects_region_outside_eu_west_1" {
   command = plan
 

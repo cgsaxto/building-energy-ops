@@ -261,6 +261,43 @@ run "rejects_colliding_state_key" {
   expect_failures = [var.persistent_state_key]
 }
 
+run "plans_cleanly_in_spain_eu_south_2" {
+  command = plan
+
+  variables {
+    aws_region              = "eu-south-2"
+    persistent_state_bucket = "energyops-tfstate-123456789012-eu-south-2"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.persistent
+    values = {
+      outputs = {
+        aws_region  = "eu-south-2"
+        kms_key_arn = "arn:aws:kms:eu-south-2:123456789012:key/0192a000-0000-7000-8000-000000000099"
+        ecr_repository_urls = {
+          core-api    = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/core-api"
+          analytics   = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/analytics"
+          web         = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/web"
+          keycloak    = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/keycloak"
+          db-init     = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/db-init"
+          demo-runner = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/demo-runner"
+        }
+        domain_name             = null
+        auth_domain_name        = null
+        hosted_zone_id          = null
+        acm_certificate_arn     = null
+        ses_domain_identity_arn = null
+      }
+    }
+  }
+
+  assert {
+    condition     = output.aws_region == "eu-south-2" && output.persistent_state_source == "s3://energyops-tfstate-123456789012-eu-south-2/persistent/terraform.tfstate"
+    error_message = "Demo root stack must plan cleanly in Spain (eu-south-2) with default eu-south-2a/b AZs (ADR-0027)."
+  }
+}
+
 run "rejects_region_outside_eu_west_1" {
   command = plan
 
@@ -269,6 +306,40 @@ run "rejects_region_outside_eu_west_1" {
   }
 
   expect_failures = [var.aws_region]
+}
+
+run "rejects_mismatched_region_and_azs" {
+  command = plan
+
+  variables {
+    aws_region         = "eu-south-2"
+    availability_zones = ["eu-west-1a", "eu-west-1b"]
+  }
+
+  override_data {
+    target = data.terraform_remote_state.persistent
+    values = {
+      outputs = {
+        aws_region  = "eu-south-2"
+        kms_key_arn = "arn:aws:kms:eu-south-2:123456789012:key/0192a000-0000-7000-8000-000000000099"
+        ecr_repository_urls = {
+          core-api    = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/core-api"
+          analytics   = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/analytics"
+          web         = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/web"
+          keycloak    = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/keycloak"
+          db-init     = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/db-init"
+          demo-runner = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/demo-runner"
+        }
+        domain_name             = null
+        auth_domain_name        = null
+        hosted_zone_id          = null
+        acm_certificate_arn     = null
+        ses_domain_identity_arn = null
+      }
+    }
+  }
+
+  expect_failures = [var.availability_zones]
 }
 
 run "rejects_invalid_state_bucket_name" {

@@ -10,17 +10,19 @@
 # - core-api binds Actuator 8081 strictly to 127.0.0.1 and exposes no 8081 portMapping.
 # - analytics-worker runs `analytics-worker` with zero portMappings (9100/8000 never mapped).
 # - Both core-api (ecs) and analytics-worker (json) emit structured JSON logs.
-# - RDS connections enforce sslmode=verify-full using the bundled AWS RDS eu-west-1 CA cert.
+# - RDS connections enforce sslmode=verify-full using the bundled AWS RDS regional CA cert.
 
 locals {
-  rds_ca_bundle_path = "/etc/ssl/certs/aws-rds-eu-west-1-bundle.pem"
+  rds_ca_bundle_path = coalesce(var.rds_ca_bundle_path, "/etc/ssl/certs/aws-rds-${var.aws_region}-bundle.pem")
+  ses_smtp_host      = coalesce(var.ses_smtp_host, "email-smtp.${var.aws_region}.amazonaws.com")
   # Use 127.0.0.1 rather than hostname localhost so Java/Python never attempt IPv6 ::1 against
   # ADOT's explicit IPv4 loopback listener (127.0.0.1:4318).
   otlp_traces_endpoint = "http://127.0.0.1:4318/v1/traces"
 
-  # Single source of truth: reuse the exact YAML configs validated against ARM64 ADOT v0.47.0.
-  core_api_otel_config         = file("${path.module}/../../../../aws/otel/core-api.yaml")
-  analytics_worker_otel_config = file("${path.module}/../../../../aws/otel/analytics-worker.yaml")
+  # Single source of truth: reuse the exact YAML configs validated against ARM64 ADOT v0.47.0,
+  # substituting the target EU region (byte-for-byte identical for eu-west-1; targets eu-south-2 endpoints for Spain).
+  core_api_otel_config         = replace(file("${path.module}/../../../../aws/otel/core-api.yaml"), "eu-west-1", var.aws_region)
+  analytics_worker_otel_config = replace(file("${path.module}/../../../../aws/otel/analytics-worker.yaml"), "eu-west-1", var.aws_region)
 
   # Non-routable RFC 6761 .test placeholders keep task definitions structurally valid when
   # domain_name = null (US$0 mock verification) without ever falling back to http://localhost.
@@ -211,7 +213,7 @@ resource "aws_ecs_task_definition" "core_api" {
             { name = "OIDC_ISSUER", value = "${local.auth_origin}/realms/energyops" },
             { name = "OIDC_JWK_SET_URI", value = "${var.keycloak_internal_url}/realms/energyops/protocol/openid-connect/certs" },
             { name = "PUBLIC_URL", value = local.console_origin },
-            { name = "SMTP_HOST", value = var.ses_smtp_host },
+            { name = "SMTP_HOST", value = local.ses_smtp_host },
             { name = "SMTP_PORT", value = tostring(var.ses_smtp_port) },
             { name = "SMTP_AUTH", value = "true" },
             { name = "SMTP_STARTTLS_ENABLE", value = "true" },

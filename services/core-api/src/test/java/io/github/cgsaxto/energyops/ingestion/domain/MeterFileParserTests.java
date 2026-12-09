@@ -115,6 +115,38 @@ class MeterFileParserTests {
 			assertThat(DayCompleteness.of(result.readings()))
 				.containsExactly(new DayCompleteness(new Mprn(MPRN), AUTUMN_2025, 50, 46));
 		}
+
+		@Test
+		void syntheticOct2026KwhExportStructureMatchesEsbNetworksDecember2026Confirmation() throws IOException {
+			// Synthetic replica of the 24-26 Oct 2026 Active Import Interval (kWh) export structure
+			// confirmed by ESB Networks Customer Care on 7 Dec 2026 (5-column header, reverse-chronological
+			// rows, scientific-notation small kWh values, offset-less repeated 01:30 / 01:00 pairs on 25 Oct).
+			List<String> lines = new ArrayList<>();
+			lines.add("MPRN,Meter Serial Number,Read Value,Read Type,Read Date and End Time");
+			java.time.LocalDateTime cursor = java.time.LocalDateTime.of(2026, 10, 26, 23, 30);
+			java.time.LocalDateTime stop = java.time.LocalDateTime.of(2026, 10, 24, 0, 0);
+			java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu HH:mm");
+			while (!cursor.isBefore(stop)) {
+				lines.add(MPRN + ",XXXXXXXX,1E-3,Active Import Interval (kWh)," + cursor.format(fmt));
+				if (cursor.equals(java.time.LocalDateTime.of(2026, 10, 25, 1, 0))) {
+					// Repeated 01:30 and 01:00 wall times on the autumn clock-change night (50 rows on 25 Oct).
+					lines.add(MPRN + ",XXXXXXXX,1E-3,Active Import Interval (kWh),25-10-2026 01:30");
+					lines.add(MPRN + ",XXXXXXXX,1E-3,Active Import Interval (kWh),25-10-2026 01:00");
+				}
+				cursor = cursor.minusMinutes(30);
+			}
+
+			ParseResult result = parse(String.join("\n", lines));
+
+			assertThat(result.format()).isEqualTo(MeterFileFormat.HDF);
+			assertThat(result.dataRows()).isEqualTo(146);
+			assertThat(result.readings()).hasSize(142);
+			assertThat(result.readings()).allSatisfy(r -> assertThat(r.kwh()).isEqualByComparingTo("0.001"));
+			assertThat(result.rejectionsByReason()).containsExactlyEntriesOf(
+					java.util.Map.of(RejectionReason.AMBIGUOUS_LOCAL_TIME, 4L));
+			assertThat(result.exemptAmbiguous()).isEqualTo(4);
+			assertThat(result.countedRejectedShare()).isEqualByComparingTo("0");
+		}
 	}
 
 	@Nested

@@ -372,6 +372,74 @@ run "services_module_rejects_nonzero_worker_min_capacity" {
   expect_failures = [var.worker_min_capacity]
 }
 
+run "services_module_adapts_ses_rds_ca_and_adot_endpoints_for_eu_south_2" {
+  command = plan
+
+  module {
+    source = "./modules/services"
+  }
+
+  variables {
+    aws_region  = "eu-south-2"
+    kms_key_arn = "arn:aws:kms:eu-south-2:123456789012:key/0192a000-0000-7000-8000-000000000099"
+    ecr_repository_urls = {
+      core-api    = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/core-api"
+      analytics   = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/analytics"
+      web         = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/web"
+      keycloak    = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/keycloak"
+      db-init     = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/db-init"
+      demo-runner = "123456789012.dkr.ecr.eu-south-2.amazonaws.com/energyops/demo-runner"
+    }
+    target_group_arns = {
+      web      = "arn:aws:elasticloadbalancing:eu-south-2:123456789012:targetgroup/energyops-demo-web/1111111111111111"
+      keycloak = "arn:aws:elasticloadbalancing:eu-south-2:123456789012:targetgroup/energyops-demo-keycloak/2222222222222222"
+    }
+    cloudmap_service_arns = {
+      core-api = "arn:aws:servicediscovery:eu-south-2:123456789012:service/srv-core-api"
+      keycloak = "arn:aws:servicediscovery:eu-south-2:123456789012:service/srv-keycloak"
+    }
+    app_bucket_name            = "energyops-demo-data-123456789012-eu-south-2"
+    rds_address                = "energyops-demo-postgres.abcdefghijkl.eu-south-2.rds.amazonaws.com"
+    rds_master_user_secret_arn = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:rds!db-0192a000-0000-7000-8000-000000000001-AbCdEf"
+    app_secret_arns = {
+      db_owner         = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:energyops-demo/db/energyops-owner-AAAAAA"
+      db_app           = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:energyops-demo/db/energyops-app-BBBBBB"
+      db_keycloak      = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:energyops-demo/db/keycloak-CCCCCC"
+      keycloak_admin   = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:energyops-demo/keycloak/bootstrap-admin-DDDDDD"
+      keycloak_clients = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:energyops-demo/keycloak/client-secrets-EEEEEE"
+      ses_smtp         = "arn:aws:secretsmanager:eu-south-2:123456789012:secret:energyops-demo/ses/smtp-credentials-FFFFFF"
+    }
+  }
+
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "email-smtp.eu-south-2.amazonaws.com") &&
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "aws-rds-eu-south-2-bundle.pem") &&
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "monitoring.eu-south-2.amazonaws.com") &&
+      strcontains(aws_ecs_task_definition.core_api.container_definitions, "xray.eu-south-2.amazonaws.com") &&
+      !strcontains(aws_ecs_task_definition.core_api.container_definitions, "eu-west-1") &&
+      strcontains(aws_ecs_task_definition.analytics_worker.container_definitions, "monitoring.eu-south-2.amazonaws.com") &&
+      !strcontains(aws_ecs_task_definition.analytics_worker.container_definitions, "eu-west-1")
+    )
+    error_message = "Services module in eu-south-2 must route SES SMTP, RDS CA bundle path, and ADOT OTLP endpoints to eu-south-2 with zero eu-west-1 leakage."
+  }
+}
+
+run "services_module_rejects_cross_region_kms_key_arn" {
+  command = plan
+
+  module {
+    source = "./modules/services"
+  }
+
+  variables {
+    aws_region  = "eu-south-2"
+    kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/0192a000-0000-7000-8000-000000000099"
+  }
+
+  expect_failures = [var.kms_key_arn]
+}
+
 run "services_module_rejects_mutable_latest_adot_image" {
   command = plan
 

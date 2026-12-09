@@ -5,12 +5,13 @@
 # - Free S3 Gateway VPC Endpoint is attached to BOTH public and private route tables.
 
 locals {
-  public_subnet_cidrs  = [cidrsubnet(var.vpc_cidr, 8, 0), cidrsubnet(var.vpc_cidr, 8, 1)]
-  private_subnet_cidrs = [cidrsubnet(var.vpc_cidr, 8, 10), cidrsubnet(var.vpc_cidr, 8, 11)]
-  vpc_dns_resolver_ip  = cidrhost(var.vpc_cidr, 2)
+  public_subnet_cidrs          = [cidrsubnet(var.vpc_cidr, 8, 0), cidrsubnet(var.vpc_cidr, 8, 1)]
+  private_subnet_cidrs         = [cidrsubnet(var.vpc_cidr, 8, 10), cidrsubnet(var.vpc_cidr, 8, 11)]
+  vpc_dns_resolver_ip          = cidrhost(var.vpc_cidr, 2)
+  effective_availability_zones = var.availability_zones != null ? var.availability_zones : ["${var.aws_region}a", "${var.aws_region}b"]
 
   az_index_map = {
-    for idx, az in var.availability_zones : tostring(idx) => {
+    for idx, az in local.effective_availability_zones : tostring(idx) => {
       index = idx
       az    = az
     }

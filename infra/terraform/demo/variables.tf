@@ -1,11 +1,11 @@
 variable "aws_region" {
-  description = "AWS region for the disposable demo stack (ADR-0011 locks deployment to eu-west-1 for EU data residency)."
+  description = "AWS EU region for the disposable demo stack (ADR-0011 + ADR-0027 allow eu-west-1 Ireland and eu-south-2 Spain/Aragon for EU data residency)."
   type        = string
   default     = "eu-west-1"
 
   validation {
-    condition     = var.aws_region == "eu-west-1"
-    error_message = "ADR-0011 restricts AWS deployments to eu-west-1 (Ireland) for EU data residency."
+    condition     = contains(["eu-west-1", "eu-south-2"], var.aws_region)
+    error_message = "ADR-0011 and ADR-0027 restrict AWS deployments to EU allowlisted regions: eu-west-1 (Ireland) or eu-south-2 (Spain / Aragon)."
   }
 }
 
@@ -80,17 +80,19 @@ variable "vpc_cidr" {
 }
 
 variable "availability_zones" {
-  description = "Two eu-west-1 Availability Zones for the demo VPC (minimum required by ALB and RDS)."
+  description = "Two Availability Zones within var.aws_region for the demo VPC (minimum required by ALB and RDS). When null, defaults to [<aws_region>a, <aws_region>b]."
   type        = list(string)
-  default     = ["eu-west-1a", "eu-west-1b"]
+  default     = null
 
   validation {
     condition = (
-      length(var.availability_zones) == 2 &&
-      length(distinct(var.availability_zones)) == 2 &&
-      alltrue([for az in var.availability_zones : can(regex("^eu-west-1[a-z]$", az))])
+      var.availability_zones == null || (
+        length(var.availability_zones) == 2 &&
+        length(distinct(var.availability_zones)) == 2 &&
+        alltrue([for az in var.availability_zones : can(regex("^${var.aws_region}[a-z]$", az))])
+      )
     )
-    error_message = "availability_zones must contain exactly 2 distinct eu-west-1 Availability Zones."
+    error_message = "availability_zones must be null or contain exactly 2 distinct Availability Zones within var.aws_region."
   }
 }
 
