@@ -1,8 +1,8 @@
-# AWS Deployment, Verification & Teardown Runbook (`eu-west-1`)
+# AWS Deployment, Verification & Teardown Runbook (`eu-west-1` / `eu-south-2`)
 
-Operator handbook for bootstrapping, deploying, verifying (**🧪**), and tearing down *Building Energy Ops* on AWS `eu-west-1` (Ireland).
+Operator handbook for bootstrapping, deploying, verifying (**🧪**), and tearing down *Building Energy Ops* on AWS `eu-west-1` (Ireland, default) or `eu-south-2` (Spain / Aragon).
 
-- **Architecture & trade-offs:** [ADR-0011](adr/0011-aws-eu-west-1-terraform.md), [ADR-0025](adr/0025-observability.md), [ADR-0026](adr/0026-aws-network-without-nat.md), [Threat Model](threat-model.md)
+- **Architecture & trade-offs:** [ADR-0011](adr/0011-aws-eu-west-1-terraform.md), [ADR-0025](adr/0025-observability.md), [ADR-0026](adr/0026-aws-network-without-nat.md), [ADR-0027](adr/0027-eu-smart-grid-and-region-portability.md), [Threat Model](threat-model.md)
 - **IaC design, cost breakdown & US$0 test matrix:** [`infra/terraform/README.md`](../infra/terraform/README.md)
 
 > **Current spend posture: US$0.** Every static, mock-provider, IAM semantics, Trivy security, and ADOT container check runs locally (`make test-terraform`) and in GitHub Actions CI at US$0. Live AWS steps below are marked **🧪** and **incur real AWS charges** (~US$1.26–1.76/month for `persistent` idle plus ~US$0.69 per 4-hour `demo` session). **Always tear down `infra/terraform/demo` immediately after finishing a demo or 🧪 test.**
@@ -11,7 +11,7 @@ Operator handbook for bootstrapping, deploying, verifying (**🧪**), and tearin
 
 ## 1. Cost guardrails & operating rules
 
-1. **EU data residency (`eu-west-1` only).** Both stacks reject any other region via Terraform variable validation.
+1. **EU data residency (`eu-west-1` or `eu-south-2` only).** Both stacks and all child modules restrict `var.aws_region` to `eu-west-1` (Ireland, default) or `eu-south-2` (Spain / Aragon) via Terraform variable validation ([ADR-0027](adr/0027-eu-smart-grid-and-region-portability.md)). The CLI commands below default to `eu-west-1`; substitute `--region eu-south-2` and `aws_region = "eu-south-2"` when targeting Spain.
 2. **Never scale to 0 and walk away.** Setting ECS `desired_count = 0` still leaves ALB (~US$24/mo), RDS (~US$16/mo), and Public IPv4 charges accruing. Always run `terraform destroy` in `infra/terraform/demo` after every session.
 3. **AWS Budgets alerts only.** The monthly budget in `persistent` notifies at 50 % / 80 % / 100 % actual and 100 % forecasted spend, but **does not terminate resources automatically**.
 4. **Zero static IAM keys & zero secrets in Terraform state.** Operators authenticate with AWS IAM Identity Center (SSO); CI uses GitHub OIDC (`environment:terraform-plan`, read-only `plan` only); `demo` creates empty KMS Secrets Manager containers (Option A) populated out-of-band.
@@ -108,7 +108,7 @@ If CloudWatch OTLP metrics or PromQL alarms are unavailable on the target accoun
 
 ## 4. Build and push immutable ARM64 images (🧪)
 
-All six Fargate images (`web`, `core-api`, `keycloak`, `analytics`, `db-init`, `demo-runner`) are built for `linux/arm64` and tagged strictly with the 12-character commit SHA (`:latest` is rejected both by ECR immutability and Terraform validation). `web` is rebuilt with the AWS `VITE_OIDC_AUTHORITY`; `core-api`, `keycloak`, and `db-init` bundle the official AWS RDS `eu-west-1` CA certificate ([`rds-eu-west-1-bundle.pem`](../infra/aws/certs/rds-eu-west-1-bundle.pem)); `demo-runner` packages `tools/simulator` (stdlib-only Python 3.12) for VPC-internal weather imports and demo replay.
+All six Fargate images (`web`, `core-api`, `keycloak`, `analytics`, `db-init`, `demo-runner`) are built for `linux/arm64` and tagged strictly with the 12-character commit SHA (`:latest` is rejected both by ECR immutability and Terraform validation). `web` is rebuilt with the AWS `VITE_OIDC_AUTHORITY`; `core-api`, `keycloak`, and `db-init` bundle the official AWS RDS `eu-west-1` CA certificate ([`rds-eu-west-1-bundle.pem`](../infra/aws/certs/rds-eu-west-1-bundle.pem); when deploying to `eu-south-2`, download and bundle `rds-eu-south-2-bundle.pem` per [ADR-0027](adr/0027-eu-smart-grid-and-region-portability.md)); `demo-runner` packages `tools/simulator` (stdlib-only Python 3.12) for VPC-internal weather imports and demo replay.
 
 ```bash
 # From repo root (export VITE_OIDC_AUTHORITY=https://auth.<your-domain>/realms/energyops if using a domain):

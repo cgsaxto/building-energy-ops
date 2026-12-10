@@ -51,3 +51,38 @@ HDF_SAMPLE_DIR=/path/outside/repo ./mvnw test -Dtest=RealHdfSampleTests
 
 Result on 9 November 2026 for both files: rejections `{AMBIGUOUS_LOCAL_TIME=8}`, all 8 exempt, counted
 rejected share 0 %; incomplete full days exactly as in the table above.
+
+## Official ESB Networks kWh confirmation — October 2026 (7–9 December 2026)
+
+On 7 December 2026, ESB Networks Customer Service replied to our 11 November 2026 format inquiry (`#1516902`)
+with an official 30-minute kWh workbook (`HDF 30 mins KWH.xlsx`, 13,078 bytes, SHA-256
+`0c2a1c1f8749ec79ec830e1b8284cd523d6354b95f639d0ff5d6c5d487b4222d`) covering **24–26 October 2026**
+(spanning Ireland's autumn DST transition on 25 October 2026). Honouring both ESB Networks' confidentiality
+notice and our request commitment, the file was verified strictly outside the repository and is never
+committed to Git; only aggregate structural observations and parser test counts are recorded here.
+
+| Check | Official ESB Networks Oct 2026 kWh sample | Matches ADR-0019? |
+|---|---|---|
+| Header columns | `MPRN,Meter Serial Number,Read Value,Read Type,Read Date and End Time` | Yes (5-column layout) |
+| Read type label | `Active Import Interval (kWh)` (146 import rows, 0 export rows) | Yes (`kWh` parsed 1:1) |
+| Small-value formatting | Scientific notation observed (e.g. `1E-3`) | Yes (`BigDecimal` parses natively) |
+| 25 Oct 2026 row count & sequence | 50 rows; `02:00, 01:30, 01:00, 01:30, 01:00, 00:30` | Yes (4 repeated wall-clock rows) |
+| Explicit UTC offset / timezone column | Absent (repeated `01:30` / `01:00` strings are identical) | Yes |
+| Physical row order | Reverse-chronological (`26-10-2026 23:30` down to `24-10-2026 00:00`) | Yes |
+
+**Vindication of ADR-0019's conservative ambiguity rule:** ESB's reply text informally describes the export as
+being *"in chronological order... identified by their associated timestamp information"*, yet the attached
+workbook itself is ordered **reverse-chronologically** with **no UTC offset column**. Because even official
+support prose diverges from the file's actual row ordering, relying on positional order to disambiguate the
+repeated autumn hour remains unsafe; ADR-0019's decision to reject offset-less repeated wall times as
+`AMBIGUOUS_LOCAL_TIME` with a bounded 4-row-per-meter-day threshold exemption is empirically confirmed.
+
+**Production parser check (9 December 2026):** Running `RealHdfSampleTests` locally against the exported
+scratch CSV passed (**1/1**):
+
+- `rows=146`, `accepted=142`, `ignoredExport=0`, `rejections={AMBIGUOUS_LOCAL_TIME=4}`, `exemptAmbiguous=4`,
+  counted rejected share `0.0000`, incomplete full days `2026-10-25 46/50`.
+- A redistributable synthetic test mirroring this exact 146-row `Active Import Interval (kWh)` + `1E-3`
+  structure now runs in CI (`MeterFileParserTests.syntheticOct2026KwhExportStructureMatchesEsbNetworksDecember2026Confirmation`).
+- **Gate status:** The Phase 2 HDF current-format acceptance gate ([ADR-0009](adr/0009-idempotent-daily-batch-ingestion.md),
+  [ADR-0019](adr/0019-hdf-parsing-rules.md)) is **closed**.
