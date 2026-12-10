@@ -393,7 +393,7 @@ error by ~10× (`42.6 % → 4.6 %`), and blocking `0 %` effective FVR on conserv
 spoofing. However, failures #1, #3, and #5 prove that **observational ML defenses cannot replace data-origin
 authenticity**: preventing sub-noise $\pm 5\%$ coherent tampering, weather-matched synthetic replay, and
 single-day intermittent suppression requires **cryptographic device identity, payload signing, and anti-replay
-at the IoT edge** (planned in M2), paired with periodic supplier-bill reconciliation in production.
+at the IoT edge** (implemented in M2, see [iot-edge-gateway.md](iot-edge-gateway.md)), paired with periodic supplier-bill reconciliation in production.
 
 ---
 

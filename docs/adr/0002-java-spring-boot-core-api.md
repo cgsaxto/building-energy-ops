@@ -12,8 +12,8 @@ The core API is mostly about **state, transactions and correctness**, not comput
 Errors in this kind of code are usually *silent*. The stack should catch as many as possible before
 runtime, and make transactional boundaries explicit.
 
-A secondary consideration: the author's other project is in Python, and Java/Spring is frequently requested
-in Irish backend job ads. That's an informal observation, not the deciding argument.
+A secondary consideration: the analytics service is written in Python, so choosing Java/Spring for the
+transactional core keeps the polyglot boundary explicit and leverages mature static typing and transaction tooling.
 
 ## Decision
 - **Java 25 (LTS)**, **Spring Boot 4.x**, **Maven** via the wrapper.

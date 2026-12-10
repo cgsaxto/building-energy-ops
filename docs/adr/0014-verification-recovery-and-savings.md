@@ -48,8 +48,7 @@ The two questions need different data:
 - A naive before/after mean is always shown alongside for transparency.
 
 ## Consequences
-- No result claims more than the data supports. "We confirmed it's fixed; the saving is roughly X, based on
-  one weekend" is honest, and a strong interview point.
+- No result claims more than the data supports: reporting "confirmed recovered, with an indicative saving of X based on one observed fault weekend" keeps statistical uncertainty explicit.
 - Savings depend on a stated **persistence assumption** (the excess would have continued at the observed
   level, weather-adjusted only when ≥ 8 fault days allow a temperature term). The report states it.
 - The simulator (ADR-0015) can check both outputs against ground truth, including how often `INDICATIVE`

@@ -34,7 +34,7 @@ Crashes are simulated with the same test-only fault-injection hook as ADR-0005.
 ## Consequences
 - About 30 lines of code that we own and test, instead of a framework module that doesn't exist for this
   version line.
-- The relay is a concrete place to explain the outbox pattern in an interview.
+- The relay keeps the transactional outbox boundary explicit, minimal, and directly verifiable in integration tests.
 - If Spring Modulith adds SQS externalisation for 2.x later, the relay can be replaced without changing
   publishers.
 

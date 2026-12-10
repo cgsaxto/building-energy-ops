@@ -3,8 +3,7 @@
 **Status:** Accepted (amended in Phase 7e: networking by [ADR-0026](0026-aws-network-without-nat.md); service topology, deploy-and-destroy lifecycle, and OIDC CI below) · **Date:** 2026-11-08 (amended 2026-12-03)
 
 ## Context
-A live demo is valuable for the portfolio. AWS is frequently requested in Irish job ads (an informal observation), and its Ireland region
-(`eu-west-1`) keeps data in the EU. Cost must be small and predictable on a personal account.
+A reproducible cloud deployment is needed to validate the platform's end-to-end infrastructure beyond local Docker Compose. AWS provides mature managed primitives (ECS Fargate, RDS PostgreSQL, KMS, SQS, OIDC) with EU data residency in `eu-west-1` (later extended to `eu-south-2` in [ADR-0027](0027-eu-smart-grid-and-region-portability.md)), while keeping personal account costs small and predictable.
 
 ## Decision
 - **Region:** `eu-west-1` only.
@@ -71,4 +70,4 @@ Implementing the Terraform stacks surfaced three architectural refinements over 
   surface because `core-api` never invokes it; it remains available locally in Compose for interactive debugging.
 - **Keeping `demo` running with ECS tasks scaled to 0:** still incurs ~US$58+/month for ALB, RDS, and IPv4s;
   destroying the isolated `demo` stack avoids idle billing completely.
-- **Azure/GCP:** present in Ireland, but AWS chosen for the reason above.
+- **Azure/GCP:** viable EU-region alternatives; AWS was chosen for native parity with the SQS/S3 messaging and storage primitives designed in ADR-0005.

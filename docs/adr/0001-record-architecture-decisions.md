@@ -3,8 +3,7 @@
 **Status:** Accepted · **Date:** 2026-11-08
 
 ## Context
-This is a portfolio project. Reviewers and interviewers care about *why* a design was chosen as much as
-about the code, and decisions must stay traceable as the project evolves.
+This document set records significant architecture choices so reviewers and future maintainers can trace *why* a design was chosen as much as what the code does, keeping decisions auditable as the project evolves.
 
 ## Decision
 Record significant decisions as numbered Markdown ADRs in `docs/adr/`, with the sections Context,

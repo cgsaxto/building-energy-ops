@@ -21,7 +21,7 @@ an unenforced monolith tends to decay.
 
 ## Consequences
 - Clear seams; `analysis` + `verification` could be extracted later if needed.
-- Good interview story: "why I didn't build microservices, and how I kept the monolith honest".
+- Architectural discipline without premature distribution: keeps deployment simple while Spring Modulith tests enforce module boundaries continuously.
 - One shared database; a test checks that each module's repositories only touch its own tables.
 
 ## Alternatives considered

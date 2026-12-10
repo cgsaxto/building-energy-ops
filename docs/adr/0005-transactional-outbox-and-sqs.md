@@ -57,13 +57,12 @@ Crashes are simulated with a test-only fault-injection hook (enabled by an envir
 absent from production images).
 
 ## Consequences
-- No silently stuck cases, and the guarantee is proven by tests, not just argued. This is a strong interview
-  story.
+- No silently stuck cases, with crash-recovery and idempotency guarantees verified directly by Testcontainers integration tests.
 - Consumers must tolerate duplicates and out-of-order delivery. A result for a job no longer
   `QUEUED`/`RUNNING` is ignored.
 - `event_publication` needs housekeeping: purge completed entries after 7 days.
 
 ## Alternatives considered
 - **Hand-rolled outbox:** the same mechanics with more code. The pattern is still described here.
-- **Synchronous HTTP:** simpler, but no back-pressure or DLQ (see the roadmap shortcut).
+- **Synchronous HTTP:** simpler, but provides no back-pressure, retry durability, or DLQ isolation.
 - **Kafka / RabbitMQ:** overkill or extra operations for a few jobs per day.
